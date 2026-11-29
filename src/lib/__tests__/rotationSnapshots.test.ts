@@ -31,7 +31,8 @@ describe("buildRotationSnapshotRows", () => {
         runQueue: { enableRunQueue: true, enableTraineeRotation: true },
         queueState: { currentRun: 2 },
         // discord holds the bot token (global config, must NOT be snapshotted per-trainee); misc holds
-        // two transient/UI-state keys that must be excluded, plus an ordinary key that must be retained.
+        // the profile label that must be excluded, the cached settings text the snapshot replaces, and
+        // an ordinary key that must be retained.
         discord: { discordToken: "secret-token-123", enableDiscordNotifications: false },
         misc: { currentProfileName: "MyProfile", formattedSettingsString: "cached dump", enableSettingsDisplay: true },
         // skills carries the user's global skill-spend choice: threshold 750 with the mid-career check
@@ -67,11 +68,14 @@ describe("buildRotationSnapshotRows", () => {
         expect(rows.find((r) => r.category === "rot0_runQueue" || r.category === "rot0_queueState")).toBeUndefined()
     })
 
-    it("excludes the discord category and the transient misc keys (no secret/stale-state leak into snapshots)", () => {
+    it("excludes the discord category and the profile label (no secret/stale-state leak into snapshots)", () => {
         expect(rows.find((r) => r.category === "rot0_discord")).toBeUndefined()
         expect(rows.find((r) => r.value === "secret-token-123")).toBeUndefined()
         expect(rows.find((r) => r.category === "rot0_misc" && r.key === "currentProfileName")).toBeUndefined()
-        expect(rows.find((r) => r.category === "rot0_misc" && r.key === "formattedSettingsString")).toBeUndefined()
+    })
+
+    it("replaces the base's cached settings text, with an empty one when these partial settings cannot be printed", () => {
+        expect(rows.find((r) => r.category === "rot0_misc" && r.key === "formattedSettingsString")?.value).toBe("")
     })
 
     it("retains ordinary (non-denylisted) misc keys", () => {

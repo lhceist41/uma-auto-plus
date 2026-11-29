@@ -3,6 +3,7 @@ import { characterPresets } from "../data/characterPresets"
 import characterOutfits from "../data/character_outfits.json"
 import { parsePresetName, presetTraineeName } from "./presetNames"
 import { presetObjectiveOf } from "./adaptiveSkillPolicy"
+import { formatSettingsForLog } from "./formatSettingsForLog"
 import { presetMoodFloorOf } from "./moodFloorPolicy"
 import { keepPersonalSettings } from "./personalSettings"
 import { BUNDLED_DATA_KEYS, convertSettingsToBatch } from "./settingsUtils"
@@ -99,15 +100,9 @@ const SNAPSHOT_DENYLIST = new Set(["runQueue", "queueState", "discord", "debug"]
 // omit because applyRotationSnapshot upserts (INSERT OR REPLACE) only the snapshot rows, so at a
 // switch the live rows for these keys are left in place — and they are the same for every trainee.
 // Mirrors the bulk-data fields the export path already strips in useSettingsManager.
-// The bulk reference databases (above) plus two transient/UI-state misc keys: currentProfileName is
-// the active profile label and formattedSettingsString is a cached human-readable dump - both are
-// stale snapshots of the moment the rotation was built and reapplying them per-switch would clobber
-// the live profile label / settings echo. Mirrors the fields the export path already strips.
-const SNAPSHOT_KEY_DENYLIST = new Set([
-    ...BUNDLED_DATA_KEYS.map(([category, key]) => `${category}.${key}`),
-    "misc.currentProfileName",
-    "misc.formattedSettingsString",
-])
+// The bulk reference databases (above) plus the transient misc key currentProfileName, the active
+// profile label: reapplying the label captured when the rotation was built would clobber the live one.
+const SNAPSHOT_KEY_DENYLIST = new Set([...BUNDLED_DATA_KEYS.map(([category, key]) => `${category}.${key}`), "misc.currentProfileName"])
 
 /**
  * Builds each rotation trainee's full settings snapshot as namespaced SQLite rows.
@@ -207,6 +202,16 @@ export function buildRotationSnapshotRows(base: Settings, rotation: RotationEntr
                 enableMandatoryRacingPlan: merged.racing.enableMandatoryRacingPlan,
                 plannedRaceCount,
             })
+        }
+
+        // Game.start prints this text as the run's settings block, so each slot carries its own. Empty
+        // rather than the base's text when it cannot be built: a wrong block misled bug reports.
+        if (merged.misc) {
+            try {
+                merged.misc.formattedSettingsString = formatSettingsForLog(merged)
+            } catch {
+                merged.misc.formattedSettingsString = ""
+            }
         }
 
         const batch = convertSettingsToBatch(merged).filter((r) => !SNAPSHOT_DENYLIST.has(r.category) && !SNAPSHOT_KEY_DENYLIST.has(`${r.category}.${r.key}`))
