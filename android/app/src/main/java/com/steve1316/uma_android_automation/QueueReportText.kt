@@ -1,5 +1,6 @@
 package com.steve1316.uma_android_automation
 
+import com.steve1316.uma_android_automation.bot.Game
 import org.json.JSONObject
 
 /**
@@ -421,6 +422,18 @@ internal val REPORT_REASON_KEYS =
             KeyText("the game has new data and needs to go back to its title screen to download it. The bot does not tap Title Screen.", "Tap Title Screen in the game and let the download finish"),
         "SESSION_EXPIRED" to KeyText("the game ended its session and needs to go back to its title screen.", "Tap Title Screen in the game and wait for its home screen"),
         "GAME_UNRECOVERABLE" to KeyText("the game stayed on a screen the bot does not know, even after UMA Auto+ tried to reopen it. $CLOSE_FROZEN_GAME.", null),
+        "GAME_LOADING_STALLED" to
+            KeyText(
+                "the game kept showing its loading or Connecting screen for ${Game.LOADING_HARD_LIMIT_MS / 60_000} minutes with no error. " +
+                    "$CLOSE_FROZEN_GAME; if it stays stuck, restart the emulator or device.",
+                null,
+            ),
+        "GAME_LOADING_TIMEOUT" to
+            KeyText(
+                "the game kept showing its loading or Connecting screen, with no error, for longer than the bot waits for it. " +
+                    "$CLOSE_FROZEN_GAME; if it stays stuck, restart the emulator or device.",
+                null,
+            ),
         "A11Y_GRANT_MISSING" to
             KeyText(
                 "its accessibility service needed a repair, and UMA Auto+ does not have the permission to repair it.",

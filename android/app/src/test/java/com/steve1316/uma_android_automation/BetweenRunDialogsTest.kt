@@ -372,7 +372,7 @@ class BetweenRunDialogsTest {
         /** Waits out [spinnerMs] of loading on the fake clock, 1 s per look, as the navigator does. */
         private fun spinner(spinnerMs: Long): BetweenRunDialogStep.Fail? {
             val end = nowMs + spinnerMs
-            return waitOutBetweenRunLoading({ nowMs < end }, { nowMs }, { nowMs += 1_000L }, limit())
+            return waitOutBetweenRunLoading({ nowMs < end }, { nowMs }, { nowMs += 1_000L }, limit(), budget.inOutage)
         }
 
         /**
@@ -421,15 +421,39 @@ class BetweenRunDialogsTest {
         }
 
         @Test
-        fun `a spinner that never ends stops at the limit with the lost-connection key`() {
-            val fail = waitOutBetweenRunLoading({ true }, { nowMs }, { nowMs += 1_000L }, limit())
-            assertEquals(BetweenRunDialogStep.Fail("CONNECTION_LOST"), fail)
+        fun `a spinner that never ends stops at the limit with the loading-timeout key`() {
+            val fail = waitOutBetweenRunLoading({ true }, { nowMs }, { nowMs += 1_000L }, limit(), budget.inOutage)
+            assertEquals(BetweenRunDialogStep.Fail("GAME_LOADING_TIMEOUT"), fail)
             assertEquals(StartModule.NAV_DEADLINE_MS - CONNECTION_DEADLINE_MARGIN_MS, nowMs)
         }
 
         @Test
+        fun `a stall with no outage open ends as a loading timeout, the error dialog's budget as a lost connection`() {
+            assertFalse(budget.inOutage)
+            val fullLimit = waitOutBetweenRunLoading({ true }, { nowMs }, { nowMs += 1_000L }, Game.LOADING_HARD_LIMIT_MS, budget.inOutage)
+            assertEquals(BetweenRunDialogStep.Fail("GAME_LOADING_TIMEOUT"), fullLimit)
+            val giveUp = { ConnectionOutageBudget.Decision.GiveUp(ConnectionOutageBudget.OUTAGE_BUDGET_MS, 6) }
+            assertEquals(BetweenRunDialogStep.Fail("CONNECTION_LOST"), planBetweenRunDialog(BetweenRunDialog.CONNECTION_ERROR, giveUp, StartModule.NAV_DEADLINE_MS))
+        }
+
+        @Test
+        fun `a stall after the reconnect's Retry is the lost connection, one after the outage ended is a loading timeout`() {
+            budget.beginIteration()
+            planBetweenRunDialog(BetweenRunDialog.CONNECTION_ERROR, budget::onError, StartModule.NAV_DEADLINE_MS)
+            budget.endIterationNormally()
+            assertTrue(budget.inOutage)
+            budget.beginIteration()
+            assertEquals(BetweenRunDialogStep.Fail("CONNECTION_LOST"), waitOutBetweenRunLoading({ true }, { nowMs }, { nowMs += 1_000L }, 60_000L, budget.inOutage))
+            budget.endIterationNormally()
+            budget.beginIteration()
+            budget.endIterationNormally()
+            assertFalse(budget.inOutage, "a clean iteration ends the outage")
+            assertEquals(BetweenRunDialogStep.Fail("GAME_LOADING_TIMEOUT"), waitOutBetweenRunLoading({ true }, { nowMs }, { nowMs += 1_000L }, 60_000L, budget.inOutage))
+        }
+
+        @Test
         fun `a stop or the deadline's interrupt during the wait still reaches the navigator`() {
-            assertThrows(InterruptedException::class.java) { waitOutBetweenRunLoading({ true }, { nowMs }, { throw InterruptedException() }, limit()) }
+            assertThrows(InterruptedException::class.java) { waitOutBetweenRunLoading({ true }, { nowMs }, { throw InterruptedException() }, limit(), budget.inOutage) }
         }
 
         @Test
@@ -562,6 +586,20 @@ class BetweenRunDialogsTest {
         }
 
         @Test
+        fun `a loading frame that still shows a Skip pill is loading, never tap-to-continue, and a pill alone is unchanged`() {
+            val pill = detect.indexOf("if (skipState.pillVisible) {")
+            val pillBlock = detect.substring(pill, detect.indexOf("return LaunchScreenState.TAP_TO_CONTINUE", pill))
+            val loading = pillBlock.indexOf("if (gameLoading(bitmap)) return LaunchScreenState.GAME_LOADING")
+            assertTrue(loading >= 0, "the pill block checks the loading label")
+            assertTrue(loading < pillBlock.indexOf("isLaunchQuickModePrompt("), "before the Quick Mode prompt")
+            assertEquals(1, Regex("return LaunchScreenState\\.GAME_LOADING").findAll(pillBlock).count())
+            // A pill without the label still reaches the tap-to-continue return, with nothing else in between.
+            assertTrue(pillBlock.contains("MessageLog.i(TAG, \"[NAV] Skip pill -> TAP_TO_CONTINUE, not the launch Quick Mode screen: \$reason.\")"))
+            assertEquals(2, Regex("gameLoading\\(bitmap\\)").findAll(detect).count(), "the pill block and the unknown-frame fallback, nowhere else")
+            assertTrue(detect.indexOf("isTrainingSelection(bitmap)") < pill, "the Training selection screen is still recognised first")
+        }
+
+        @Test
         fun `it reads the same templates as the in-career loading wait`() {
             val checkLoading = body(source("$main/bot/Game.kt"), "fun checkLoading(")
             val gameLoading = body(navigator, "private fun gameLoading(")
@@ -578,6 +616,7 @@ class BetweenRunDialogsTest {
             assertTrue(handler.contains("!DialogUtils.check(iu, sourceBitmap = it) && gameLoading(it)"))
             assertTrue(handler.contains("BotService.isRunning &&\n                        !StartModule.queueStopRequested &&"))
             assertTrue(handler.contains("limitMs = betweenRunLoadingLimitMs(msBeforeDeadline)"))
+            assertTrue(handler.contains("inOutage = betweenRunConnectionBudget.inOutage"), "a stall after an error dialog's Retry stays the lost connection")
             assertTrue(handler.contains("StartModule.NAV_DEADLINE_MS - (System.currentTimeMillis() - navigationStartedAtMs)"))
             assertTrue(handler.contains("reasonKey = fail.reasonKey"))
         }

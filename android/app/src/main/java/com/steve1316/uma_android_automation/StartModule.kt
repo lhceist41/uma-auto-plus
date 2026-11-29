@@ -41,6 +41,7 @@ import com.steve1316.automation_library.utils.NotificationUtils
 import com.steve1316.automation_library.utils.SettingsHelper
 import com.steve1316.automation_library.utils.StopServiceReceiver
 import com.steve1316.uma_android_automation.bot.CareerFinalizeGate
+import com.steve1316.uma_android_automation.bot.ConnectionLostException
 import com.steve1316.uma_android_automation.bot.Game
 import com.steve1316.uma_android_automation.bot.GrandConcertScenario
 import com.steve1316.uma_android_automation.bot.SparkRerollGate
@@ -209,6 +210,14 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          */
         @Volatile
         var gameRecoveryFailed: Boolean = false
+
+        /**
+         * Set when a run's loading wait reached [Game.LOADING_HARD_LIMIT_MS] with no error dialog: the game is
+         * frozen on its loading screen, so a replay or the next run would only wait on it again. The queue pauses
+         * at this run instead. Reset as each run starts; the dialog-budget give-up does not set it.
+         */
+        @Volatile
+        var gameLoadingStalled: Boolean = false
 
         /** Set by a run whose taps changed nothing and whose repair could not help; the queue halts after it, keeping the saved queue for Start. Reset every session. */
         @Volatile
@@ -601,12 +610,14 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         /**
          * An exception that ended a run outside the task loop. A stop the bot requested itself sets [queueStopReason] and throws
          * InterruptedException, also while `Game` is being built: it reads as that stop, with its reason, the way [Task] ends one inside its loop.
+         * A lost connection, such as `Game.start`'s first loading wait running out, reads as the connection error [Task] reports for it.
          */
         fun resultForRunException(exception: Exception, botStopReason: String?): TaskResult =
-            if (exception is InterruptedException && botStopReason != null) {
-                TaskResult.Success(TaskResultCode.TASK_RESULT_MANUALLY_STOPPED, botStopReason)
-            } else {
-                TaskResult.Error(TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION, "Unhandled exception: ${exception.message}")
+            when {
+                exception is InterruptedException && botStopReason != null -> TaskResult.Success(TaskResultCode.TASK_RESULT_MANUALLY_STOPPED, botStopReason)
+                exception is ConnectionLostException ->
+                    TaskResult.Error(TaskResultCode.TASK_RESULT_CONNECTION_ERROR, exception.message ?: "The game lost its connection to the server.")
+                else -> TaskResult.Error(TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION, "Unhandled exception: ${exception.message}")
             }
 
         /** Judged from the run's own result: an earlier errored or skipped run is not counted as completed. */
@@ -629,7 +640,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          * career is still in the slot, and moving on would let the next run finish it under the next
          * run's number. Within the [RUN_RETRY_BUDGET] (the run loop asks once per run), and never for
          * a stop, a skip, a dead service, a game that could not be recovered, an accessibility halt,
-         * a diagnostic, or the career-less misc modes.
+         * a game frozen on its loading screen, a diagnostic, or the career-less misc modes.
          *
          * Pure: unit tested in RunRetryAndResumeTest.
          */
@@ -643,6 +654,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             botRunning: Boolean,
             gameRecoveryFailed: Boolean,
             accessibilityHalt: Boolean,
+            loadingStalled: Boolean,
             retriesLeft: Int,
         ): Boolean =
             resultCode in RETRYABLE_RUN_RESULTS &&
@@ -654,6 +666,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 botRunning &&
                 !gameRecoveryFailed &&
                 !accessibilityHalt &&
+                !loadingStalled &&
                 retriesLeft > 0
 
         /**
@@ -1756,6 +1769,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
     private fun runSingleGame(selection: DebugTestGate.Selection? = null): TaskResult {
         var taskResult: TaskResult? = null
         lastRunPostedException = false
+        gameLoadingStalled = false
         val careerInFlight = nextRunCareerInFlight.also { nextRunCareerInFlight = false }
         val careerLaunched = nextRunCareerLaunched.also { nextRunCareerLaunched = false }
 
@@ -2760,6 +2774,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             botRunning = BotService.isRunning,
                             gameRecoveryFailed = gameRecoveryFailed,
                             accessibilityHalt = accessibilityHaltKey != null,
+                            loadingStalled = gameLoadingStalled,
                             retriesLeft = runRetriesLeft,
                         )
                     if (retried) {
@@ -2916,6 +2931,18 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 queueHaltReason = "run $i stopped because its taps changed nothing and could not be repaired ($accessibilityKey)"
                                 ledger.haltEnd = SessionEnd.RUN_HALTED
                                 ledger.reasonKey = accessibilityKey
+                                queueHaltResultCode = effectiveResult.code.name
+                                queueHaltRun = i
+                                queueHaltCareerInFlight = i > startFromRun || coldStartConfirmedCareer
+                                break
+                            }
+                            if (enableRunQueue && gameLoadingStalled) {
+                                // A replay or the next run would only wait on the same frozen loading screen: pause regardless
+                                // of stopOnError, keeping the saved queue at this run.
+                                MessageLog.e(TAG, "[QUEUE] Run $i stopped because the game kept loading with no error dialog. Pausing the queue.")
+                                queueHaltReason = "run $i stopped because the game kept loading with no error dialog"
+                                ledger.haltEnd = SessionEnd.RUN_HALTED
+                                ledger.reasonKey = "GAME_LOADING_STALLED"
                                 queueHaltResultCode = effectiveResult.code.name
                                 queueHaltRun = i
                                 queueHaltCareerInFlight = i > startFromRun || coldStartConfirmedCareer

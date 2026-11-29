@@ -1,5 +1,6 @@
 package com.steve1316.uma_android_automation
 
+import com.steve1316.uma_android_automation.bot.Game
 import com.steve1316.uma_android_automation.bot.TaskResultCode
 import org.json.JSONArray
 import org.json.JSONObject
@@ -146,6 +147,47 @@ class QueueReportTextTest {
                 assertEquals("The bot session ended.", text.reason)
                 assertNull(text.nextAction)
             }
+        }
+
+        @Test
+        fun `a game frozen on loading names the cause and the fix in the reason the Home banner shows`() {
+            val report = JSONObject().put("kind", "RUN_HALTED").put("queueEnabled", true).put("totalRuns", 5).put("runReached", 2).put("resumable", true).put("reasonKey", "GAME_LOADING_STALLED")
+            val text = queueReportText(report)
+            assertEquals("Queue paused", text.title)
+            val parts =
+                listOf(
+                    "during run 2 of 5",
+                    "loading or Connecting screen",
+                    "${Game.LOADING_HARD_LIMIT_MS / 60_000} minutes",
+                    "with no error",
+                    "Close the game fully",
+                    "restart the emulator or device",
+                )
+            for (part in parts) {
+                assertTrue(text.reason.contains(part), "$part in ${text.reason}")
+            }
+            assertFalse(text.reason.contains("clear the error"), "there is no error to clear")
+            assertEquals(pressStart(true).replaceFirstChar { it.uppercase() }, text.nextAction)
+            assertNull(REPORT_REASON_KEYS.getValue("GAME_LOADING_STALLED").fix, "the banner shows only the reason, so the fix lives there")
+        }
+
+        @Test
+        fun `a loading timeout while getting to the next career names no fixed time and no error to clear`() {
+            val report =
+                JSONObject()
+                    .put("kind", "NAVIGATION_FAILED_BETWEEN_RUNS")
+                    .put("queueEnabled", true)
+                    .put("totalRuns", 5)
+                    .put("runReached", 2)
+                    .put("resumable", true)
+                    .put("reasonKey", "GAME_LOADING_TIMEOUT")
+            val text = queueReportText(report)
+            for (part in listOf("after run 2 of 5", "loading or Connecting screen", "with no error", "Close the game fully", "restart the emulator or device")) {
+                assertTrue(text.reason.contains(part), "$part in ${text.reason}")
+            }
+            assertFalse(text.reason.contains("minute"), "the navigation deadline can cut the limit short")
+            assertFalse(text.reason.contains("lost its connection") || text.reason.contains("clear the error"), "no error dialog showed")
+            assertNull(REPORT_REASON_KEYS.getValue("GAME_LOADING_TIMEOUT").fix, "the banner shows only the reason, so the fix lives there")
         }
 
         @Test

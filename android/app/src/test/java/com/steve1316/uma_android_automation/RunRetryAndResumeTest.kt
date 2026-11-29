@@ -28,8 +28,9 @@ class RunRetryAndResumeTest {
         botRunning: Boolean = true,
         gameRecoveryFailed: Boolean = false,
         accessibilityHalt: Boolean = false,
+        loadingStalled: Boolean = false,
         retriesLeft: Int = StartModule.RUN_RETRY_BUDGET,
-    ) = StartModule.decideRunRetry(code, enableRunQueue, miscMode, diagnostic, queueStopRequested, skipRequested, botRunning, gameRecoveryFailed, accessibilityHalt, retriesLeft)
+    ) = StartModule.decideRunRetry(code, enableRunQueue, miscMode, diagnostic, queueStopRequested, skipRequested, botRunning, gameRecoveryFailed, accessibilityHalt, loadingStalled, retriesLeft)
 
     @Nested
     @DisplayName("which runs are retried")
@@ -65,7 +66,17 @@ class RunRetryAndResumeTest {
             assertFalse(retry(error, botRunning = false), "the service is gone")
             assertFalse(retry(error, gameRecoveryFailed = true), "the game could not be recovered")
             assertFalse(retry(error, accessibilityHalt = true), "an accessibility repair could not help")
+            assertFalse(retry(error, loadingStalled = true), "the game is frozen on its loading screen")
             assertFalse(retry(error, retriesLeft = 0), "the budget is spent")
+        }
+
+        @Test
+        fun `a game frozen on its loading screen is never replayed, while other in-career errors still are`() {
+            assertFalse(retry(TaskResultCode.TASK_RESULT_CONNECTION_ERROR, loadingStalled = true), "the replay would wait on the same frozen screen")
+            assertTrue(retry(TaskResultCode.TASK_RESULT_CONNECTION_ERROR), "a connection error dialog that outlasted its budget is still replayed")
+            assertTrue(retry(TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION))
+            assertTrue(retry(TaskResultCode.TASK_RESULT_TIMED_OUT))
+            assertFalse(TaskResultCode.entries.any { retry(it, loadingStalled = true) }, "no ending is replayed once the game froze on loading")
         }
 
         @Test
@@ -190,6 +201,7 @@ class RunRetryAndResumeTest {
                 "botRunning = BotService.isRunning",
                 "gameRecoveryFailed = gameRecoveryFailed",
                 "accessibilityHalt = accessibilityHaltKey != null",
+                "loadingStalled = gameLoadingStalled",
                 "retriesLeft = runRetriesLeft",
             )) {
                 assertTrue(call.contains(arg), arg)
@@ -210,6 +222,36 @@ class RunRetryAndResumeTest {
             assertTrue(startModule.contains("val plan = resumePlanFor(saved.phase, saved.currentRun, saved.completedRuns)"))
             assertTrue(startModule.contains("val next = plan.startFromRun"))
             assertFalse(startModule.contains("rotation.enabled && saved.phase"), "the resume no longer depends on rotation")
+        }
+
+        @Test
+        fun `a game frozen on loading pauses the queue at this run, before the next trainee or any navigation`() {
+            val pause = loop.indexOf("if (enableRunQueue && gameLoadingStalled) {")
+            assertTrue(pause >= 0)
+            val branch = loop.substring(pause, loop.indexOf("break\n", pause))
+            for (fact in listOf("ledger.haltEnd = SessionEnd.RUN_HALTED", "ledger.reasonKey = \"GAME_LOADING_STALLED\"", "queueHaltRun = i")) assertTrue(branch.contains(fact), fact)
+            for (forbidden in listOf("saveQueueState(", "clearQueueState(", "applyRotationForRun(", "runSingleGame(", "navigateWithDeadline(")) assertFalse(branch.contains(forbidden), forbidden)
+            assertTrue(loop.indexOf("// Error, timeout, connection error, etc.") in 0 until pause, "inside the error branch")
+            assertTrue(pause < loop.indexOf("if (stopOnError) {"), "ahead of stopOnError, so the queue pauses whatever it says")
+            assertTrue(pause < loop.indexOf("decidePostCareerAction("), "before the post-career decision")
+            assertTrue(pause < loop.indexOf("applyRotationForRun(rotation, i + 1, reuseLastLaunchSetup)"), "before run i + 1's rotation snapshot")
+            val runStartSave = loop.indexOf("saveQueueState(context, active = true, currentRun = i, totalRuns = totalRuns, phase = PHASE_CAREER, completedRuns = completedRuns)")
+            assertTrue(runStartSave in 0 until pause, "the record saved as run i started stays")
+        }
+
+        @Test
+        fun `only the loading wait's own give-up marks a run frozen on loading, and each run starts clear`() {
+            val run = startModule.substring(startModule.indexOf("private fun runSingleGame("), startModule.indexOf("botThread.start()"))
+            assertTrue(run.indexOf("gameLoadingStalled = false") in 0 until run.indexOf("Thread {"))
+            val main = "android/app/src/main/java/com/steve1316/uma_android_automation"
+            val game = source("$main/bot/Game.kt")
+            val wait = game.substring(game.indexOf("fun waitForLoading()"), game.indexOf("private fun handleLoadingErrorDialog("))
+            assertTrue(wait.contains("onGiveUp = { reason ->\n                StartModule.gameLoadingStalled = true\n"), wait)
+            var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+            while (dir != null && !File(dir, main).isDirectory) dir = dir.parentFile
+            val setters = File(dir, main).walk().filter { it.extension == "kt" }.sumOf { Regex("gameLoadingStalled = true").findAll(it.readText()).count() }
+            assertEquals(1, setters, "the connection-dialog budget's give-up keeps today's replay")
+            assertFalse(source("$main/bot/DialogHandler.kt").contains("gameLoadingStalled"))
         }
 
         @Test

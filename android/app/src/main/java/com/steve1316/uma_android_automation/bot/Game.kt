@@ -500,6 +500,7 @@ class Game(val myContext: Context, val diagnosticSelection: DebugTestGate.Select
             pause = { wait(waitDelay, skipWaitingForLoading = true) },
             handleErrorDialog = { handleLoadingErrorDialog() },
             onGiveUp = { reason ->
+                StartModule.gameLoadingStalled = true
                 MessageLog.e(TAG, "[CONNECTION] $reason")
                 connectionLostReason = reason
             },

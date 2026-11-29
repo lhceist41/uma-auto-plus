@@ -65,6 +65,9 @@ class ConnectionOutageBudget(private val now: () -> Long = { SystemClock.elapsed
     private var attempts = 0
     private var errorSeenThisIteration = false
 
+    /** True while an outage is open: a Connection or Download Error was seen and no clean iteration has followed. */
+    val inOutage: Boolean get() = episodeStartMs != null
+
     fun onError(): Decision {
         val t = now()
         val start = episodeStartMs ?: t.also { episodeStartMs = it }

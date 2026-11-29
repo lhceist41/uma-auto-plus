@@ -1,5 +1,7 @@
 package com.steve1316.uma_android_automation
 
+import com.steve1316.uma_android_automation.bot.ConnectionLostException
+import com.steve1316.uma_android_automation.bot.Game
 import com.steve1316.uma_android_automation.bot.TaskResult
 import com.steve1316.uma_android_automation.bot.TaskResultCode
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -111,6 +113,21 @@ class UserStopRunResultTest {
         assertTrue(flag >= 0, "the queue loop no longer treats an overlay stop as a stop")
         assertTrue(flag > source.indexOf("var result = runSingleGame()"), "the flag is set before the run has ended")
         assertTrue(flag < source.indexOf("val launchStop = (result as? TaskResult.Error)"), "the flag must be set before the result is classified")
+    }
+
+    @Test
+    fun `a connection lost before the task loop reads as a connection error, a bot stop still as that stop`() {
+        val limit = Game.loadingHardLimitMessage(Game.LOADING_HARD_LIMIT_MS)
+        val lost = StartModule.resultForRunException(ConnectionLostException(limit), botStopReason = null)
+        assertTrue(lost is TaskResult.Error)
+        assertEquals(TaskResultCode.TASK_RESULT_CONNECTION_ERROR, lost.code)
+        assertEquals(limit, lost.message)
+        assertFalse(StartModule.isCrash(ConnectionLostException(limit)), "not reported as a crash")
+
+        val stopped = StartModule.resultForRunException(ConnectionLostException(limit), botStopReason = "Trainee mismatch.")
+        assertEquals(TaskResultCode.TASK_RESULT_MANUALLY_STOPPED, stopped.code, "a bot stop set alongside wins, as for any interrupt")
+        assertEquals("Trainee mismatch.", stopped.message)
+        assertEquals(TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION, StartModule.resultForRunException(InterruptedException("stop"), null).code, "a plain interrupt is unchanged")
     }
 
     @Test

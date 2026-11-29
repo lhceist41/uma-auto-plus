@@ -2077,6 +2077,8 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         val skipState = readSkipPill(bitmap)
         skipStateLog.record(skipState)
         if (skipState.pillVisible) {
+            // A frozen loading frame can keep an event's pill on screen, and no body tap advances it.
+            if (gameLoading(bitmap)) return LaunchScreenState.GAME_LOADING
             val previousCareerScreensAhead = (previousCareerCompleteMode || finalizeToHomeMode) && !launchFlowEntered
             if (isLaunchQuickModePrompt(resumeInProgressCareerMode || careerInFlightMode, skipToggleAlreadyDone, previousCareerScreensAhead)) {
                 return LaunchScreenState.QUICK_MODE_PROMPT
@@ -2445,7 +2447,8 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
     /**
      * GAME_LOADING: waits out the game's loading screen in this one step, tapping nothing, until it
      * clears, a dialog banner comes up (handled on the next look) or the bot stops. Loading that
-     * outlasts [betweenRunLoadingLimitMs] stops the queue as a lost connection.
+     * outlasts [betweenRunLoadingLimitMs] stops the queue: as a lost connection after an error dialog's
+     * Retry, else as a loading timeout.
      */
     private fun handleGameLoading(): TransitionResult {
         MessageLog.i(TAG, "[NAV] The game is loading; waiting for it without tapping.")
@@ -2460,6 +2463,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                 now = { SystemClock.elapsedRealtime() },
                 pause = { waitSafe(1.0) },
                 limitMs = betweenRunLoadingLimitMs(msBeforeDeadline),
+                inOutage = betweenRunConnectionBudget.inOutage,
             ) ?: return TransitionResult.Continue
         MessageLog.e(TAG, "[CONNECTION] The game kept loading between runs; stopping the queue (${fail.reasonKey}). Nothing was tapped.")
         return TransitionResult.Failed(

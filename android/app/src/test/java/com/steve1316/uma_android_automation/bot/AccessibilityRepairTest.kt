@@ -99,6 +99,7 @@ class AccessibilityRepairTest {
                         botRunning = true,
                         gameRecoveryFailed = false,
                         accessibilityHalt = StartModule.accessibilityHaltKey != null,
+                        loadingStalled = false,
                         retriesLeft = StartModule.RUN_RETRY_BUDGET,
                     )
                 assertFalse(retried)

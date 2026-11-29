@@ -149,23 +149,24 @@ internal fun isConnectionRideOut(state: CareerLaunchNavigator.LaunchScreenState,
 
 /**
  * How long one stretch of loading is waited out between runs: the in-career [Game.LOADING_HARD_LIMIT_MS],
- * cut short so the queue reports the lost connection before the navigation deadline would.
+ * cut short so the queue reports the stalled loading before the navigation deadline would.
  */
 internal fun betweenRunLoadingLimitMs(msBeforeDeadline: Long): Long = minOf(Game.LOADING_HARD_LIMIT_MS, msBeforeDeadline - CONNECTION_DEADLINE_MARGIN_MS).coerceAtLeast(0L)
 
 /**
  * Waits while [isLoading] holds, on the in-career [Game.awaitLoadingCleared] rules, tapping nothing.
  * [isLoading] reports false once a dialog banner is up, so the navigator handles an error dialog on
- * its next look, sooner than the in-career soft check. Returns null when the loading ended, or the
- * lost-connection failure once it lasted [limitMs].
+ * its next look, sooner than the in-career soft check. Returns null when the loading ended, or a
+ * failure once it lasted [limitMs]: the lost connection when it is the reconnect after an error
+ * dialog's Retry ([inOutage]), else a loading timeout, since no error dialog showed.
  */
-internal fun waitOutBetweenRunLoading(isLoading: () -> Boolean, now: () -> Long, pause: () -> Unit, limitMs: Long): BetweenRunDialogStep.Fail? =
+internal fun waitOutBetweenRunLoading(isLoading: () -> Boolean, now: () -> Long, pause: () -> Unit, limitMs: Long, inOutage: Boolean): BetweenRunDialogStep.Fail? =
     try {
         Game.awaitLoadingCleared(isLoading, now, pause, handleErrorDialog = { false }, hardLimitMs = limitMs)
         null
     } catch (_: ConnectionLostException) {
         // A subclass of InterruptedException: caught here so the navigation deadline never sees it.
-        BetweenRunDialogStep.Fail(reasonKey = "CONNECTION_LOST")
+        if (inOutage) BetweenRunDialogStep.Fail(reasonKey = "CONNECTION_LOST") else BetweenRunDialogStep.Fail(reasonKey = "GAME_LOADING_TIMEOUT")
     }
 
 /** A Retry when the budget allows one that still fits before the deadline, else null. */
