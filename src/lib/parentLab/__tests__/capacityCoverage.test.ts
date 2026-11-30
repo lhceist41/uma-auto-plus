@@ -285,6 +285,53 @@ describe("factor slot classification", () => {
         expect(slotByKeyFloor(doc, "unique:SYNTH_GREEN", 1)!.characterBound).toBe(true)
         expect(slotByKeyFloor(doc, "white:SYNTH_WHITE", 1)!.characterBound).toBe(false)
     })
+
+    test("duplicate factor entries on one Veteran count once per star floor and preserve sole-carrier risk", () => {
+        const dupSole = rec({
+            scanIndex: 0,
+            selfFactors: [
+                { factorKey: "white:DUP_SOLE", stars: 2 },
+                { factorKey: "white:DUP_SOLE", stars: 3 },
+            ],
+        })
+        const dupAnchor = anchorRec(
+            [
+                { factorKey: "white:DUP_ANCHOR", stars: 2 },
+                { factorKey: "white:DUP_ANCHOR", stars: 2 },
+            ],
+            { scanIndex: 1 },
+        )
+        const entries: FactorScarcityEntry[] = [
+            {
+                factorKey: "white:DUP_SOLE",
+                kind: "white",
+                canonicalName: "DUP_SOLE",
+                observedCarriers: 1,
+                carriersByMinStars: { "1": 1, "2": 1, "3": 1 },
+                maxObservedStars: 3,
+            },
+            {
+                factorKey: "white:DUP_ANCHOR",
+                kind: "white",
+                canonicalName: "DUP_ANCHOR",
+                observedCarriers: 1,
+                carriersByMinStars: { "1": 1, "2": 1, "3": 0 },
+                maxObservedStars: 2,
+            },
+        ]
+        const doc = buildCapacityCoverage(report([dupSole, dupAnchor], { entries }))
+        for (const floor of [1, 2, 3]) {
+            const slot = slotByKeyFloor(doc, "white:DUP_SOLE", floor)!
+            expect(slot.admittedCarriers).toBe(1)
+            expect(slot.observedCarriers).toBe(1)
+            expect(slot.exposure).toBe("FULLY_EXPOSED_SOLE")
+        }
+        const exposure = doc.exposures.find((e) => e.scanIndex === 0)!
+        expect(exposure.lastCopyRisk).toBe("SOLE_OBSERVED_CARRIER")
+        expect(exposure.soleCarrierSlots).toEqual(expect.arrayContaining(["white:DUP_SOLE@1", "white:DUP_SOLE@2", "white:DUP_SOLE@3"]))
+        expect(slotByKeyFloor(doc, "white:DUP_ANCHOR", 1)!.anchoredCarriers).toBe(1)
+        expect(slotByKeyFloor(doc, "white:DUP_ANCHOR", 2)!.anchoredCarriers).toBe(1)
+    })
 })
 
 describe("degradation and claim strength", () => {

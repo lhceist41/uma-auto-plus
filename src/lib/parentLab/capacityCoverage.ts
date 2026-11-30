@@ -271,10 +271,14 @@ export function buildCapacityCoverage(report: RetentionShadowReport, domain?: Wh
             continue
         }
         const admitted = isAdmitted(admissionByScan.get(rec.scanIndex) ?? "")
+        const seen = new Set<string>()
         for (const factor of selfFactors) {
             for (const floor of COVERAGE_STAR_FLOORS) {
                 if (factor.stars < floor) continue
                 const key = factorSlotKey(factor.factorKey, floor)
+                // One Veteran carrying the same factor twice is still one Veteran that can pass it on.
+                if (seen.has(key)) continue
+                seen.add(key)
                 let acc = factorSlotAcc.get(key)
                 if (!acc) {
                     acc = { admitted: 0, anchored: 0, admittedScanIndices: [] }
