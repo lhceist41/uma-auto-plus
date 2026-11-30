@@ -9,13 +9,18 @@ import com.steve1316.uma_android_automation.bot.Racing.Companion.goalGradeDbLabe
 import com.steve1316.uma_android_automation.bot.Racing.Companion.goalGradeLabel
 import com.steve1316.uma_android_automation.bot.Racing.Companion.indexOfBestByTierThenFans
 import com.steve1316.uma_android_automation.bot.Racing.Companion.isFanEmergency
+import com.steve1316.uma_android_automation.bot.Racing.Companion.matchesPreferredSurface
 import com.steve1316.uma_android_automation.bot.Racing.Companion.mergePredictionAnchors
 import com.steve1316.uma_android_automation.bot.Racing.Companion.minimumGoalGrade
+import com.steve1316.uma_android_automation.bot.Racing.Companion.normalizePreferredDistances
 import com.steve1316.uma_android_automation.bot.Racing.Companion.normalizePreferredGrades
+import com.steve1316.uma_android_automation.bot.Racing.Companion.parsePreferenceList
 import com.steve1316.uma_android_automation.bot.Racing.Companion.requirementForcesExtraRace
 import com.steve1316.uma_android_automation.bot.Racing.Companion.restrictsToG1Only
 import com.steve1316.uma_android_automation.types.PredictionTier
 import com.steve1316.uma_android_automation.types.RaceGrade
+import com.steve1316.uma_android_automation.types.TrackDistance
+import com.steve1316.uma_android_automation.types.TrackSurface
 import com.steve1316.uma_android_automation.utils.CustomImageUtils.RaceDetails
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -605,13 +610,53 @@ class RacingRaceSelectionTest {
         assertEquals(listOf("G1", "G2", "G3", "OP", "PRE_OP"), normalized)
         assertTrue(RaceGrade.PRE_OP.name in normalized)
         assertEquals(listOf("PRE_OP", "PRE_OP", "PRE_OP"), normalizePreferredGrades(listOf("Pre-OP", "PRE-OP", " pre-op ")))
+        assertEquals(listOf("G1"), normalizePreferredGrades(listOf("", "   ", "G1")))
         // Every DB grade label admitted by Pre-OP-or-above resolves to a real RaceGrade enum name.
         val enumNames = RaceGrade.entries.map { it.name }.toSet()
         assertTrue(normalizePreferredGrades(goalGradeDbLabels(RaceGrade.PRE_OP)).all { it in enumNames })
     }
 
     @Test
-    @DisplayName("filterRacesByCriteria normalizes preferredGrades before comparing race.grade.name")
+    @DisplayName("Blank, malformed JSON, and non-string preference entries fail open or drop bad tokens")
+    fun parsePreferenceListDropsBlankTokens() {
+        assertEquals(emptyList<String>(), parsePreferenceList(""))
+        assertEquals(emptyList<String>(), parsePreferenceList("   "))
+        assertEquals(emptyList<String>(), parsePreferenceList("[]"))
+        assertEquals(emptyList<String>(), parsePreferenceList(" , , "))
+        assertEquals(emptyList<String>(), parsePreferenceList("[G1"))
+        assertEquals(emptyList<String>(), parsePreferenceList("[\"G1\""))
+        assertEquals(emptyList<String>(), parsePreferenceList("["))
+        assertEquals(emptyList<String>(), parsePreferenceList("{}"))
+        assertEquals(emptyList<String>(), parsePreferenceList("[null, 1, true, {}]"))
+        assertEquals(listOf("G1", "PRE-OP"), parsePreferenceList("""["G1", null, 2, "Pre-OP", ""]"""))
+        assertEquals(listOf("G1", "G2"), parsePreferenceList("G1, G2, "))
+    }
+
+    @Test
+    @DisplayName("Preferred distances map Short to SPRINT and drop blank tokens")
+    fun preferredDistancesNormalizesShortSpelling() {
+        val normalized = normalizePreferredDistances(parsePreferenceList("""["Short", "Mile", "Medium", "Long"]"""))
+        assertEquals(listOf("SPRINT", "MILE", "MEDIUM", "LONG"), normalized)
+        assertTrue(TrackDistance.SPRINT.name in normalized)
+        assertEquals(emptyList<String>(), normalizePreferredDistances(listOf("", "   ")))
+    }
+
+    @Test
+    @DisplayName("Preferred surface fails open on blank, Any or unrecognized values and filters Turf vs Dirt")
+    fun preferredSurfaceHandlesBlankAnyAndCase() {
+        for (permissive in listOf("", "  ", "Any", "any", " ANY ", "Grass", "All", "null")) {
+            assertTrue(matchesPreferredSurface(permissive, TrackSurface.TURF), "permissive=$permissive")
+            assertTrue(matchesPreferredSurface(permissive, TrackSurface.DIRT), "permissive=$permissive")
+        }
+        assertTrue(matchesPreferredSurface("Turf", TrackSurface.TURF))
+        assertTrue(matchesPreferredSurface(" turf ", TrackSurface.TURF))
+        assertFalse(matchesPreferredSurface("Turf", TrackSurface.DIRT))
+        assertTrue(matchesPreferredSurface("Dirt", TrackSurface.DIRT))
+        assertFalse(matchesPreferredSurface("Dirt", TrackSurface.TURF))
+    }
+
+    @Test
+    @DisplayName("filterRacesByCriteria parses and normalizes grades, distances and surface before filtering")
     fun filterRacesByCriteriaUsesNormalizePreferredGrades() {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         var racingSource: String? = null
@@ -627,9 +672,14 @@ class RacingRaceSelectionTest {
         val body = requireNotNull(racingSource) { "Racing.kt not found" }
             .substringAfter("private fun filterRacesByCriteria(")
             .substringBefore("\n    /**")
-        val normIdx = body.indexOf("val preferredGrades = normalizePreferredGrades(")
-        val cmpIdx = body.indexOf("preferredGrades.contains(race.grade.name)")
-        assertTrue(normIdx >= 0, "filterRacesByCriteria must normalize preferredGrades")
-        assertTrue(cmpIdx > normIdx, "normalization must happen before comparing race.grade.name")
+        val normGradeIdx = body.indexOf("val preferredGrades = normalizePreferredGrades(parsePreferenceList(preferredGradesString))")
+        val normDistIdx = body.indexOf("val preferredDistances = normalizePreferredDistances(parsePreferenceList(preferredTrackDistanceString))")
+        val cmpGradeIdx = body.indexOf("preferredGrades.contains(race.grade.name)")
+        val cmpDistIdx = body.indexOf("preferredDistances.contains(race.trackDistance.name)")
+        assertTrue(normGradeIdx >= 0, "filterRacesByCriteria must parse and normalize preferredGradesString")
+        assertTrue(normDistIdx >= 0, "filterRacesByCriteria must parse and normalize preferredTrackDistanceString")
+        assertTrue(cmpGradeIdx > normGradeIdx, "grade normalization must happen before comparing race.grade.name")
+        assertTrue(cmpDistIdx > normDistIdx, "distance normalization must happen before comparing race.trackDistance.name")
+        assertTrue(body.contains("matchesPreferredSurface(preferredTrackSurfaceString, race.trackSurface)"), "surface check must use matchesPreferredSurface")
     }
 }

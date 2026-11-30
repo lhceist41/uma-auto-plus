@@ -655,14 +655,63 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             RaceGrade.entries.filter { countsForGoalGrade(it, minimum) }.map { if (it == RaceGrade.PRE_OP) "Pre-OP" else it.name }
 
         /**
+         * Parses a JSON-array or comma-separated preference setting into uppercase non-blank tokens.
+         * Blank, missing, or malformed JSON values return an empty list so a bad row fails open
+         * instead of rejecting every race. Non-string JSON elements (including null) are skipped
+         * identically on Android AOSP org.json and JVM org.json.
+         */
+        internal fun parsePreferenceList(raw: String): List<String> {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return emptyList()
+            val entries =
+                if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+                    try {
+                        val jsonArray = JSONArray(trimmed)
+                        (0 until jsonArray.length()).mapNotNull { jsonArray.opt(it) as? String }
+                    } catch (_: Exception) {
+                        return emptyList()
+                    }
+                } else {
+                    trimmed.split(",")
+                }
+            return entries.map { it.trim().uppercase() }.filter { it.isNotEmpty() }
+        }
+
+        /**
          * Maps preferred-grade setting entries to [RaceGrade] enum names. Settings and presets store
          * "Pre-OP" with a hyphen, while [RaceGrade.PRE_OP.name] uses an underscore.
          */
         internal fun normalizePreferredGrades(grades: List<String>): List<String> =
-            grades.map { grade ->
+            grades.mapNotNull { grade ->
                 val upper = grade.trim().uppercase()
-                if (upper == "PRE-OP") RaceGrade.PRE_OP.name else upper
+                when {
+                    upper.isEmpty() -> null
+                    upper == "PRE-OP" -> RaceGrade.PRE_OP.name
+                    else -> upper
+                }
             }
+
+        /**
+         * Maps preferred-distance setting entries to [TrackDistance] enum names. Settings and presets
+         * store "Short", while [TrackDistance.SPRINT.name] is "SPRINT".
+         */
+        internal fun normalizePreferredDistances(distances: List<String>): List<String> =
+            distances.mapNotNull { distance ->
+                val upper = distance.trim().uppercase()
+                when {
+                    upper.isEmpty() -> null
+                    upper == "SHORT" -> TrackDistance.SPRINT.name
+                    else -> upper
+                }
+            }
+
+        /** Whether [raceSurface] satisfies [surfacePreference]; blank, "Any", or unrecognized values fail open. */
+        internal fun matchesPreferredSurface(surfacePreference: String, raceSurface: TrackSurface): Boolean {
+            val trimmed = surfacePreference.trim()
+            if (trimmed.isEmpty() || trimmed.equals("Any", ignoreCase = true)) return true
+            val expected = TrackSurface.fromName(trimmed) ?: return true
+            return raceSurface == expected
+        }
 
         /** How a goal's minimum grade reads in the log: "G1" for a G1-only goal, else e.g. "G3-or-above". */
         internal fun goalGradeLabel(minimum: RaceGrade): String =
@@ -2801,39 +2850,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
      * @return A list of [RaceData] objects that satisfy all Racing Plan filter criteria.
      */
     private fun filterRacesByCriteria(races: List<RaceData>, bypassMinFans: Boolean = false): List<RaceData> {
-        // Parse preferred grades.
-        val parsedPreferredGrades =
-            try {
-                // Parse as JSON array.
-                val jsonArray = JSONArray(preferredGradesString)
-                val parsed = (0 until jsonArray.length()).map { jsonArray.getString(it).uppercase() }
-                MessageLog.i(TAG, "[RACE] Parsed preferred grades as JSON array: $parsed.")
-                parsed
-            } catch (e: Exception) {
-                MessageLog.w(TAG, "[WARN] filterRacesByCriteria:: Error parsing preferred grades: ${e.message}, using fallback.")
-                val parsed = preferredGradesString.split(",").map { it.trim().uppercase() }
-                MessageLog.w(TAG, "[WARN] filterRacesByCriteria:: Fallback parsing result: $parsed")
-                parsed
-            }
-        val preferredGrades = normalizePreferredGrades(parsedPreferredGrades)
-
-        // Parse preferred distances.
-        val parsedPreferredDistances =
-            try {
-                // Parse as JSON array.
-                val jsonArray = JSONArray(preferredTrackDistanceString)
-                val parsed = (0 until jsonArray.length()).map { jsonArray.getString(it).uppercase() }
-                MessageLog.i(TAG, "[RACE] Parsed preferred distances as JSON array: $parsed.")
-                parsed
-            } catch (e: Exception) {
-                MessageLog.w(TAG, "[WARN] filterRacesByCriteria:: Error parsing preferred distances: ${e.message}, using fallback.")
-                val parsed = preferredTrackDistanceString.split(",").map { it.trim().uppercase() }
-                MessageLog.w(TAG, "[WARN] filterRacesByCriteria:: Fallback parsing result: $parsed")
-                parsed
-            }
-        // The setting and every preset store "Short", but the TrackDistance enum (and race data after its
-        // load-time normalization) use SPRINT, so sprint races never passed the distance preference until mapped here.
-        val preferredDistances = parsedPreferredDistances.map { if (it == "SHORT") "SPRINT" else it }
+        val preferredGrades = normalizePreferredGrades(parsePreferenceList(preferredGradesString))
+        val preferredDistances = normalizePreferredDistances(parsePreferenceList(preferredTrackDistanceString))
 
         if (game.debugMode) {
             MessageLog.d(
@@ -2851,7 +2869,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             races.filter { race ->
                 val isRequirementActive = fanRequirementForcesRace || hasTrophyRequirement
                 val meetsFansThreshold = bypassMinFans || isRequirementActive || race.fans >= minFansThreshold
-                val meetsTrackSurfacePreference = isRequirementActive || preferredTrackSurfaceString == "Any" || race.trackSurface == TrackSurface.fromName(preferredTrackSurfaceString)
+                val meetsTrackSurfacePreference = isRequirementActive || matchesPreferredSurface(preferredTrackSurfaceString, race.trackSurface)
                 val meetsGradePreference = isRequirementActive || preferredGrades.isEmpty() || preferredGrades.contains(race.grade.name)
                 val meetsTrackDistancePreference = isRequirementActive || preferredDistances.isEmpty() || preferredDistances.contains(race.trackDistance.name)
 
