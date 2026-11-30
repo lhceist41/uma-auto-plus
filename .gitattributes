@@ -1,6 +1,8 @@
 # Generated LF assets: keep them LF in the working tree so their --check freshness
 # gates are byte-stable across platforms (the generators always write LF).
+android/app/src/main/assets/gc_fan_runtime.json text eol=lf
 android/app/src/main/assets/veteran_factor_domain.json text eol=lf
+android/app/src/main/assets/veteran_identity.json text eol=lf
 src/data/succession_relations.json text eol=lf
 src/data/support_cards.json text eol=lf
 src/data/race_survival_data.json text eol=lf
