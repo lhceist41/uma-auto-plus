@@ -168,8 +168,26 @@ describe("borrow-pool identity resolution", () => {
         expect(res.candidates[0].warnings).toContain("MULTIPLE_SOURCES")
         // Best observed copy wins: the level-50 guest copy, not the level-45 friend copy.
         expect(res.candidates[0].card.level).toBe(50)
+        expect(res.candidates[0].sources.map((s) => s.ownerAlias)).toEqual(["guest-B", "friend-A"])
         expect(res.resolvedRows).toBe(2)
         expect(res.distinctCards).toBe(1)
+    })
+
+    test("keeps the winning copy first and does not leak unknown warnings from weaker copies", () => {
+        const res = resolveBorrowPool(
+            snapshot([
+                entry({ character: "Alpha", title: "Speedster", limit_break_index: null, level_cap: null, current_level: null, owner_alias: "friend-unknown" }),
+                entry({ character: "Alpha", title: "Speedster", limit_break_index: 4, level_cap: 50, current_level: null, owner_alias: "friend-no-level" }),
+                entry({ character: "Alpha", title: "Speedster", limit_break_index: 4, level_cap: 50, current_level: 50, source_type: "GUEST", owner_alias: "guest-observed" }),
+            ]),
+            index,
+        )
+        expect(res.candidates).toHaveLength(1)
+        const cand = res.candidates[0]
+        expect(cand.card.level).toBe(50)
+        expect(cand.limitBreakKnown).toBe(true)
+        expect(cand.sources[0].ownerAlias).toBe("guest-observed")
+        expect(cand.warnings).toEqual(["MULTIPLE_SOURCES"])
     })
 
     test("two different cards from the same owner alias stay two candidates", () => {

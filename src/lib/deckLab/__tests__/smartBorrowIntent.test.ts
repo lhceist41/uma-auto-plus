@@ -116,4 +116,18 @@ describe("smart borrow intent", () => {
         expect(parsed.source_alias).toBe("owner-11112222")
         expect(parsed.recommendation_evidence_digest).toMatch(/^djb2-[0-9a-f]{8}$/)
     })
+
+    test("uses the winning owner's alias and observed level when multiple owners offer the card", () => {
+        const jsonl = [
+            row({ character: "Kitasan Black", title: "Fire at My Heels", rarity: "SSR", level: null, limit_break_index: 4, level_cap: 50, owner_alias: "owner-unobserved" }),
+            row({ character: "Kitasan Black", title: "Fire at My Heels", rarity: "SSR", level: 50, limit_break_index: 4, level_cap: 50, source_type: "GUEST", owner_alias: "owner-observed" }),
+            header(),
+        ].join("\n")
+        const resolution = resolveBorrowPool(parseBorrowScanJsonl(jsonl), index)
+        const intent = buildSmartBorrowIntent(resolution, 30001, "Medium")
+        expect(intent.sourceAlias).toBe("owner-observed")
+        expect(intent.expectedLevel).toBe(50)
+        expect(intent.expectedLimitBreak).toBe(4)
+        expect(intent.warnings).toEqual(["MULTIPLE_SOURCES"])
+    })
 })

@@ -300,11 +300,14 @@ function strongerPath(a: CardResolutionPath, b: CardResolutionPath): CardResolut
     return PATH_STRENGTH[a] <= PATH_STRENGTH[b] ? a : b
 }
 
-/** Best observed copy of a card: highest level cap, then highest level, then a known limit break over an assumed one. */
+/** Best observed copy of a card: highest level cap, then highest level, then known limit break and known level over assumed ones. */
 function betterCopy(a: BorrowCandidate, b: BorrowCandidate): BorrowCandidate {
     if (a.card.levelCap !== b.card.levelCap) return a.card.levelCap > b.card.levelCap ? a : b
     if (a.card.level !== b.card.level) return a.card.level > b.card.level ? a : b
     if (a.limitBreakKnown !== b.limitBreakKnown) return a.limitBreakKnown ? a : b
+    const aLevelKnown = !a.warnings.includes("LEVEL_UNKNOWN")
+    const bLevelKnown = !b.warnings.includes("LEVEL_UNKNOWN")
+    if (aLevelKnown !== bLevelKnown) return aLevelKnown ? a : b
     return a
 }
 
@@ -348,11 +351,12 @@ export function resolveBorrowPool(snapshot: BorrowPoolSnapshot, index: SupportCa
             byCardId.set(result.card.card.supportCardId, candidate)
         } else {
             const best = betterCopy(existing, candidate)
+            const sources = best === candidate ? [provenance, ...existing.sources] : [...existing.sources, provenance]
             const merged: BorrowCandidate = {
                 card: best.card,
                 limitBreakKnown: best.limitBreakKnown,
-                sources: [...existing.sources, provenance],
-                warnings: [...new Set([...existing.warnings, ...candidate.warnings, "MULTIPLE_SOURCES"] as BorrowCandidateWarning[])].sort(),
+                sources,
+                warnings: [...new Set([...best.warnings, "MULTIPLE_SOURCES"] as BorrowCandidateWarning[])].sort(),
                 resolutionPath: strongerPath(existing.resolutionPath, candidate.resolutionPath),
             }
             byCardId.set(result.card.card.supportCardId, merged)
