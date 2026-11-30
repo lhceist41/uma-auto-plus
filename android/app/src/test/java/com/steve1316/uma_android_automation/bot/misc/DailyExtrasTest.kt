@@ -40,6 +40,7 @@ import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.SELECT_ALL
 import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.SHOP_BUTTON
 import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.SKIP
 import com.steve1316.uma_android_automation.StartModule
+import com.steve1316.uma_android_automation.components.ButtonClose
 import com.steve1316.uma_android_automation.components.DialogObjects
 import com.steve1316.uma_android_automation.components.DialogObtainOutfit
 import com.steve1316.uma_android_automation.components.DialogUtils
@@ -50,6 +51,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.io.File
 
 /** A scripted game: each tap moves between screens the way the Global client does on the captured frames. */
 private class FakeGame(
@@ -599,6 +601,32 @@ class DailyExtrasTest {
         for (dialog in DialogObjects.items.filter { it != DialogObtainOutfit }) {
             assertTrue(DialogUtils.matchDialogTitle(dialog.title) != DialogObtainOutfit.title, dialog.title)
         }
+    }
+
+    @Test
+    fun `Obtain Outfit closes with Close and sits before the shared DialogHandler cascade`() {
+        assertEquals(DialogObtainOutfit, DialogObjects.map["obtain_outfit"])
+        assertEquals(ButtonClose, DialogObtainOutfit.closeButton)
+        assertNull(DialogObtainOutfit.okButton)
+        assertEquals(listOf(ButtonClose), DialogObtainOutfit.buttons)
+
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var handler: String? = null
+        repeat(8) {
+            val f = listOf(
+                File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/DialogHandler.kt"),
+                File(dir, "app/src/main/java/com/steve1316/uma_android_automation/bot/DialogHandler.kt"),
+                File(dir, "src/main/java/com/steve1316/uma_android_automation/bot/DialogHandler.kt"),
+            ).firstOrNull { it.isFile }
+            if (f != null && handler == null) handler = f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        val source = requireNotNull(handler) { "DialogHandler.kt not found" }
+        val branch = source.indexOf("\"obtain_outfit\" -> {")
+        assertTrue(branch >= 0, "no obtain_outfit branch in the shared handler")
+        val body = source.substring(branch, source.indexOf("}", branch))
+        assertTrue(body.contains("dialog.close(game.imageUtils)"), body)
+        assertTrue(branch < source.indexOf("else -> {", source.indexOf("open fun handleDialogs(")), "the branch sits before the shared handler's cascade")
     }
 
     @Test
