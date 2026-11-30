@@ -79,8 +79,8 @@ export interface FacilityDeckProfile {
     readonly friendshipBonusPercent: number
     readonly trainingEffectivenessPercent: number
     readonly moodEffectPercent: number
-    /** Summed skill-point bonus percentages of the cards present. */
-    readonly skillPointBonusPercent: number
+    /** Flat skill points added to a training gain by the cards present. Decoded. */
+    readonly flatSkillPointBonus: number
     /** Summed initial bond of the cards present, which is what decides how fast friendship switches on. */
     readonly initialBondTotal: number
 }
@@ -142,7 +142,7 @@ export function facilityProfile(index: SupportCardIndex, deck: readonly CardValu
     let friendshipBonusPercent = 0
     let trainingEffectivenessPercent = 0
     let moodEffectPercent = 0
-    let skillPointBonusPercent = 0
+    let flatSkillPointBonus = 0
     let initialBondTotal = 0
 
     for (const profile of deck) {
@@ -156,14 +156,14 @@ export function facilityProfile(index: SupportCardIndex, deck: readonly CardValu
         friendshipBonusPercent += effects.get(EFFECT.FRIENDSHIP_BONUS) ?? 0
         trainingEffectivenessPercent += effects.get(EFFECT.TRAINING_EFFECTIVENESS) ?? 0
         moodEffectPercent += effects.get(EFFECT.MOOD_EFFECT) ?? 0
-        skillPointBonusPercent += effects.get(EFFECT.SKILL_POINT_BONUS) ?? 0
+        flatSkillPointBonus += effects.get(EFFECT.SKILL_POINT_BONUS) ?? 0
         initialBondTotal += effects.get(EFFECT.INITIAL_FRIENDSHIP_GAUGE) ?? 0
         for (const target of BUDGET_STATS) {
             flatStatBonus[target] += effects.get(STAT_BONUS_EFFECT[target as TrainingSupportType]) ?? 0
         }
     }
 
-    return { stat, cardsPresent, flatStatBonus, friendshipBonusPercent, trainingEffectivenessPercent, moodEffectPercent, skillPointBonusPercent, initialBondTotal }
+    return { stat, cardsPresent, flatStatBonus, friendshipBonusPercent, trainingEffectivenessPercent, moodEffectPercent, flatSkillPointBonus, initialBondTotal }
 }
 
 /** The flat stats and stat ceilings the whole deck hands over at career start. Decoded, exact. */
@@ -264,8 +264,9 @@ export function projectTrainingProduction(
             target[stat] = { low: target[stat].low + contribution.low, median: target[stat].median + contribution.median, high: target[stat].high + contribution.high }
         }
 
-        skillPointsLow += base.skillPoints * turns
-        skillPointsHigh += base.skillPoints * (1 + deckProfile.skillPointBonusPercent / 100) * turns
+        const spBeforeMultipliers = base.skillPoints + deckProfile.flatSkillPointBonus
+        skillPointsLow += spBeforeMultipliers * floor * turns
+        skillPointsHigh += spBeforeMultipliers * ceiling * turns
     }
 
     const assumptions: string[] = [

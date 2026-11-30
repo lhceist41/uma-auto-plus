@@ -61,7 +61,7 @@ const catalogue = buildCatalogue([
         ],
         hintSkillIds: [9001],
     },
-    { id: 6, charaId: 16, title: "Wit One", supportType: "Wit", effects: [{ type: EFFECT.SKILL_POINT_BONUS, curve: flatCurve(20) }] },
+    { id: 6, charaId: 16, title: "Wit One", supportType: "Wit", effects: [{ type: EFFECT.SKILL_POINT_BONUS, curve: flatCurve(2) }] },
     { id: 7, charaId: 17, title: "Guts One", supportType: "Guts", effects: [] },
 ])
 
@@ -219,6 +219,21 @@ describe("training production", () => {
     it("reads the deck's decoded initial stats and stat ceiling raises", () => {
         const start = deckStartingContribution(catalogue, staminaDeck.cards)
         expect(start.initialStats.Stamina).toBe(30)
+    })
+
+    it("adds SKILL_POINT_BONUS as a flat per-training bonus rather than a percentage", () => {
+        const witTurns = operatorAllocation({ Speed: 0, Stamina: 0, Power: 0, Guts: 0, Wit: 10 } as Record<BudgetStat, number>)
+        const production = projectTrainingProduction(evidence, catalogue, powerDeck.cards, 1, traineeFrom(LOW_STAMINA_GROWTH).growth, witTurns)
+        // Base 5 SP per Wit training + flat 2 SP bonus from Wit One = 7 * 10 = 70 (not 5 * 1.02 * 10 = 51).
+        expect(production.skillPoints.low).toBeCloseTo(70, 5)
+        expect(production.skillPoints.high).toBeCloseTo(70, 5)
+
+        // Training effectiveness and friendship multipliers apply to skill points symmetrically with stat gains.
+        const speedTurns = operatorAllocation({ Speed: 10, Stamina: 0, Power: 0, Guts: 0, Wit: 0 } as Record<BudgetStat, number>)
+        const speedProd = projectTrainingProduction(evidence, catalogue, powerDeck.cards, 1, traineeFrom(LOW_STAMINA_GROWTH).growth, speedTurns)
+        // Base 4 SP * 10 turns at floor (1.0) = 40; ceiling has two +20% friendship cards (1.4) = 56.
+        expect(speedProd.skillPoints.low).toBeCloseTo(40, 5)
+        expect(speedProd.skillPoints.high).toBeCloseTo(56, 5)
     })
 })
 

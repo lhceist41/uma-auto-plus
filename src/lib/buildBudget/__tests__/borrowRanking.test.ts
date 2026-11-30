@@ -32,7 +32,7 @@ const catalogue = buildCatalogue([
     { id: 1, charaId: 11, title: "Owned Speed A", supportType: "Speed", effects: [{ type: EFFECT.FRIENDSHIP_BONUS, curve: flatCurve(15) }] },
     { id: 2, charaId: 12, title: "Owned Speed B", supportType: "Speed", effects: [{ type: EFFECT.FRIENDSHIP_BONUS, curve: flatCurve(15) }] },
     { id: 3, charaId: 13, title: "Owned Power", supportType: "Power", effects: [{ type: EFFECT.TRAINING_EFFECTIVENESS, curve: flatCurve(5) }] },
-    { id: 4, charaId: 14, title: "Owned Wit", supportType: "Wit", effects: [{ type: EFFECT.SKILL_POINT_BONUS, curve: flatCurve(10) }] },
+    { id: 4, charaId: 14, title: "Owned Wit", supportType: "Wit", effects: [{ type: EFFECT.SKILL_POINT_BONUS, curve: flatCurve(1) }] },
     { id: 5, charaId: 15, title: "Owned Guts", supportType: "Guts", effects: [] },
     { id: 6, charaId: 16, title: "Owned Filler", supportType: "Guts", effects: [] },
 
