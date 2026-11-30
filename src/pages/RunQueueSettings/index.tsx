@@ -11,7 +11,7 @@ import CustomTitle from "../../components/CustomTitle"
 import PageHeader from "../../components/PageHeader"
 import WarningContainer from "../../components/WarningContainer"
 import { avoidAdvisoryFor } from "../../data/characterPresets"
-import { baseCharacter, deriveInGameName, deriveExcludeOutfits, presetLine } from "../../lib/rotationSnapshots"
+import { patchRotationEntryForPreset, presetLine } from "../../lib/rotationSnapshots"
 import { SearchPageProvider } from "../../context/SearchPageContext"
 import { usePerformanceLogging } from "../../hooks/usePerformanceLogging"
 
@@ -351,18 +351,7 @@ const RunQueueSettings = () => {
                                                     setPickerForRow(null)
                                                     if (row === null || row >= rotation.length) return
                                                     const entry = rotation[row]
-                                                    const patch: Partial<(typeof rotation)[number]> = {
-                                                        presetKey: presetName,
-                                                        scenario,
-                                                        excludeOutfits: deriveExcludeOutfits(presetName),
-                                                    }
-                                                    // Auto-fill the In-Game Name to the selected character+outfit. Overwrite when the
-                                                    // character changes (kills the stale-name drift) or the field is empty; keep a
-                                                    // user-customized name when only the scenario changes for the same character.
-                                                    if (!entry.inGameName.trim() || baseCharacter(entry.presetKey) !== baseCharacter(presetName)) {
-                                                        patch.inGameName = deriveInGameName(presetName)
-                                                    }
-                                                    updateRotationEntry(row, patch)
+                                                    updateRotationEntry(row, patchRotationEntryForPreset(entry, presetName, scenario))
                                                 }}
                                             />
 

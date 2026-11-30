@@ -1,4 +1,14 @@
-import { buildRotationSnapshotRows, baseCharacter, deriveInGameName, deriveExcludeOutfits, presetLine, presetOutfitLabel, presetSubtitle, presetTraineeName } from "../rotationSnapshots"
+import {
+    buildRotationSnapshotRows,
+    baseCharacter,
+    deriveInGameName,
+    deriveExcludeOutfits,
+    patchRotationEntryForPreset,
+    presetLine,
+    presetOutfitLabel,
+    presetSubtitle,
+    presetTraineeName,
+} from "../rotationSnapshots"
 import { characterPresets } from "../../data/characterPresets"
 
 // ===========================================================================
@@ -356,5 +366,70 @@ describe("outfit text shown to the player", () => {
         expect(presetLine("Super Creek (Blue Farm)", "Unity Cup")).toBe("Super Creek · Blue Farm build · Unity Cup")
         expect(presetLine("Nobody At All", "URA Finale")).toBe("Nobody At All · URA Finale")
         for (const p of characterPresets) expect(presetLine(p.name, p.scenario)).not.toMatch(/[()\u2014]/)
+    })
+})
+
+describe("patchRotationEntryForPreset", () => {
+    it("updates inGameName and excludeOutfits when switching from an alternate outfit back to the base outfit", () => {
+        const entry = {
+            inGameName: "[Kukulkan Warrior] El Condor Pasa",
+            presetKey: "El Condor Pasa (Kukulkan Warrior)",
+            scenario: "URA Finale",
+            excludeOutfits: [],
+        }
+        const patch = patchRotationEntryForPreset(entry, "El Condor Pasa", "URA Finale")
+        expect(patch.presetKey).toBe("El Condor Pasa")
+        expect(patch.inGameName).toBe("El Condor Pasa")
+        expect(patch.excludeOutfits).toContain("Kukulkan Warrior")
+    })
+
+    it("updates inGameName and clears exclusions when switching from base to an alternate outfit", () => {
+        const entry = {
+            inGameName: "El Condor Pasa",
+            presetKey: "El Condor Pasa",
+            scenario: "URA Finale",
+            excludeOutfits: ["Kukulkan Warrior"],
+        }
+        const patch = patchRotationEntryForPreset(entry, "El Condor Pasa (Kukulkan Warrior)", "Unity Cup")
+        expect(patch).toEqual({
+            presetKey: "El Condor Pasa (Kukulkan Warrior)",
+            scenario: "Unity Cup",
+            inGameName: "[Kukulkan Warrior] El Condor Pasa",
+            excludeOutfits: [],
+        })
+    })
+
+    it("updates inGameName when switching between two alternate outfits of the same character", () => {
+        const entry = {
+            inGameName: "[Frontline Elegance] Mejiro McQueen",
+            presetKey: "Mejiro McQueen (Frontline Elegance)",
+            scenario: "URA Finale",
+            excludeOutfits: [],
+        }
+        const patch = patchRotationEntryForPreset(entry, "Mejiro McQueen (End of the Skies)", "URA Finale")
+        expect(patch.inGameName).toBe("[End of the Skies] Mejiro McQueen")
+    })
+
+    it("preserves a user-customized inGameName when only the scenario changes for the same outfit", () => {
+        const entry = {
+            inGameName: "[El Numero 1] El Condor Pasa",
+            presetKey: "El Condor Pasa",
+            scenario: "URA Finale",
+            excludeOutfits: ["Kukulkan Warrior"],
+        }
+        const patch = patchRotationEntryForPreset(entry, "El Condor Pasa", "Unity Cup")
+        expect(patch.scenario).toBe("Unity Cup")
+        expect(patch.inGameName).toBeUndefined()
+    })
+
+    it("fills a blank inGameName even when re-selecting the same preset", () => {
+        const entry = {
+            inGameName: "   ",
+            presetKey: "El Condor Pasa",
+            scenario: "URA Finale",
+            excludeOutfits: [],
+        }
+        const patch = patchRotationEntryForPreset(entry, "El Condor Pasa", "URA Finale")
+        expect(patch.inGameName).toBe("El Condor Pasa")
     })
 })

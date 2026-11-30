@@ -71,6 +71,26 @@ export function deriveExcludeOutfits(presetName: string): string[] {
     return [...outfits]
 }
 
+/**
+ * Builds the patch for a rotation row when a preset is selected.
+ *
+ * Updates `inGameName` whenever the field is blank or the selected character/outfit changes
+ * (including switching between outfits of the same character), while preserving a user-customized
+ * name when only the scenario changes for the same character and outfit.
+ */
+export function patchRotationEntryForPreset(entry: RotationEntry, presetName: string, scenario: string): Partial<RotationEntry> {
+    const nextInGameName = deriveInGameName(presetName)
+    const patch: Partial<RotationEntry> = {
+        presetKey: presetName,
+        scenario,
+        excludeOutfits: deriveExcludeOutfits(presetName),
+    }
+    if (!entry.inGameName.trim() || deriveInGameName(entry.presetKey) !== nextInGameName) {
+        patch.inGameName = nextInGameName
+    }
+    return patch
+}
+
 export interface RotationBatchRow {
     category: string
     key: string
