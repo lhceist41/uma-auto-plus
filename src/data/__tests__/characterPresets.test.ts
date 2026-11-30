@@ -2467,3 +2467,109 @@ describe("Mejiro McQueen buys recovery before inherited uniques and trains Stami
         expect(trainerAdvisories["Mejiro McQueen (Frontline Elegance)"].recommended).toEqual(["URA Finale", "Unity Cup"])
     })
 })
+
+describe("roster-wide preset domain invariants", () => {
+    const VALID_STATS = new Set(["Speed", "Stamina", "Power", "Guts", "Wit"])
+    const VALID_SCENARIOS = new Set(["URA Finale", "Unity Cup", "Trackblazer", "Grand Concert"])
+    const VALID_DISTANCE_OVERRIDES = new Set(["Auto", "Sprint", "Mile", "Medium", "Long"])
+    const VALID_TERRAINS = new Set(["Any", "Turf", "Dirt"])
+    const VALID_RACE_GRADES = new Set(["G1", "G2", "G3", "OP", "Pre-OP"])
+    const VALID_RACE_DISTANCES = new Set(["Short", "Mile", "Medium", "Long"])
+    const VALID_SKILL_SURFACES = new Set(["no_preference", "turf", "dirt"])
+    const VALID_SKILL_DISTANCES = new Set(["inherit", "no_preference", "sprint", "mile", "medium", "long"])
+    const VALID_SKILL_STYLES = new Set(["inherit", "no_preference", "front_runner", "pace_chaser", "late_surger", "end_closer"])
+    const BANNED_FIELDS: [string, string][] = [
+        ["discord", "discordToken"],
+        ["misc", "formattedSettingsString"],
+        ["misc", "currentProfileName"],
+        ["racing", "racingPlanData"],
+        ["racing", "appliedRacingSnapshot"],
+        ["skills", "skillSpendMode"],
+        ["skills", "accountTier"],
+    ]
+
+    it("uses only valid, duplicate-free stat names in statPrioritization, focusOnSparkStatTarget and trainingBlacklist", () => {
+        // Training.kt parses these string[] settings via StatName.fromName and silently drops
+        // unknown entries; arrays also replace defaults wholesale on preset apply.
+        const bad: string[] = []
+        for (const p of characterPresets) {
+            const tag = `${p.name}|${p.scenario}`
+            const prio = p.settings.training?.statPrioritization
+            if (prio !== undefined) {
+                const unknown = prio.filter((s) => !VALID_STATS.has(s))
+                const unique = new Set(prio)
+                if (unknown.length > 0 || unique.size !== VALID_STATS.size || prio.length !== VALID_STATS.size) {
+                    bad.push(`${tag} statPrioritization=${JSON.stringify(prio)}`)
+                }
+            }
+            const sparks = p.settings.training?.focusOnSparkStatTarget
+            if (sparks !== undefined) {
+                const unknown = sparks.filter((s) => !VALID_STATS.has(s))
+                if (unknown.length > 0 || new Set(sparks).size !== sparks.length) {
+                    bad.push(`${tag} focusOnSparkStatTarget=${JSON.stringify(sparks)}`)
+                }
+            }
+            const blacklist = p.settings.training?.trainingBlacklist
+            if (blacklist !== undefined) {
+                const unknown = blacklist.filter((s) => !VALID_STATS.has(s))
+                if (unknown.length > 0 || new Set(blacklist).size !== blacklist.length) {
+                    bad.push(`${tag} trainingBlacklist=${JSON.stringify(blacklist)}`)
+                }
+            }
+        }
+        expect(bad).toEqual([])
+    })
+
+    it("uses only recognized distance, terrain, grade, surface and running-style option values", () => {
+        const bad: string[] = []
+        for (const p of characterPresets) {
+            const tag = `${p.name}|${p.scenario}`
+            const dist = p.settings.training?.preferredDistanceOverride
+            if (dist !== undefined && !VALID_DISTANCE_OVERRIDES.has(dist)) bad.push(`${tag} preferredDistanceOverride=${dist}`)
+            const terrain = p.settings.racing?.preferredTerrain
+            if (terrain !== undefined && !VALID_TERRAINS.has(terrain)) bad.push(`${tag} preferredTerrain=${terrain}`)
+            const grades = p.settings.racing?.preferredGrades
+            if (grades !== undefined) {
+                const unknown = grades.filter((g) => !VALID_RACE_GRADES.has(g))
+                if (unknown.length > 0 || new Set(grades).size !== grades.length) bad.push(`${tag} preferredGrades=${JSON.stringify(grades)}`)
+            }
+            const raceDistances = p.settings.racing?.preferredDistances
+            if (raceDistances !== undefined) {
+                const unknown = raceDistances.filter((d) => !VALID_RACE_DISTANCES.has(d))
+                if (unknown.length > 0 || new Set(raceDistances).size !== raceDistances.length) {
+                    bad.push(`${tag} preferredDistances=${JSON.stringify(raceDistances)}`)
+                }
+            }
+            const surface = p.settings.skills?.preferredTrackSurface
+            if (surface !== undefined && !VALID_SKILL_SURFACES.has(surface)) bad.push(`${tag} preferredTrackSurface=${surface}`)
+            const skillDist = p.settings.skills?.preferredTrackDistance
+            if (skillDist !== undefined && !VALID_SKILL_DISTANCES.has(skillDist)) bad.push(`${tag} preferredTrackDistance=${skillDist}`)
+            const style = p.settings.skills?.preferredRunningStyle
+            if (style !== undefined && !VALID_SKILL_STYLES.has(style)) bad.push(`${tag} preferredRunningStyle=${style}`)
+        }
+        expect(bad).toEqual([])
+    })
+
+    it("matches general.scenario, keeps enablePopupCheck false, declares the racing-plan trio, and omits banned keys", () => {
+        const bad: string[] = []
+        for (const p of characterPresets) {
+            const tag = `${p.name}|${p.scenario}`
+            if (!VALID_SCENARIOS.has(p.scenario)) bad.push(`${tag} invalid scenario`)
+            if (p.settings.general?.scenario !== p.scenario) bad.push(`${tag} general.scenario=${p.settings.general?.scenario}`)
+            if (p.settings.general?.enablePopupCheck !== false) bad.push(`${tag} enablePopupCheck=${p.settings.general?.enablePopupCheck}`)
+            if (
+                p.settings.racing?.enableRacingPlan === undefined ||
+                p.settings.racing?.enableMandatoryRacingPlan === undefined ||
+                p.settings.racing?.racingPlan === undefined
+            ) {
+                bad.push(`${tag} incomplete racing-plan trio`)
+            }
+            const raw = p.settings as Record<string, Record<string, unknown> | undefined>
+            if ("debug" in raw || "discord" in raw) bad.push(`${tag} ships debug or discord category`)
+            for (const [category, key] of BANNED_FIELDS) {
+                if (raw[category] && key in raw[category]!) bad.push(`${tag} ships banned ${category}.${key}`)
+            }
+        }
+        expect(bad).toEqual([])
+    })
+})
