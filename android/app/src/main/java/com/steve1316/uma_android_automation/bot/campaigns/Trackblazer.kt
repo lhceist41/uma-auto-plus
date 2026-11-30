@@ -2112,9 +2112,10 @@ class Trackblazer(game: Game) : Campaign(game) {
 
         // Good-Luck Charm Check.
         val failureChance = training.trainingMap[trainingSelected]?.failureChance ?: 0
+        val conserveTrainingEffectItems = shouldConserveTrainingEffectItems(trainingSelected, trainee)
         if (date.day >= 13 && !bUsedCharmToday && failureChance >= 20 && itemName == "Good-Luck Charm") {
             // Below NORMAL mood the multiplier caps gain, so conserve the Charm for a higher-gain turn.
-            if (shouldConserveTrainingEffectItems(trainingSelected, trainee)) {
+            if (conserveTrainingEffectItems) {
                 val selectedMainGain = training.cachedAnalysisResults?.firstOrNull { it.name == trainingSelected }?.statGains?.get(trainingSelected) ?: 0
                 MessageLog.i(
                     TAG,
@@ -2132,8 +2133,13 @@ class Trackblazer(game: Game) : Campaign(game) {
 
         // A queued Good-Luck Charm sets failure to 0% regardless of energy, so energy items would be wasted.
         val charmBeingUsedThisTurn =
-            bUsedCharmToday ||
-                (date.day >= 13 && failureChance >= 20 && (nextInventory["Good-Luck Charm"] ?: 0) > 0)
+            isCharmPlannedThisTurn(
+                usedCharmToday = bUsedCharmToday,
+                day = date.day,
+                failureChance = failureChance,
+                charmCount = nextInventory["Good-Luck Charm"] ?: 0,
+                conserveTrainingEffectItems = conserveTrainingEffectItems,
+            )
 
         // Energy Items Check.
         if (!charmBeingUsedThisTurn && passStartEnergy <= energyThresholdToUseEnergyItems && shopList.energyItemNames.contains(itemName)) {
@@ -2522,3 +2528,14 @@ internal fun awaitShopOpen(tries: Int, onShopFrame: () -> Boolean, pause: () -> 
 /** Shop check state after tapping the Shop dialog button: (shouldCheckShop, shopCheckCounter, initialShopCheckPerformed). A tap that never opened the shop keeps the check pending. */
 internal fun shopFlagsAfterDialogTap(enteredShop: Boolean, shopCheckCounter: Int, initialShopCheckPerformed: Boolean): Triple<Boolean, Int, Boolean> =
     if (enteredShop) Triple(false, 0, true) else Triple(true, shopCheckCounter, initialShopCheckPerformed)
+
+/** True when a Good-Luck Charm is already queued or will be queued this turn, making energy recovery redundant. */
+internal fun isCharmPlannedThisTurn(
+    usedCharmToday: Boolean,
+    day: Int,
+    failureChance: Int,
+    charmCount: Int,
+    conserveTrainingEffectItems: Boolean,
+): Boolean =
+    usedCharmToday ||
+        (day >= 13 && failureChance >= 20 && charmCount > 0 && !conserveTrainingEffectItems)
