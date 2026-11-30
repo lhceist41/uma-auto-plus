@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import java.io.File
 
 /**
  * Unit tests for [resolveSkillThreshold] - the V1 account-adaptive threshold seam.
@@ -391,6 +392,82 @@ class AdaptiveSkillPolicyTest {
             assertNull(store.affordableCandidate(listOf("Swinging Maestro"), skillPoints = 9999))
             store.recordParse(mapOf("Groundwork" to 120, "Swinging Maestro" to 342), parseTurn = 55, fromAffordableSession = false, confirmedPurchases = emptyList())
             assertEquals("Swinging Maestro" to 342, store.affordableCandidate(listOf("Swinging Maestro"), skillPoints = 9999))
+        }
+
+        @Test
+        fun `post-parse NOTHING_TO_BUY passes skillList while pre-parse early exit does not`() {
+            var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+            val rel = "android/app/src/main/java/com/steve1316/uma_android_automation/bot/SkillPlan.kt"
+            while (dir != null && !File(dir, rel).isFile) dir = dir.parentFile
+            val src = File(dir ?: throw AssertionError("$rel not found"), rel).readText().replace("\r\n", "\n")
+
+            val earlyStart = src.indexOf("if (skillPoints < SKILL_POINTS_EARLY_EXIT_FLOOR) {")
+            val parseCall = src.indexOf("skillList.parseSkillListEntries(", earlyStart)
+            assertTrue(earlyStart >= 0 && parseCall > earlyStart)
+            val preParseBranch = src.substring(earlyStart, parseCall)
+            assertTrue(preParseBranch.contains("SkillSpendOutcome.NOTHING_TO_BUY"))
+            assertFalse(preParseBranch.contains("skillList = skillList"), "pre-parse early exit has no scanned skill list to record")
+
+            val emptyPlanStart = src.indexOf("if (skillsToPurchase.isEmpty()) {", parseCall)
+            val emptyPlanEnd = src.indexOf("return true\n        }", emptyPlanStart)
+            assertTrue(emptyPlanStart >= 0 && emptyPlanEnd > emptyPlanStart)
+            val parseCheck = src.substring(parseCall, emptyPlanStart)
+            assertTrue(
+                parseCheck.contains("parsedEntries.isEmpty() || skillList.getAllSkills().values.none { !it.bIsVirtual }"),
+                "a zero-row parse must abort as ABORTED_PARSE rather than falling through to NOTHING_TO_BUY",
+            )
+            val postParseBranch = src.substring(emptyPlanStart, emptyPlanEnd)
+            assertTrue(postParseBranch.contains("SkillSpendOutcome.NOTHING_TO_BUY"))
+            assertTrue(postParseBranch.contains("skillList = skillList"), "post-parse NOTHING_TO_BUY must pass skillList so evidence and finalize guard see scanned candidates")
+        }
+
+        @Test
+        fun `career-end NOTHING_TO_BUY with an affordable eligible candidate blocks Finish`() {
+            val exhaustion =
+                classifyRemainingCandidates(
+                    candidates =
+                        listOf(
+                            RemainingCandidate(
+                                name = "Corner Recovery ○",
+                                price = 150,
+                                obtained = false,
+                                virtual = false,
+                                isNegative = false,
+                                isInheritedUnique = false,
+                                isDoubleCircle = false,
+                                matchesAxes = true,
+                            ),
+                        ),
+                    remainingSp = 200,
+                    skipDoubleCircleUpgrades = false,
+                )
+            val evidence =
+                FinalizeEvidence(
+                    sessionOutcome = SkillSpendOutcome.NOTHING_TO_BUY,
+                    trigger = SkillCheckTrigger.CAREER_COMPLETE,
+                    planKey = PLAN_CAREER_COMPLETE,
+                    scanComplete = true,
+                    plannerComplete = true,
+                    confirmationComplete = true,
+                    fallbackAttempted = true,
+                    verifiedRemainingSp = 200,
+                    eligibleCandidateCount = exhaustion.eligibleCount,
+                    affordableEligibleCandidateCount = exhaustion.affordableCount,
+                    cheapestAffordableEligibleName = exhaustion.cheapestAffordableName,
+                    cheapestAffordableEligiblePrice = exhaustion.cheapestAffordablePrice,
+                    cheapestEligiblePrice = exhaustion.cheapestEligiblePrice,
+                    excludedByReason = exhaustion.excludedByReason,
+                    timestampMs = 1_000L,
+                )
+            assertEquals(
+                FinalizeDecision.BLOCK,
+                evaluateCareerFinalization(
+                    mode = SkillSpendMode.ADAPTIVE,
+                    detailsSp = 200,
+                    evidence = evidence,
+                    retryUsed = true,
+                ).decision,
+            )
         }
     }
 

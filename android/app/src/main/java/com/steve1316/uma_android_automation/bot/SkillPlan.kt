@@ -1818,9 +1818,9 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         }
 
         // Gather and parse all skill entries from the screen.
-        skillList.parseSkillListEntries(bUseMockData = USE_MOCK_DATA)
+        val parsedEntries: Map<String, SkillListEntry> = skillList.parseSkillListEntries(bUseMockData = USE_MOCK_DATA)
         sessionPlanningScanComplete = if (USE_MOCK_DATA) true else skillList.lastScanComplete
-        if (skillList.getAllSkills().isEmpty()) {
+        if (parsedEntries.isEmpty() || skillList.getAllSkills().values.none { !it.bIsVirtual }) {
             MessageLog.e(TAG, "[ERROR] start:: Failed to detect skills.")
             recordSkillSpend(SkillSpendOutcome.ABORTED_PARSE, effectiveTrigger, resolvedPlanKey, skillPlanSettings, spBefore = skillPoints, spAfter = skillPoints)
             skillList.cancelAndExit()
@@ -1846,7 +1846,15 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
 
         // Exit if no skills were identified for purchase.
         if (skillsToPurchase.isEmpty()) {
-            recordSkillSpend(SkillSpendOutcome.NOTHING_TO_BUY, effectiveTrigger, resolvedPlanKey, skillPlanSettings, spBefore = skillPoints, spAfter = skillList.skillPoints)
+            recordSkillSpend(
+                SkillSpendOutcome.NOTHING_TO_BUY,
+                effectiveTrigger,
+                resolvedPlanKey,
+                skillPlanSettings,
+                spBefore = skillPoints,
+                spAfter = skillList.skillPoints,
+                skillList = skillList,
+            )
             skillList.cancelAndExit()
             campaign.trainee.skillPoints = skillList.skillPoints
             return true
@@ -2094,6 +2102,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         // failure cannot starve it.
         runCatching {
             if (skillList != null &&
+                skillList.getAllSkills().values.any { !it.bIsVirtual } &&
                 outcome in setOf(SkillSpendOutcome.COMMITTED, SkillSpendOutcome.COMMIT_UNVERIFIED, SkillSpendOutcome.NOTHING_TO_BUY)
             ) {
                 val availableWithPrices: Map<String, Int> =
