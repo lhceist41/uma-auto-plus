@@ -844,26 +844,25 @@ class GrandConcert(game: Game) : Campaign(game) {
      * [GrandConcertPolicy.TECH_RESERVE_TOTAL] while a concert remains. [stage] is the concert cycle (1-5) whose songs the next trio can
      * draw, or null when the turn is unknown.
      */
-    private fun spendVisit(initialList: LessonList, context: LessonScoreContext, maxPurchases: Int, minScore: Int, stage: Int?): SpendVisitOutcome {
-        // Pre-concert hold: with the Great Success songs secured on the concert turn, a purchase is a net loss: an unbought
-        // revealed song survives as the next cycle's first credit, a purchase refreshes the trio away, and technique progress
-        // resets at the concert.
-        if (!context.careerComplete &&
-            (context.songsLearnedThisCycle ?: 0) >= GrandConcertPolicy.GREAT_SUCCESS_SONG_FLOOR.value &&
-            (context.turnsUntilConcert ?: Int.MAX_VALUE) <= 0
-        ) {
-            MessageLog.i(
-                TAG,
-                "[GRAND_CONCERT] [LESSON_BUY] Pre-concert hold: ${context.songsLearnedThisCycle} song(s) secured and the concert " +
-                    "is this turn, so this visit buys nothing (a revealed song carries across the concert; a purchase would " +
-                    "refresh it away).",
-            )
-            return SpendVisitOutcome(0, 0)
-        }
+    private fun spendVisit(initialList: LessonList, initialContext: LessonScoreContext, maxPurchases: Int, minScore: Int, stage: Int?): SpendVisitOutcome {
         var purchases = 0
         var gateAdvances = 0
         var list = initialList
+        var context = initialContext
         while (purchases < maxPurchases) {
+            // Pre-concert hold: with the Great Success songs secured on the concert turn, a purchase is a net loss: an unbought
+            // revealed song survives as the next cycle's first credit, a purchase refreshes the trio away, and technique progress
+            // resets at the concert. Checked each iteration so securing the 3rd song mid-visit stops immediately.
+            if (shouldHoldPreConcert(context)) {
+                val action = if (purchases == 0) "this visit buys nothing" else "ending this visit"
+                MessageLog.i(
+                    TAG,
+                    "[GRAND_CONCERT] [LESSON_BUY] Pre-concert hold: ${context.songsLearnedThisCycle} song(s) secured and the concert " +
+                        "is this turn, so $action (a revealed song carries across the concert; a purchase would " +
+                        "refresh it away).",
+                )
+                break
+            }
             // A partially readable offer does not veto the visit: affordability is proven per card.
             if (!list.complete) {
                 MessageLog.i(
@@ -945,6 +944,7 @@ class GrandConcert(game: Game) : Campaign(game) {
                 cycle.noteSongBought()
                 songsBoughtThisCareer++
                 intended.title?.let { purchasedSongTitles.add(it) }
+                context = contextAfterSongBought(context, cycle.songsThisCycle)
             }
 
             game.wait(1.2)
@@ -1174,6 +1174,23 @@ class GrandConcert(game: Game) : Campaign(game) {
 
         /** Convenience for callers that only have the raw settings string. */
         fun isGrandConcert(scenario: String?): Boolean = GrandConcertScenario.matches(scenario)
+
+        /** True on the concert turn once the Great Success song floor is secured, so any further purchase refreshes away a carry-over song. */
+        internal fun shouldHoldPreConcert(context: LessonScoreContext): Boolean =
+            !context.careerComplete &&
+                (context.songsLearnedThisCycle ?: 0) >= GrandConcertPolicy.GREAT_SUCCESS_SONG_FLOOR.value &&
+                (context.turnsUntilConcert ?: Int.MAX_VALUE) <= 0
+
+        /** Advances [LessonScoreContext.songsLearnedThisCycle] after a mid-visit song buy so later iterations see live cycle progress. */
+        internal fun contextAfterSongBought(
+            context: LessonScoreContext,
+            songsThisCycle: Int,
+        ): LessonScoreContext =
+            if (context.careerComplete || context.songsLearnedThisCycle == null) {
+                context
+            } else {
+                context.copy(songsLearnedThisCycle = songsThisCycle)
+            }
 
         /** Every Grand Concert screen the bot drives, the finale included, is measured on the mapped surfaces. */
         fun supportsScreen(

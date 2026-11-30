@@ -1,5 +1,6 @@
 package com.steve1316.uma_android_automation.bot
 
+import com.steve1316.uma_android_automation.bot.campaigns.GrandConcert
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -181,6 +182,37 @@ class GrandConcertCycleTest {
         assertTrue(spend.contains("nextSongCosts = nextSongCosts"))
         assertFalse(spend.contains("lastSongTargetCost"), "a song from an earlier trio is gone once a technique trio shows")
         assertFalse(spend.contains("cheapestUnpurchasedInStage"), "the reserve and the preference read the same demand")
+    }
+
+    @Test
+    fun `mid-visit song purchase updates cycle progress and arms the concert-turn hold`() {
+        val beforeBuy =
+            LessonScoreContext(
+                songsLearnedThisCycle = 2,
+                cycleSongTarget = 3,
+                turnsUntilConcert = 0,
+            )
+        assertFalse(GrandConcert.shouldHoldPreConcert(beforeBuy), "2/3 songs must still buy the 3rd song on the concert turn")
+
+        val afterBuy = GrandConcert.contextAfterSongBought(beforeBuy, songsThisCycle = 3)
+        assertEquals(3, afterBuy.songsLearnedThisCycle)
+        assertTrue(GrandConcert.shouldHoldPreConcert(afterBuy), "securing the 3rd song mid-visit must trigger the pre-concert hold")
+
+        val nonConcertAfterBuy = GrandConcert.contextAfterSongBought(beforeBuy.copy(turnsUntilConcert = 4), songsThisCycle = 3)
+        assertEquals(3, nonConcertAfterBuy.songsLearnedThisCycle)
+        assertFalse(GrandConcert.shouldHoldPreConcert(nonConcertAfterBuy))
+
+        val completeDrain = LessonScoreContext(careerComplete = true)
+        assertEquals(completeDrain, GrandConcert.contextAfterSongBought(completeDrain, songsThisCycle = 4))
+        assertFalse(GrandConcert.shouldHoldPreConcert(completeDrain))
+
+        val campaign = source("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/GrandConcert.kt")
+        val spend = method(campaign, "private fun spendVisit(")
+        val loopStart = spend.indexOf("while (purchases < maxPurchases)")
+        val holdCheck = spend.indexOf("if (shouldHoldPreConcert(context))")
+        val refresh = spend.indexOf("context = contextAfterSongBought(context, cycle.songsThisCycle)")
+        assertTrue(loopStart > 0 && holdCheck > loopStart, "pre-concert hold must be re-checked on every spendVisit iteration")
+        assertTrue(refresh > loopStart, "spendVisit must refresh context after cycle.noteSongBought()")
     }
 
     /** One declaration: up to the blank line that follows it. */
