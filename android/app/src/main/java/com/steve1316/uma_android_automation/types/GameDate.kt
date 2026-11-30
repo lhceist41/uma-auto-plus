@@ -132,6 +132,7 @@ class GameDate {
             if (day > 72) {
                 val tmpDate = GameDate(year = DateYear.SENIOR, month = DateMonth.DECEMBER, phase = DatePhase.LATE)
                 tmpDate.day = day
+                tmpDate.bIsFinaleSeason = true
                 return tmpDate
             }
 

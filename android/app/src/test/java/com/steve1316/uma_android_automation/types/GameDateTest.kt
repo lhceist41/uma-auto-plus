@@ -125,6 +125,9 @@ class GameDateTest {
             assertEquals(DateMonth.DECEMBER, date.month)
             assertEquals(DatePhase.LATE, date.phase)
             assertEquals(73, date.day)
+            assertTrue(date.bIsFinaleSeason)
+            assertFalse(date.bIsPreDebut)
+            assertEquals("Finale Qualifier (Turn 73)", date.toString())
         }
 
         @Test
@@ -134,6 +137,9 @@ class GameDateTest {
             assertEquals(DateMonth.DECEMBER, date.month)
             assertEquals(DatePhase.LATE, date.phase)
             assertEquals(75, date.day)
+            assertTrue(date.bIsFinaleSeason)
+            assertFalse(date.bIsPreDebut)
+            assertEquals("Finale Finals (Turn 75)", date.toString())
         }
     }
 
@@ -481,6 +487,8 @@ class GameDateTest {
             val date = GameDate(72)
             val next = date.getNextDate()
             assertEquals(73, next.day)
+            assertTrue(next.bIsFinaleSeason)
+            assertEquals("Finale Qualifier (Turn 73)", next.toString())
         }
     }
 
