@@ -29,10 +29,14 @@ function tierArrow(evaluation: BuildAwareBorrowEvaluation): string {
     return evaluation.survivalTierBefore === evaluation.survivalTierAfter ? evaluation.survivalTierAfter : `${evaluation.survivalTierBefore} -> ${evaluation.survivalTierAfter}`
 }
 
+function deficitLabel(tier: BuildAwareBorrowEvaluation["survivalTierBefore"], deficit: number): string {
+    return tier === "UNSATISFIABLE" ? "unmeasured" : n1(deficit)
+}
+
 function evaluationLine(evaluation: BuildAwareBorrowEvaluation, rank: number): string {
     const lines: string[] = []
     lines.push(`  ${String(rank).padStart(2)}. ${evaluation.displayName} (${evaluation.supportType}, card ${evaluation.supportCardId})`)
-    lines.push(`      survival ${tierArrow(evaluation)}   deficit ${n1(evaluation.survivalDeficitBefore)} -> ${n1(evaluation.survivalDeficitAfter)}`)
+    lines.push(`      survival ${tierArrow(evaluation)}   deficit ${deficitLabel(evaluation.survivalTierBefore, evaluation.survivalDeficitBefore)} -> ${deficitLabel(evaluation.survivalTierAfter, evaluation.survivalDeficitAfter)}`)
     lines.push(`      stat deltas at the midpoint ${BUDGET_STATS.map((s) => `${s} ${signed(evaluation.statBudgetDelta[s])}`).join("  ")}`)
     lines.push(`      Stamina at the floor ${signed(evaluation.staminaFloorDelta)}, which is the end the tier is decided on`)
     lines.push(`      skill points ${signed(evaluation.skillPointValueDelta)}   friendship ramp ${signed(evaluation.friendshipRampDelta)}   DeckLab composite ${signed(evaluation.deckLabImprovement)}`)
@@ -72,7 +76,13 @@ export function formatBuildAwareBorrowRanking(ranking: BuildAwareBorrowRanking, 
     lines.push(`  parents ${baseline.parentPair.label}`)
     lines.push(`  deck ${baseline.deck.label}`)
     for (const card of baseline.deck.score.cards) lines.push(`    ${card.card.supportType.padEnd(8)} ${card.card.displayName}`)
-    lines.push(`  Stamina ${band(staminaBudget?.projected ?? { low: 0, median: 0, high: 0 })} against a floor of ${staminaBudget?.requiredFloor ?? "unknown"}`)
+    const floorLabel =
+        staminaBudget?.requiredFloor != null
+            ? String(staminaBudget.requiredFloor)
+            : baseline.recoveryPlan.status === "NOT_SATISFIED"
+              ? "unmeasured (recovery unreachable)"
+              : "unsatisfiable"
+    lines.push(`  Stamina ${band(staminaBudget?.projected ?? { low: 0, median: 0, high: 0 })} against a floor of ${floorLabel}`)
     lines.push(`  recovery ${baseline.recoveryPlan.status}`)
     lines.push("")
 

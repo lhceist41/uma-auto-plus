@@ -220,6 +220,54 @@ describe("regression: recovery unlock", () => {
         expect(speed.recoveryRequirementAfter).toBe("FELL_BACK_TO_NO_RECOVERY")
         expect(ranking.recommended?.supportCardId).toBe(12)
     })
+
+    it("ranks a recovery-unlocking borrow ahead of a NOT_SATISFIED borrow even without a fallback constraint", () => {
+        // Without a no-recovery fallback constraint, card 10 leaves recovery NOT_SATISFIED (UNSATISFIABLE)
+        // while card 12 unlocks recovery 9001 and enters a real measured tier (FAILS with a real deficit).
+        const ranking = rankingFor([10, 12], {
+            survivalConstraint: constraintOf(900, [920, 980], [9001]),
+        })
+        const hinter = ranking.evaluations.find((e) => e.supportCardId === 12)!
+        const speed = ranking.evaluations.find((e) => e.supportCardId === 10)!
+        expect(speed.recoveryRequirementAfter).toBe("NOT_SATISFIED")
+        expect(speed.survivalTierAfter).toBe("UNSATISFIABLE")
+        expect(hinter.recoveryRequirementAfter).toBe("SATISFIED")
+        expect(hinter.survivalTierAfter).toBe("FAILS")
+        expect(ranking.recommended?.supportCardId).toBe(12)
+        expect(speed.relief).not.toContain("STAMINA_DEFICIT_REDUCED")
+        expect(ranking.changeReason).not.toContain("0.0 short")
+        const rendered = formatBuildAwareBorrowRanking(ranking)
+        expect(rendered).toContain("unmeasured")
+        expect(rendered).not.toContain("against a floor of unknown")
+    })
+
+    it("does not report STAMINA_DEFICIT_REDUCED or OVER_STAMINA_REDUCED when dropping out of a valid tier", () => {
+        const relief = reliefOf({
+            survivalTierBefore: "CLEARS",
+            survivalTierAfter: "UNSATISFIABLE",
+            survivalDeficitBefore: 0,
+            survivalDeficitAfter: 0,
+            recoveryNewlyReachable: [],
+            overStaminaBefore: true,
+            overStaminaAfter: false,
+            inheritanceOpportunity: { parentSwapAvailable: false },
+            statBudgetDelta: { Speed: 0, Stamina: 0, Power: 0, Guts: 0, Wit: 0 },
+        } as never)
+        expect(relief).not.toContain("OVER_STAMINA_REDUCED")
+
+        const droppedFromFails = reliefOf({
+            survivalTierBefore: "FAILS",
+            survivalTierAfter: "UNSATISFIABLE",
+            survivalDeficitBefore: 50,
+            survivalDeficitAfter: 0,
+            recoveryNewlyReachable: [],
+            overStaminaBefore: false,
+            overStaminaAfter: false,
+            inheritanceOpportunity: { parentSwapAvailable: false },
+            statBudgetDelta: { Speed: 0, Stamina: 0, Power: 0, Guts: 0, Wit: 0 },
+        } as never)
+        expect(droppedFromFails).not.toContain("STAMINA_DEFICIT_REDUCED")
+    })
 })
 
 describe("regression: inheritance freed", () => {

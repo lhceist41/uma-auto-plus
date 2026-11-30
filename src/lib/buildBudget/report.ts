@@ -202,11 +202,18 @@ export function formatJointBuildRecommendation(result: JointBuildRecommendation)
     lines.push("BY ARCHETYPE")
     for (const candidate of result.byArchetype) {
         const stamina = candidate.statBudgets.find((b) => b.stat === SURVIVAL_STAT)
-        const status = candidate.verdict.survivesSelectedRisk
-            ? `clears the floor with ${n1(candidate.pareto.staminaMargin)} credited margin`
-            : candidate.verdict.clearsAtMidpoint
-              ? `${n1(candidate.verdict.staminaDeficit)} short at the floor, clears at the midpoint`
-              : `${n1(candidate.verdict.staminaDeficit)} short at the floor, ${n1(candidate.verdict.staminaDeficitAtMidpoint)} short at the midpoint`
+        const status =
+            candidate.rejection === "DECK_ILLEGAL"
+                ? `deck illegal (${candidate.rejectionDetail ?? "rule violation"})`
+                : candidate.rejection === "RECOVERY_NOT_REACHABLE"
+                  ? "recovery unreachable (floor unmeasured)"
+                  : stamina?.requiredFloor == null
+                    ? "survival requirement unsatisfiable"
+                    : candidate.verdict.survivesSelectedRisk
+                      ? `clears the floor with ${n1(candidate.pareto.staminaMargin)} credited margin`
+                      : candidate.verdict.clearsAtMidpoint
+                        ? `${n1(candidate.verdict.staminaDeficit)} short at the floor, clears at the midpoint`
+                        : `${n1(candidate.verdict.staminaDeficit)} short at the floor, ${n1(candidate.verdict.staminaDeficitAtMidpoint)} short at the midpoint`
         lines.push(`  ${candidate.archetype.padEnd(16)} ${status}`)
         lines.push(`    ${candidate.deck.label}`)
         lines.push(`    Stamina ${band(stamina?.projected ?? { low: 0, median: 0, high: 0 })}   Power ${n1(candidate.pareto.powerBudget)}   Speed ${n1(candidate.pareto.speedBudget)}   Wit ${n1(candidate.pareto.witBudget)}`)

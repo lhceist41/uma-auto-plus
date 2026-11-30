@@ -688,6 +688,63 @@ describe("regression: recovery mismatch invalidates the minimum", () => {
         expect(result.byArchetype[0].recoveryPlan.status).toBe("SATISFIED")
         expect(result.byArchetype[0].statBudgets.find((b) => b.stat === SURVIVAL_STAT)?.requiredFloor).toBe(300)
     })
+
+    it("ranks a measured Stamina-deficit build ahead of a recovery-unreachable build in byArchetype and rejected", () => {
+        const highFloorWithRecovery = constraintOf(900, [920, 980], [9001])
+        const mixedCatalogue = buildCatalogue([
+            { id: 1, charaId: 11, title: "Speed One", supportType: "Speed", effects: [] },
+            { id: 2, charaId: 12, title: "Speed Two", supportType: "Speed", effects: [] },
+            { id: 3, charaId: 13, title: "Power One", supportType: "Power", effects: [] },
+            { id: 5, charaId: 15, title: "Stamina Hinter", supportType: "Stamina", effects: [], hintSkillIds: [9001] },
+            { id: 8, charaId: 18, title: "Stamina No Hint", supportType: "Stamina", effects: [{ type: EFFECT.INITIAL_STAMINA, curve: flatCurve(80) }] },
+            { id: 6, charaId: 16, title: "Wit One", supportType: "Wit", effects: [] },
+            { id: 7, charaId: 17, title: "Guts One", supportType: "Guts", effects: [] },
+        ])
+        const mixedTarget = deckTargetFor(mixedCatalogue, "URA Finale")
+        const noHintDeck = scoreFixtureDeck(mixedCatalogue, mixedTarget, [1, 2, 3, 8, 6, 7])
+        const hinterDeck = scoreFixtureDeck(mixedCatalogue, mixedTarget, [1, 2, 3, 5, 6, 7])
+        const result = planJointBuild(evidence, mixedCatalogue, {
+            ...inputFor(),
+            survivalConstraint: highFloorWithRecovery,
+            decks: [
+                { label: "no hint", score: noHintDeck },
+                { label: "hinter", score: hinterDeck },
+            ],
+            archetypes: ["STAMINA_FLEX"],
+        })
+        expect(result.byArchetype[0].deck.label).toBe("hinter")
+        expect(result.byArchetype[0].rejection).toBe("STAMINA_FLOOR_NOT_MET")
+        expect(result.byArchetype[0].verdict.staminaDeficit).toBeGreaterThan(0)
+        expect(result.rejected[0].rejection).toBe("STAMINA_FLOOR_NOT_MET")
+        expect(result.rejected[1].rejection).toBe("RECOVERY_NOT_REACHABLE")
+    })
+
+    it("excludes illegal decks from surviving candidates and marginal tier, and marks them DECK_ILLEGAL even when missing Stamina", () => {
+        const illegalDeck = {
+            ...staminaDeck,
+            legality: { legal: false, violations: [{ violation: "DUPLICATE_CHARACTER" as const, source: "KNOWN_GAME_RULE" as const, detail: "fixture duplicate" }] },
+        }
+        const legalDeck = scoreFixtureDeck(catalogue, target, [1, 2, 3, 5, 6, 7], 20)
+        const result = planJointBuild(evidence, catalogue, {
+            ...inputFor({ survivalConstraint: constraintOf(100, [120, 400]) }),
+            decks: [
+                { label: "illegal strong", score: illegalDeck },
+                { label: "legal weaker", score: legalDeck },
+            ],
+            archetypes: ["STAMINA_FLEX"],
+        })
+        expect(result.byArchetype[0].deck.label).toBe("legal weaker")
+        expect(result.byArchetype[0].rejection).toBeNull()
+
+        const illegalOnly = planJointBuild(evidence, catalogue, {
+            ...inputFor({ survivalConstraint: constraintOf(340, [360, 420]) }),
+            decks: [{ label: "illegal marginal", score: illegalDeck }],
+            archetypes: ["STAMINA_FLEX"],
+        })
+        expect(illegalOnly.marginal).toHaveLength(0)
+        expect(illegalOnly.rejected[0].rejection).toBe("DECK_ILLEGAL")
+        expect(formatJointBuildRecommendation(illegalOnly)).toContain("deck illegal")
+    })
 })
 
 describe("borrow valuation", () => {
@@ -704,6 +761,44 @@ describe("borrow valuation", () => {
     it("returns nothing for a deck that borrows nothing", () => {
         const candidate = evaluateCandidate(evidence, catalogue, inputFor(), inputFor().parentPairs[0], { label: "stamina deck", score: staminaDeck }, archetypeProfile("STAMINA_FLEX"))
         expect(valueBorrow(candidate, candidate)).toBeNull()
+    })
+
+    it("does not emit misleading deficit deltas when either side cannot satisfy recovery", () => {
+        const highWithRecovery = constraintOf(900, [920, 980], [9001])
+        const pair = inputFor().parentPairs[0]
+        const withoutBorrow = evaluateCandidate(
+            evidence,
+            catalogue,
+            inputFor({ survivalConstraint: highWithRecovery, decks: [{ label: "power deck", score: powerDeck }] }),
+            pair,
+            { label: "power deck", score: powerDeck },
+            archetypeProfile("POWER_FLEX"),
+        )
+        const borrowedHinter = scoreFixtureDeck(catalogue, target, [1, 2, 3, 5, 6, 7], 50, 5)
+        const withBorrow = evaluateCandidate(
+            evidence,
+            catalogue,
+            inputFor({ survivalConstraint: highWithRecovery, decks: [{ label: "borrowed", score: borrowedHinter }] }),
+            pair,
+            { label: "borrowed", score: borrowedHinter },
+            archetypeProfile("STAMINA_FLEX"),
+        )
+        const unlocked = valueBorrow(withBorrow, withoutBorrow)!
+        expect(unlocked.relief.some((line) => line.includes("makes required recovery 9001 reachable"))).toBe(true)
+        expect(unlocked.relief.some((line) => line.includes("widens the Stamina deficit"))).toBe(false)
+
+        const borrowedNonHinter = scoreFixtureDeck(catalogue, target, [1, 2, 3, 4, 6, 7], 50, 4)
+        const lostRecovery = evaluateCandidate(
+            evidence,
+            catalogue,
+            inputFor({ survivalConstraint: highWithRecovery, decks: [{ label: "lost", score: borrowedNonHinter }] }),
+            pair,
+            { label: "lost", score: borrowedNonHinter },
+            archetypeProfile("POWER_FLEX"),
+        )
+        const regressed = valueBorrow(lostRecovery, withBorrow)!
+        expect(regressed.relief.some((line) => line.includes("loses access to required recovery 9001"))).toBe(true)
+        expect(regressed.relief.some((line) => line.includes("closes a"))).toBe(false)
     })
 })
 

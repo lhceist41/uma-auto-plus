@@ -198,6 +198,11 @@ export function borrowDominates(a: BorrowDeltaVector, b: BorrowDeltaVector): boo
     return strictlyBetter
 }
 
+function candidateSurvivalTier(candidate: JointBuildCandidate): SurvivalTier {
+    const constraint = candidate.recoveryPlan.status === "NOT_SATISFIED" ? null : candidate.recoveryPlan.effectiveConstraint
+    return survivalTierOf(candidate.verdict, constraint)
+}
+
 /** Names what a borrow relieved, by comparing the two builds. Facts only, no weights. */
 export function reliefOf(evaluation: Omit<BuildAwareBorrowEvaluation, "relief" | "confidence" | "assumptions" | "unknowns">): ReliefDimension[] {
     const out: ReliefDimension[] = []
@@ -205,8 +210,14 @@ export function reliefOf(evaluation: Omit<BuildAwareBorrowEvaluation, "relief" |
         out.push("SURVIVAL_BLOCKER_REMOVED")
     }
     if (evaluation.recoveryNewlyReachable.length) out.push("RECOVERY_REQUIREMENT_UNLOCKED")
-    if (evaluation.survivalDeficitAfter < evaluation.survivalDeficitBefore) out.push("STAMINA_DEFICIT_REDUCED")
-    if (evaluation.overStaminaBefore && !evaluation.overStaminaAfter) out.push("OVER_STAMINA_REDUCED")
+    if (
+        evaluation.survivalTierBefore !== "UNSATISFIABLE" &&
+        evaluation.survivalTierAfter !== "UNSATISFIABLE" &&
+        evaluation.survivalDeficitAfter < evaluation.survivalDeficitBefore
+    ) {
+        out.push("STAMINA_DEFICIT_REDUCED")
+    }
+    if (evaluation.overStaminaBefore && !evaluation.overStaminaAfter && evaluation.survivalTierAfter === "CLEARS") out.push("OVER_STAMINA_REDUCED")
     if (evaluation.inheritanceOpportunity.parentSwapAvailable) out.push("INHERITANCE_FREED")
     for (const stat of BUDGET_STATS) {
         const dimension = STAT_RELIEF[stat]
@@ -247,7 +258,7 @@ function inheritanceOpportunity(
     const profile = archetypeProfile(baselineWithBorrow.archetype)
     const baselinePair = baselineWithBorrow.parentPair
     const baselineStamina = baselineWithBorrow.inheritance.startStats[SURVIVAL_STAT]?.median ?? 0
-    const baselineTier = survivalTierOf(baselineWithBorrow.verdict, baselineWithBorrow.recoveryPlan.effectiveConstraint)
+    const baselineTier = candidateSurvivalTier(baselineWithBorrow)
 
     // Freed inheritance only means something when the tier being held is worth holding. "This pair
     // supplies less Stamina and still FAILS" is true of almost any pair and secures nothing: moving
@@ -269,7 +280,7 @@ function inheritanceOpportunity(
     for (const pair of input.parentPairs) {
         if (pair.label === baselinePair.label) continue
         const candidate = evaluateCandidate(evidence, index, input, pair, borrowDeck, profile)
-        if (survivalTierRank(survivalTierOf(candidate.verdict, candidate.recoveryPlan.effectiveConstraint)) < survivalTierRank(baselineTier)) continue
+        if (survivalTierRank(candidateSurvivalTier(candidate)) < survivalTierRank(baselineTier)) continue
         const stamina = candidate.inheritance.startStats[SURVIVAL_STAT]?.median ?? 0
         const freed = baselineStamina - stamina
         if (freed <= 0) continue
@@ -413,8 +424,8 @@ export function evaluateBorrow(
         baselineBuild: baseline,
         buildWithBorrow: withBorrow,
         displacedCardId: swap.displaced?.card.supportCardId ?? null,
-        survivalTierBefore: survivalTierOf(baseline.verdict, baseline.recoveryPlan.effectiveConstraint),
-        survivalTierAfter: survivalTierOf(withBorrow.verdict, withBorrow.recoveryPlan.effectiveConstraint),
+        survivalTierBefore: candidateSurvivalTier(baseline),
+        survivalTierAfter: candidateSurvivalTier(withBorrow),
         survivalDeficitBefore: Number(baseline.verdict.staminaDeficit.toFixed(1)),
         survivalDeficitAfter: Number(withBorrow.verdict.staminaDeficit.toFixed(1)),
         recoveryRequirementBefore: baseline.recoveryPlan.status,
@@ -504,16 +515,22 @@ export function rankBuildAwareBorrows(evidence: BuildBudgetEvidence, index: Supp
             } else if (displaced.survivalTierAfter !== recommended.survivalTierAfter) {
                 // The tier genuinely moved. This is the case the phase exists for, and it is the only
                 // case in which the tier is what decided the pick.
+                const tierDetail = (e: BuildAwareBorrowEvaluation) =>
+                    e.survivalTierAfter === "UNSATISFIABLE"
+                        ? `${e.survivalTierAfter} (no valid survival floor)`
+                        : `${e.survivalTierAfter} (${e.survivalDeficitAfter.toFixed(1)} short)`
                 changeReason =
-                    `DeckLab's pick ${deckLabTop.borrowed.card.displayName} reaches only the ${displaced.survivalTierAfter} tier (${displaced.survivalDeficitAfter.toFixed(1)} short) while ${recommended.displayName} reaches ${recommended.survivalTierAfter} (${recommended.survivalDeficitAfter.toFixed(1)} short). ` +
-                    `Survival is settled before any composite is read, so the higher tier wins whatever the composites say: ${deckLabTop.borrowed.card.displayName} gains ${deckLabTop.improvement.toFixed(1)} composite and does not change the tier.`
+                    `DeckLab's pick ${deckLabTop.borrowed.card.displayName} reaches only the ${tierDetail(displaced)} tier while ${recommended.displayName} reaches ${tierDetail(recommended)}. ` +
+                    `Survival is settled before any composite is read, so the higher tier wins whatever the composites say: ${deckLabTop.borrowed.card.displayName} gains ${deckLabTop.improvement.toFixed(1)} composite and ends in a lower tier.`
             } else {
                 // Same tier. Saying "the higher tier wins" here would be false, and the real reason is
                 // the ordering inside the tier, so that is what gets said.
-                const deficitMoved = Math.abs(displaced.survivalDeficitAfter - recommended.survivalDeficitAfter) > 0.05
-                const within = deficitMoved
-                    ? `${recommended.displayName} leaves ${recommended.survivalDeficitAfter.toFixed(1)} short against ${displaced.survivalDeficitAfter.toFixed(1)}`
-                    : `neither closes more of the deficit than the other, so the Pareto comparison on the remaining deltas decided it`
+                const within =
+                    recommended.survivalTierAfter === "UNSATISFIABLE"
+                        ? `neither satisfies the survival constraint, so the Pareto comparison on the remaining deltas decided it`
+                        : Math.abs(displaced.survivalDeficitAfter - recommended.survivalDeficitAfter) > 0.05
+                          ? `${recommended.displayName} leaves ${recommended.survivalDeficitAfter.toFixed(1)} short against ${displaced.survivalDeficitAfter.toFixed(1)}`
+                          : `neither closes more of the deficit than the other, so the Pareto comparison on the remaining deltas decided it`
                 changeReason =
                     `Both picks stay in the ${recommended.survivalTierAfter} tier, so the tier did NOT decide this. ${within}. ` +
                     `DeckLab's pick ${deckLabTop.borrowed.card.displayName} leads on composite (${deckLabTop.improvement.toFixed(1)}) and that is not a dimension this ranking reads.`
@@ -543,7 +560,7 @@ export function rankBuildAwareBorrows(evidence: BuildBudgetEvidence, index: Supp
         schemaVersion: BUILD_AWARE_BORROW_SCHEMA_VERSION,
         targetLabel: input.budgetInput.targetLabel,
         baseline: input.baseline,
-        baselineTier: survivalTierOf(input.baseline.verdict, input.baseline.recoveryPlan.effectiveConstraint),
+        baselineTier: candidateSurvivalTier(input.baseline),
         evaluations,
         frontier,
         recommended,

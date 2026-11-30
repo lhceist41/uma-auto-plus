@@ -63,6 +63,8 @@ export function valueBorrow(withBorrow: JointBuildCandidate, withoutBorrow: Join
 
     const before = withoutBorrow.verdict.staminaDeficit
     const after = withBorrow.verdict.staminaDeficit
+    const beforeMeasured = withoutBorrow.recoveryPlan.status !== "NOT_SATISFIED" && staminaBudget(withoutBorrow)?.requiredFloor != null
+    const afterMeasured = withBorrow.recoveryPlan.status !== "NOT_SATISFIED" && staminaBudget(withBorrow)?.requiredFloor != null
 
     // Inheritance opportunity: with the borrow in place, how much of the Stamina the Sparks supply is
     // no longer doing any survival work. That is the amount a differently weighted pair could redirect.
@@ -83,9 +85,11 @@ export function valueBorrow(withBorrow: JointBuildCandidate, withoutBorrow: Join
     const newlyUnreachable = [...reachableBefore].filter((id) => !reachableAfter.has(id)).sort((a, b) => a - b)
 
     const relief: string[] = []
-    if (before > 0 && after === 0) relief.push(`closes a ${before.toFixed(1)} point Stamina survival deficit outright`)
-    else if (after < before) relief.push(`narrows the Stamina deficit from ${before.toFixed(1)} to ${after.toFixed(1)} without closing it`)
-    else if (after > before) relief.push(`widens the Stamina deficit from ${before.toFixed(1)} to ${after.toFixed(1)}`)
+    if (beforeMeasured && afterMeasured) {
+        if (before > 0 && after === 0) relief.push(`closes a ${before.toFixed(1)} point Stamina survival deficit outright`)
+        else if (after < before) relief.push(`narrows the Stamina deficit from ${before.toFixed(1)} to ${after.toFixed(1)} without closing it`)
+        else if (after > before) relief.push(`widens the Stamina deficit from ${before.toFixed(1)} to ${after.toFixed(1)}`)
+    }
     if (newlyReachable.length) relief.push(`makes required recovery ${newlyReachable.join(", ")} reachable`)
     if (newlyUnreachable.length) relief.push(`loses access to required recovery ${newlyUnreachable.join(", ")} by displacing the card that hinted it`)
     if (inheritanceOpportunityGain > 0) relief.push(`frees ${inheritanceOpportunityGain.toFixed(1)} points of inherited Stamina to be re-weighted toward another stat`)
@@ -115,7 +119,9 @@ export function valueBorrow(withBorrow: JointBuildCandidate, withoutBorrow: Join
 export function formatBorrowBudgetEffect(effect: BorrowBudgetEffect): string {
     const lines: string[] = []
     lines.push(`  ${effect.borrowDisplayName} (card ${effect.borrowCardId})`)
-    lines.push(`    survival deficit ${effect.survivalDeficitBefore.toFixed(1)} -> ${effect.survivalDeficitAfter.toFixed(1)}`)
+    const beforeLabel = effect.recoveryConstraintChange.statusBefore === "NOT_SATISFIED" ? "unmeasured" : effect.survivalDeficitBefore.toFixed(1)
+    const afterLabel = effect.recoveryConstraintChange.statusAfter === "NOT_SATISFIED" ? "unmeasured" : effect.survivalDeficitAfter.toFixed(1)
+    lines.push(`    survival deficit ${beforeLabel} -> ${afterLabel}`)
     lines.push(`    recovery ${effect.recoveryConstraintChange.statusBefore} -> ${effect.recoveryConstraintChange.statusAfter}`)
     for (const reason of effect.relief) lines.push(`    ${reason}`)
     return lines.join("\n")

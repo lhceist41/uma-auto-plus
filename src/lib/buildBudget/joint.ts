@@ -387,7 +387,10 @@ export function evaluateCandidate(
 
     let rejection: CandidateRejection | null = null
     let rejectionDetail: string | null = null
-    if (recoveryPlan.status === "NOT_SATISFIED") {
+    if (!deck.score.legality.legal) {
+        rejection = "DECK_ILLEGAL"
+        rejectionDetail = deck.score.legality.violations.map((v) => v.violation).join(", ")
+    } else if (recoveryPlan.status === "NOT_SATISFIED") {
         rejection = "RECOVERY_NOT_REACHABLE"
         rejectionDetail = `recovery ${recoveryPlan.unreachable.join(", ")} is not reachable and no no-recovery constraint was supplied`
     } else if (recoveryPlan.effectiveConstraint.minimumStamina === null) {
@@ -404,12 +407,30 @@ export function evaluateCandidate(
             : `; the midpoint ${Math.round(stamina?.projected.median ?? 0)} misses it too, by ${Math.round(verdict.staminaDeficitAtMidpoint)}`
         const turns = verdict.staminaTurnsToCloseDeficit === null ? "" : `; ${verdict.staminaTurnsToCloseDeficit} more Stamina trainings would close it at the floor rate`
         rejectionDetail = `projected Stamina floor ${Math.round(stamina?.projected.low ?? 0)} is ${Math.round(verdict.staminaDeficit)} short of the required ${stamina?.requiredFloor ?? "unknown"}${midpoint}${turns}`
-    } else if (!deck.score.legality.legal) {
-        rejection = "DECK_ILLEGAL"
-        rejectionDetail = deck.score.legality.violations.map((v) => v.violation).join(", ")
     }
 
     return { ...partial, pareto, recommendationClass, tradeoffs, rejection, rejectionDetail }
+}
+
+function candidateHasMeasuredFloor(candidate: JointBuildCandidate): boolean {
+    const stamina = candidate.statBudgets.find((b) => b.stat === SURVIVAL_STAT)
+    return candidate.recoveryPlan.status !== "NOT_SATISFIED" && stamina?.requiredFloor !== null && stamina?.requiredFloor !== undefined
+}
+
+function rejectionSortRank(candidate: JointBuildCandidate): number {
+    if (candidate.rejection === null) return 0
+    if (candidate.rejection === "STAMINA_FLOOR_NOT_MET") {
+        if (!candidateHasMeasuredFloor(candidate)) return 3
+        return candidate.verdict.clearsAtMidpoint ? 1 : 2
+    }
+    if (candidate.rejection === "RECOVERY_NOT_REACHABLE") return 4
+    return 5
+}
+
+function compareRejectedCandidates(a: JointBuildCandidate, b: JointBuildCandidate): number {
+    const rankDiff = rejectionSortRank(a) - rejectionSortRank(b)
+    if (rankDiff !== 0) return rankDiff
+    return a.verdict.staminaDeficit - b.verdict.staminaDeficit
 }
 
 /**
@@ -453,14 +474,15 @@ export function planJointBuild(evidence: BuildBudgetEvidence, index: SupportCard
     for (const profile of profiles) {
         const pool = [...evaluated, ...rejected].filter((c) => c.archetype === profile.archetype)
         if (!pool.length) continue
-        // Best of an archetype means best that survives; if none does, the least-short one, so a reader
-        // can see how far the archetype actually was from working rather than only that it failed.
-        const surviving = pool.filter((c) => c.verdict.survivesSelectedRisk)
+        // Best of an archetype means best that survives legally; if none does, the least-short measured
+        // build ahead of unmeasurable recovery-blocked or illegal builds, so a reader can see how far
+        // the archetype actually was from working rather than only that it failed.
+        const surviving = pool.filter((c) => c.rejection === null)
         const ranked = surviving.length ? surviving : pool
         const best = ranked.reduce((held, candidate) => {
             if (!held) return candidate
             if (surviving.length) return candidate.pareto.staminaMargin > held.pareto.staminaMargin ? candidate : held
-            return candidate.verdict.staminaDeficit < held.verdict.staminaDeficit ? candidate : held
+            return compareRejectedCandidates(candidate, held) < 0 ? candidate : held
         })
         byArchetype.push(best)
     }
@@ -498,7 +520,7 @@ export function planJointBuild(evidence: BuildBudgetEvidence, index: SupportCard
         marginal,
         recommended,
         byArchetype,
-        rejected: rejected.sort((a, b) => a.verdict.staminaDeficit - b.verdict.staminaDeficit),
+        rejected: rejected.sort(compareRejectedCandidates),
         confidence,
         assumptions,
         unknownMechanics: UNPRICED_BUDGET_MECHANICS.map((m) => `${m.status} ${m.mechanic}`),
