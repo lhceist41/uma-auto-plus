@@ -258,6 +258,39 @@ class ResumedCareerScenarioTest {
         }
 
         @Test
+        fun `a career re-entered on a race day is checked before it races`() {
+            val process = campaign.substring(campaign.indexOf("override fun process(): TaskResult? {"))
+            val branch = process.indexOf("} else if (checkMandatoryRacePrepScreen()) {\n                checkRaceDayCareerScenario()")
+            assertTrue(branch > 0, "first thing on the race-prep branch")
+            assertTrue(branch < process.indexOf("handleRaceEvents()"), "before the race")
+        }
+
+        @Test
+        fun `the race-day check acts only on a proof and leaves every miss to the main-screen pass`() {
+            val body = campaign.substring(campaign.indexOf("private fun checkRaceDayCareerScenario() {"), campaign.indexOf("private fun stopOnForeignCareerScenario("))
+            assertTrue(body.contains("if (bCareerScenarioChecked || game.careerLaunched) return"), "once, and only for a career the run did not start")
+            val own = body.indexOf("if (game.scenario in first || game.scenario in second) {\n            bCareerScenarioChecked = true")
+            assertTrue(own > 0, "its own button ends the check")
+            assertTrue(body.indexOf("foreignCareerScenario(game.scenario, first, second)?.let { stopOnForeignCareerScenario(it) }") > own, "another scenario on two looks stops")
+            assertEquals(1, Regex("bCareerScenarioChecked = true").findAll(body).count(), "nothing else marks it checked")
+            assertFalse(body.contains("inconclusiveScenarioChecks"), "a miss here is not an inconclusive main-screen pass")
+            assertFalse(body.contains("checkMainScreen()"), "a race day never shows the main screen")
+            assertFalse(body.contains("CAREER_SCENARIO_UNPROVEN"), "an unproven career is judged on the main screen only")
+            assertFalse(Regex("\\.tap|click\\(", RegexOption.IGNORE_CASE).containsMatchIn(body), "no tap or click")
+        }
+
+        @Test
+        fun `both checks stop a foreign career the same way`() {
+            val stop = campaign.substring(campaign.indexOf("private fun stopOnForeignCareerScenario(foreign: String): Nothing {"), campaign.indexOf("private fun stopOnSlotScenarioMismatch("))
+            assertTrue(stop.contains("StartModule.queueStopKey = \"CAREER_SCENARIO_MISMATCH\""))
+            assertTrue(stop.contains("StartModule.queueStopRequested = true"))
+            assertTrue(stop.contains("throw InterruptedException(reason)"))
+            val main = campaign.substring(campaign.indexOf("private fun checkReEnteredCareerScenario(): Boolean {"), campaign.indexOf("private fun checkRaceDayCareerScenario() {"))
+            assertTrue(main.contains("stopOnForeignCareerScenario(foreign)"))
+            assertEquals(1, Regex("queueStopKey = \"CAREER_SCENARIO_MISMATCH\"").findAll(campaign).count(), "one stop path")
+        }
+
+        @Test
         fun `URA Finale has no button, so only the three others can be proven`() {
             val map = campaign.substring(campaign.indexOf("private val scenarioButtons"), campaign.indexOf("private fun scenariosOnScreen()"))
             assertTrue(map.contains("GrandConcertScenario.KEY to ButtonRacesGrandConcert"))

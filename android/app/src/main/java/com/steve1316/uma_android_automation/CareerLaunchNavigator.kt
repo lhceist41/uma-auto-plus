@@ -32,6 +32,7 @@ import com.steve1316.uma_android_automation.bot.LaunchTransactionGate
 import com.steve1316.uma_android_automation.bot.launchBorrowFromTap
 import com.steve1316.uma_android_automation.bot.launchDeckLogLine
 import com.steve1316.uma_android_automation.bot.GrandConcertScenario
+import com.steve1316.uma_android_automation.bot.rotationSlotScenarioMismatch
 import com.steve1316.uma_android_automation.bot.SPARK_UNREADABLE_NAME
 import com.steve1316.uma_android_automation.bot.SparkChooserProfile
 import com.steve1316.uma_android_automation.bot.SparkConfirmationPill
@@ -261,6 +262,13 @@ internal fun scenarioCarouselStep(headerShown: Boolean, targetShown: Boolean, kn
         knownCardShown || settled -> ScenarioCarouselStep.PAGE
         else -> ScenarioCarouselStep.WAIT
     }
+
+/**
+ * The scenario a rotation run's launch picks: the live slot's when the live setting names another, because the run re-applies its slot
+ * before it builds its Game, and a career launched in the drifted scenario would then be played by the slot's campaign.
+ */
+internal fun scenarioForSlotLaunch(live: String, slotScenario: String): String =
+    if (rotationSlotScenarioMismatch(slotScenario, GrandConcertScenario.normalizeScenarioKey(live))) slotScenario else live
 
 /** How long after the first 2 s a Scenario Select Next waits for the screen to change (an advance took about 9 s on a busy host). */
 internal const val SCENARIO_SELECT_LEAVE_WAIT_MS = 10_000L
@@ -10075,6 +10083,27 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
     }
 
     /**
+     * The scenario Scenario Select picks. In a rotation queue a live setting that drifted from the run's slot is the slot's scenario, re-applied
+     * here so the rest of the launch reads the slot too. A failed re-apply still picks the slot's scenario: a cold-start or between-run launch
+     * re-applies it again at run start; if that fails too, or in Game.start's own launch where run start already ran, the career-start slot
+     * check stops on the mismatch.
+     */
+    private fun scenarioToLaunch(): String {
+        val live = SettingsHelper.getStringSetting("general", "scenario")
+        if (!SettingsHelper.getBooleanSetting("runQueue", "enableRunQueue", true) || !SettingsHelper.getBooleanSetting("runQueue", "enableTraineeRotation", false)) return live
+        val slot = StartModule.liveRotationSlot()
+        if (slot < 0) return live
+        val slotScenario = SettingsHelper.getStringSetting("rot${slot}_general", "scenario", "")
+        val target = scenarioForSlotLaunch(live, slotScenario)
+        if (target == live) return live
+        MessageLog.w(TAG, "[CONFIG_DRIFT] Scenario Select: the live scenario is \"$live\" but rotation slot #${slot + 1} plays $slotScenario. Re-applying the slot before picking.")
+        if (!StartModule.applyRotationSnapshot(context, slot)) {
+            MessageLog.e(TAG, "[ROTATION] Scenario Select: re-applying rotation slot #${slot + 1} failed; picking $slotScenario, the slot's scenario.")
+        }
+        return target
+    }
+
+    /**
      * SCENARIO_SELECT: pages the scenario carousel to the run's target scenario, then advances.
      *
      * The game opens this screen on whatever scenario was last played, so a same-scenario queue
@@ -10083,7 +10112,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
      * target scenario's logo shows. Bounded by [scenarioCarouselPageChecks], so a misread cannot loop.
      */
     private fun handleScenarioSelect(): TransitionResult {
-        val target = SettingsHelper.getStringSetting("general", "scenario")
+        val target = scenarioToLaunch()
         // Every card the carousel can show, for naming the current page in the miss log.
         val carouselLogos =
             listOf(

@@ -477,6 +477,33 @@ abstract class Campaign(game: Game) : Task(game) {
             MessageLog.i(TAG, "[CONFIG_DRIFT] Career screen of a career this run did not start shows ${first.ifEmpty { setOf("no scenario button") }.joinToString()}; playing it as ${game.scenario}.")
             return true
         }
+        stopOnForeignCareerScenario(foreign)
+    }
+
+    /**
+     * A race day hides the career screen's Training button, so a career the run did not start races before [handleMainScreen] can check it.
+     * Only a proof acts here: another scenario's button on two looks stops, the configured one's own button ends the check, and anything
+     * else leaves it to the next main-screen pass, where a missing button is judged.
+     */
+    private fun checkRaceDayCareerScenario() {
+        if (bCareerScenarioChecked || game.careerLaunched) return
+        val first = scenariosOnScreen()
+        val second =
+            if (game.scenario in first || first.isEmpty()) {
+                emptySet()
+            } else {
+                game.wait(1.0, skipWaitingForLoading = true)
+                scenariosOnScreen()
+            }
+        if (game.scenario in first || game.scenario in second) {
+            bCareerScenarioChecked = true
+            MessageLog.i(TAG, "[CONFIG_DRIFT] Race-day screen of a career this run did not start shows the ${game.scenario} button; playing it.")
+            return
+        }
+        foreignCareerScenario(game.scenario, first, second)?.let { stopOnForeignCareerScenario(it) }
+    }
+
+    private fun stopOnForeignCareerScenario(foreign: String): Nothing {
         val reason = "Stopped on a scenario mismatch: the career in the game is a $foreign career, but this run loaded ${game.scenario} settings. The career is kept in the game."
         MessageLog.e(TAG, "[CONFIG_DRIFT] $reason")
         StartModule.queueStopKey = "CAREER_SCENARIO_MISMATCH"
@@ -4318,6 +4345,7 @@ abstract class Campaign(game: Game) : Task(game) {
                 StatusBoard.action("event", null)
                 handleTrainingEvent()
             } else if (checkMandatoryRacePrepScreen()) {
+                checkRaceDayCareerScenario()
                 // If the bot is at the Main screen with the button to select a race visible, that means the bot needs to handle a mandatory race.
                 // Race screens only exist in-career, so they count as having observed the career -
                 // without this, a task resumed directly onto a race day never arms the lobby
