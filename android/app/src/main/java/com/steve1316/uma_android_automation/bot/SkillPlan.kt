@@ -796,7 +796,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
             }
 
             // Auto-obtained rows are skipped: tallying them spent budget on skills that were never purchasable.
-            if (entry.bIsAvailable && entry.screenPrice <= remainingSkillPoints) {
+            if (entry.bIsAvailable && name !in skillList.deadTapSkills && entry.screenPrice <= remainingSkillPoints) {
                 result[name] = entry.screenPrice
                 remainingSkillPoints -= entry.screenPrice
                 entry.buy()
@@ -829,7 +829,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
                 continue
             }
 
-            if (entry.bIsAvailable && entry.screenPrice <= remainingSkillPoints) {
+            if (entry.bIsAvailable && name !in skillList.deadTapSkills && entry.screenPrice <= remainingSkillPoints) {
                 result[name] = entry.screenPrice
                 remainingSkillPoints -= entry.screenPrice
                 entry.buy()
@@ -860,8 +860,8 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         // For example, if "Corner Recovery O" and "Swinging Maestro" are both in the plan and list,
         // prioritize "Swinging Maestro". If points are insufficient, attempt to buy "Corner Recovery O" instead.
         for (name in skillPlanSettings.skillNames) {
-            // Don't add duplicate entries.
-            if (name in skillsToBuy || name in result) {
+            // Don't add duplicate or dead-tapped entries.
+            if (name in skillsToBuy || name in result || name in skillList.deadTapSkills) {
                 continue
             }
 
@@ -895,6 +895,9 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
 
             // Skip the entry if no downgraded versions exist in the skill list.
             val availableEntry: SkillListEntry = entry.getFirstAvailableDowngrade() ?: continue
+            if (availableEntry.name in skillList.deadTapSkills) {
+                continue
+            }
 
             // If a downgraded version exists, calculate the sequence of upgrades required to reach the planned skill.
             val upgrades: List<SkillListEntry> = availableEntry.getUpgradesUntil(name)
@@ -905,6 +908,9 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
                 val unacquired: List<SkillListEntry> =
                     upgrades
                         .filter { it.name !in skillsToBuy && it.name !in result }
+                if (unacquired.any { it.name in skillList.deadTapSkills }) {
+                    continue
+                }
 
                 val totalPrice: Int = unacquired.sumOf { it.price }
                 if (totalPrice <= remainingSkillPoints) {
@@ -1131,7 +1137,8 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         // Retrieve available skills matching every resolved preference axis.
         fun getFilteredSkills(remainingSkillPoints: Int): Map<String, SkillListEntry> =
             skillList.getAvailableSkills().filterValues { entry ->
-                entry.screenPrice <= remainingSkillPoints &&
+                entry.name !in skillList.deadTapSkills &&
+                    entry.screenPrice <= remainingSkillPoints &&
                     matchesPreference(
                         entry.trackDistance,
                         entry.runningStyle,
@@ -1220,7 +1227,10 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         val maxIterations = 10
         var i = 0
 
-        fun rankFillSkills(): Map<String, SkillListEntry> = skillList.getAvailableSkills().filterValues { rankFillAllows(it.skillData.bIsNegative, it.evaluationPoints) }
+        fun rankFillSkills(): Map<String, SkillListEntry> =
+            skillList.getAvailableSkills().filterValues {
+                it.name !in skillList.deadTapSkills && rankFillAllows(it.skillData.bIsNegative, it.evaluationPoints)
+            }
         var remainingSkills: Map<String, SkillListEntry> = rankFillSkills()
         while (remainingSkills.any { it.value.screenPrice <= remainingSkillPoints }) {
             val sortedByPointRatio: List<SkillListEntry> =
@@ -1670,7 +1680,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         if (entry.bIsInPlace) {
             val namesToBuy: List<String> =
                 listOf(entry.name) +
-                    entry.getUpgradeNames().filter { it in skillsToBuy }
+                    entry.getUpgradeNames().filter { it in skillsToBuy && it !in skillList.deadTapSkills }
 
             for (name in namesToBuy) {
                 val spBeforeBuy: Int = skillList.skillPoints
@@ -1680,6 +1690,8 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
                     campaign.trainee.ownedSkillNames.add(purchaseResult.name)
                     sessionVerifiedBuys.add(purchaseResult.name)
                     campaign.onSkillBought(purchaseResult.name, spBeforeBuy - skillList.skillPoints, purchaseResult.skillData.bIsGold)
+                } else {
+                    break
                 }
             }
         } else {

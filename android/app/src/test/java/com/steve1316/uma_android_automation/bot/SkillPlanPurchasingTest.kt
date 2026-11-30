@@ -736,6 +736,32 @@ class SkillPlanPurchasingTest {
             assertTrue(body.contains("entry.screenPrice <= remainingSkillPoints"))
             assertFalse(body.contains("getAptitudeIndependentSkills("))
         }
+
+        @Test
+        fun `common and greedy pickers exclude deadTapSkills`() {
+            var dir: java.io.File? = java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile
+            val rel = "android/app/src/main/java/com/steve1316/uma_android_automation/bot/SkillPlan.kt"
+            while (dir != null && !java.io.File(dir, rel).isFile) dir = dir.parentFile
+            val src: String = java.io.File(dir ?: throw AssertionError("$rel not found"), rel).readText().replace("\r\n", "\n")
+
+            fun bodyOf(signature: String): String {
+                val start: Int = src.indexOf(signature)
+                assertTrue(start >= 0, "missing $signature")
+                return src.substring(start, src.indexOf("\n    }", start))
+            }
+
+            assertTrue(bodyOf("private fun getNegativeSkills(").contains("name !in skillList.deadTapSkills"))
+            assertTrue(bodyOf("private fun getInheritedUniqueSkills(").contains("name !in skillList.deadTapSkills"))
+            val userPlanned = bodyOf("private fun getUserPlannedSkills(")
+            assertTrue(userPlanned.contains("name in skillList.deadTapSkills"))
+            assertTrue(userPlanned.contains("availableEntry.name in skillList.deadTapSkills"))
+            assertTrue(userPlanned.contains("unacquired.any { it.name in skillList.deadTapSkills }"))
+            assertTrue(bodyOf("private fun getSkillsToBuyOptimizeSkillsStrategy(").contains("entry.name !in skillList.deadTapSkills"))
+            assertTrue(bodyOf("private fun getSkillsToBuyOptimizeRankStrategy(").contains("it.name !in skillList.deadTapSkills"))
+            val onDetected = bodyOf("private fun onSkillListEntryDetected(")
+            assertTrue(onDetected.contains("entry.getUpgradeNames().filter { it in skillsToBuy && it !in skillList.deadTapSkills }"))
+            assertTrue(onDetected.contains("} else {\n                    break\n                }"))
+        }
     }
 
     // //////////////////////////////////////////////////////////////////////////////////////////////////
