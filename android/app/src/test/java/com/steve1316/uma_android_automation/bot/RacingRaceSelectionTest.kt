@@ -9,6 +9,7 @@ import com.steve1316.uma_android_automation.bot.Racing.Companion.goalGradeDbLabe
 import com.steve1316.uma_android_automation.bot.Racing.Companion.goalGradeLabel
 import com.steve1316.uma_android_automation.bot.Racing.Companion.indexOfBestByTierThenFans
 import com.steve1316.uma_android_automation.bot.Racing.Companion.isFanEmergency
+import com.steve1316.uma_android_automation.bot.Racing.Companion.isG1TrophyTurnEligible
 import com.steve1316.uma_android_automation.bot.Racing.Companion.matchesPreferredSurface
 import com.steve1316.uma_android_automation.bot.Racing.Companion.mergePredictionAnchors
 import com.steve1316.uma_android_automation.bot.Racing.Companion.minimumGoalGrade
@@ -681,5 +682,47 @@ class RacingRaceSelectionTest {
         assertTrue(cmpGradeIdx > normGradeIdx, "grade normalization must happen before comparing race.grade.name")
         assertTrue(cmpDistIdx > normDistIdx, "distance normalization must happen before comparing race.trackDistance.name")
         assertTrue(body.contains("matchesPreferredSurface(preferredTrackSurfaceString, race.trackSurface)"), "surface check must use matchesPreferredSurface")
+    }
+
+    @Test
+    @DisplayName("G1-only trophy eligibility skips turns with no G1 races unless regular/smart racing applies and honors repeat warning")
+    fun g1TrophyTurnEligibilityRespectsAvailabilityAndRepeatWarning() {
+        assertFalse(isG1TrophyTurnEligible(hasG1RacesAtTurn = false, isRegularRacingDay = false, isSmartRacingDay = false, raceRepeatWarningCheck = false))
+        assertTrue(isG1TrophyTurnEligible(hasG1RacesAtTurn = true, isRegularRacingDay = false, isSmartRacingDay = false, raceRepeatWarningCheck = false))
+        assertFalse(isG1TrophyTurnEligible(hasG1RacesAtTurn = true, isRegularRacingDay = false, isSmartRacingDay = false, raceRepeatWarningCheck = true))
+        assertTrue(isG1TrophyTurnEligible(hasG1RacesAtTurn = false, isRegularRacingDay = true, isSmartRacingDay = false, raceRepeatWarningCheck = false))
+        assertTrue(isG1TrophyTurnEligible(hasG1RacesAtTurn = false, isRegularRacingDay = false, isSmartRacingDay = true, raceRepeatWarningCheck = false))
+        assertFalse(isG1TrophyTurnEligible(hasG1RacesAtTurn = false, isRegularRacingDay = true, isSmartRacingDay = false, raceRepeatWarningCheck = true))
+    }
+
+    @Test
+    @DisplayName("checkEligibilityToStartExtraRacingProcess enforces Trackblazer hard restrictions before requirement arms and keeps G1 gate reachable")
+    fun extraRaceEligibilityEnforcesTrackblazerRestrictionsAndKeepsG1GateReachable() {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var racingSource: String? = null
+        repeat(8) {
+            val f = listOf(
+                File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+            ).firstOrNull { it.isFile }
+            if (f != null && racingSource == null) racingSource = f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        val body = requireNotNull(racingSource) { "Racing.kt not found" }
+            .substringAfter("fun checkEligibilityToStartExtraRacingProcess(")
+            .substringBefore("\n    /**")
+        val trackblazerIdx = body.indexOf("if (game.scenario == \"Trackblazer\") {")
+        val repeatGuardIdx = body.indexOf("if (!enableForceRacing && raceRepeatWarningCheck)", trackblazerIdx)
+        val resultPtsArmIdx = body.indexOf("hasInsufficientGoalRacePtsRequirement = true")
+        val fanEmergencyIdx = body.indexOf("if (bFanEmergencyActive) {", trackblazerIdx)
+        val reqIdx = body.indexOf("if (requirementForcesExtraRace(")
+        val g1GateIdx = body.indexOf("hasGoalGradeRacesAtTurn(campaign.date.day, RaceGrade.G1)")
+        assertTrue(trackblazerIdx in 0 until reqIdx, "Trackblazer Finals/Summer/locked-button guards must run before requirementForcesExtraRace")
+        assertTrue(repeatGuardIdx in trackblazerIdx until resultPtsArmIdx, "Trackblazer proactive Result-Pts flag must arm only after Finals/Summer/locked/repeat guards clear")
+        assertTrue(resultPtsArmIdx < fanEmergencyIdx, "Trackblazer proactive Result-Pts arming must stay inside the Trackblazer branch")
+        assertTrue(body.substring(fanEmergencyIdx, reqIdx).contains("return enableForceRacing || !raceRepeatWarningCheck"), "fan emergency must not weaken enableForceRacing")
+        assertTrue(g1GateIdx > reqIdx, "G1-only trophy gate must live inside the reachable requirementForcesExtraRace branch")
+        assertFalse(body.contains("Force racing or requirement is active so eligibility will be true."), "blanket early return that hid G1 and repeat checks must stay removed")
     }
 }

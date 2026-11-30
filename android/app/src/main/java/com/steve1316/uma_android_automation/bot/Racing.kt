@@ -604,6 +604,20 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 hasInsufficientGoalRacePtsRequirement
 
         /**
+         * Resolves whether a G1-only trophy requirement should enter the racing screen on a turn without G1 races:
+         * proceed only if the turn is already an eligible regular or smart racing day and repeat warnings are clear.
+         */
+        internal fun isG1TrophyTurnEligible(
+            hasG1RacesAtTurn: Boolean,
+            isRegularRacingDay: Boolean,
+            isSmartRacingDay: Boolean,
+            raceRepeatWarningCheck: Boolean,
+        ): Boolean {
+            if (!hasG1RacesAtTurn && !isRegularRacingDay && !isSmartRacingDay) return false
+            return !raceRepeatWarningCheck
+        }
+
+        /**
          * Whether the extra race goes through [processSmartRacing] (true) or the standard picker. A fan or goal-points requirement forces the standard picker and a
          * trophy requirement filters by grade in smart racing, both ahead of the plan. Force racing (which overrides every other racing setting) and a fan emergency
          * (the standard picker admits single-star rows and scrolls for an enterable race) also keep the old rule. Otherwise a mandatory planned race takes the
@@ -1799,23 +1813,6 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             MessageLog.i(TAG, "[RACE] Fan emergency: unmet fan goal due in $turnsRemaining turn(s). Forcing racing; single-star prediction races are acceptable entries.")
         }
 
-        // Result-Points emergency (Trackblazer): the game pops the "insufficient Result Pts" dialog only one turn before the deadline, too late for a weak-prediction
-        // trainee. Raise the requirement proactively near an unmet deadline so single-star races become enterable (the admission site restricts them to
-        // good-aptitude races); stand down when the goal reads met.
-        if (bGoalDeadlineNear &&
-            !campaign.date.isSummer() &&
-            !hasInsufficientGoalRacePtsRequirement &&
-            goalTextNearDeadline.contains("Result Pt", ignoreCase = true) &&
-            !goalTextNearDeadline.contains("Achieved", ignoreCase = true) &&
-            !goalTextNearDeadline.contains("MAX", ignoreCase = true)
-        ) {
-            hasInsufficientGoalRacePtsRequirement = true
-            MessageLog.i(
-                TAG,
-                "[RACE] Result-Pts goal unmet near deadline ($turnsRemaining turn(s) left): \"$goalTextNearDeadline\". Proactively allowing good-aptitude single-star races to bank points.",
-            )
-        }
-
         // Don't bother looking for races on Junior Year Early July (Turn 13) since they only start showing up on Turn 14.
         if (campaign.date.day == 13) {
             MessageLog.i(TAG, "[RACE] Junior Year Early July (Turn 13) detected. No races available until Turn 14. Skipping extra race check.")
@@ -1828,15 +1825,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             return false
         }
 
-        // If the setting to force racing extra races is enabled or we have a specific requirement, always return true.
-        // A fan requirement the campaign already deferred for a training turn ([ignoreFanRequirement])
-        // is excluded here; every other requirement arm still forces the race.
-        if (requirementForcesExtraRace(enableForceRacing, hasFanRequirement, hasTrophyRequirement, hasInsufficientGoalRacePtsRequirement, ignoreFanRequirement)) {
-            Log.d(TAG, "[DEBUG] checkEligibilityToStartExtraRacingProcess:: Force racing or requirement is active so eligibility will be true.")
-            return true
-        }
-
-        // For Trackblazer, we want to race as often as possible so we bypass most checks.
+        // For Trackblazer, we want to race as often as possible so we bypass most checks,
+        // but Finals, Summer and a locked Races button are hard game restrictions that even
+        // a proactive Result-Pts requirement cannot bypass.
         if (game.scenario == "Trackblazer") {
             MessageLog.i(TAG, "[RACE] Trackblazer scenario detected. Bypassing smart racing and interval checks.")
 
@@ -1852,47 +1843,71 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 return false
             }
 
-            return !raceRepeatWarningCheck
+            if (!enableForceRacing && raceRepeatWarningCheck) {
+                return false
+            }
+
+            // Result-Points emergency (Trackblazer): the game pops the "insufficient Result Pts" dialog only one turn before the deadline, too late for a weak-prediction
+            // trainee. Raise the requirement proactively near an unmet deadline so single-star races become enterable (the admission site restricts them to
+            // good-aptitude races); arm only after hard restrictions and repeat-warning guards clear so a blocked turn never latches a stale requirement.
+            if (bGoalDeadlineNear &&
+                !campaign.date.isSummer() &&
+                !hasInsufficientGoalRacePtsRequirement &&
+                goalTextNearDeadline.contains("Result Pt", ignoreCase = true) &&
+                !goalTextNearDeadline.contains("Achieved", ignoreCase = true) &&
+                !goalTextNearDeadline.contains("MAX", ignoreCase = true)
+            ) {
+                hasInsufficientGoalRacePtsRequirement = true
+                MessageLog.i(
+                    TAG,
+                    "[RACE] Result-Pts goal unmet near deadline ($turnsRemaining turn(s) left): \"$goalTextNearDeadline\". Proactively allowing good-aptitude single-star races to bank points.",
+                )
+            }
+
+            return true
         }
 
         // Fan emergency (non-Trackblazer): force racing this turn regardless of the interval/smart cadence, so single-star-only early pools still clear the Junior 3000-fan checkpoint.
         if (bFanEmergencyActive) {
             MessageLog.i(TAG, "[RACE] Fan emergency active. Forcing eligibility to race this turn.")
-            return !raceRepeatWarningCheck
+            return enableForceRacing || !raceRepeatWarningCheck
         }
 
-        // If fan or trophy requirement is detected, bypass smart racing logic to force racing.
-        // Both requirements are independent of racing plan and farming fans settings. The fan arm
-        // is skipped when the campaign already deferred it for a training turn this turn; the trophy
-        // arm below is unaffected.
-        if (hasFanRequirement && !ignoreFanRequirement) {
-            MessageLog.i(TAG, "[RACE] Fan requirement detected. Bypassing smart racing logic to fulfill requirement.")
-            return !raceRepeatWarningCheck
-        } else if (hasTrophyRequirement) {
-            if (!hasG1OnlyRequirement) {
-                // Pre-OP, G3, or an unread tier: no G1 availability gate. The race list filters a read tier to its grade, and an unread tier stays here rather than falling into the
-                // G1-only branch.
-                MessageLog.i(TAG, "[RACE] Trophy requirement with $goalCriteriaDescription detected. Proceeding to racing screen.")
+        // If force racing or a career race requirement is active (excluding a deferred fan arm),
+        // evaluate each requirement arm before smart racing and interval checks.
+        if (requirementForcesExtraRace(enableForceRacing, hasFanRequirement, hasTrophyRequirement, hasInsufficientGoalRacePtsRequirement, ignoreFanRequirement)) {
+            if (enableForceRacing) {
+                Log.d(TAG, "[DEBUG] checkEligibilityToStartExtraRacingProcess:: Force racing is active so eligibility will be true.")
+                return true
+            }
+            if (hasFanRequirement && !ignoreFanRequirement) {
+                MessageLog.i(TAG, "[RACE] Fan requirement detected. Bypassing smart racing logic to fulfill requirement.")
                 return !raceRepeatWarningCheck
             }
+            if (hasTrophyRequirement) {
+                if (!hasG1OnlyRequirement) {
+                    // Pre-OP, G3, or an unread tier: no G1 availability gate. The race list filters a read tier to its grade, and an unread tier stays here rather than falling into the
+                    // G1-only branch.
+                    MessageLog.i(TAG, "[RACE] Trophy requirement with $goalCriteriaDescription detected. Proceeding to racing screen.")
+                    return !raceRepeatWarningCheck
+                }
 
-            // Positively read G1-only: check if G1 races exist at current turn before proceeding.
-            // If no G1 races are available, it will still allow regular racing if it's a regular race day or smart racing day.
-            if (!hasGoalGradeRacesAtTurn(campaign.date.day, RaceGrade.G1)) {
-                // Skip interval check if Racing Plan is enabled.
-                val isRegularRacingDay = enableFarmingFans && !enableRacingPlan && (turnsRemaining % daysToRunExtraRaces == 0)
-                val isSmartRacingDay = enableRacingPlan && enableFarmingFans && nextSmartRaceDay == turnsRemaining
-
-                if (isRegularRacingDay || isSmartRacingDay) {
+                // Positively read G1-only: check if G1 races exist at current turn before proceeding.
+                // If no G1 races are available, it will still allow regular racing if it's a regular race day or smart racing day.
+                val hasG1Races = hasGoalGradeRacesAtTurn(campaign.date.day, RaceGrade.G1)
+                val isRegularRacingDay = !hasG1Races && enableFarmingFans && !enableRacingPlan && (turnsRemaining % daysToRunExtraRaces == 0)
+                val isSmartRacingDay = !hasG1Races && enableRacingPlan && enableFarmingFans && nextSmartRaceDay == turnsRemaining
+                if (hasG1Races) {
+                    MessageLog.i(TAG, "[RACE] Trophy requirement detected. G1 races available at turn ${campaign.date.day}. Proceeding to racing screen.")
+                } else if (isRegularRacingDay || isSmartRacingDay) {
                     MessageLog.i(TAG, "[RACE] Trophy requirement detected but no G1 races at turn ${campaign.date.day}. Allowing regular racing on eligible day.")
                 } else {
                     MessageLog.i(TAG, "[RACE] Trophy requirement detected but no G1 races available at turn ${campaign.date.day} and not a regular/smart racing day. Skipping racing.")
-                    return false
                 }
-            } else {
-                MessageLog.i(TAG, "[RACE] Trophy requirement detected. G1 races available at turn ${campaign.date.day}. Proceeding to racing screen.")
-            }
 
+                return isG1TrophyTurnEligible(hasG1Races, isRegularRacingDay, isSmartRacingDay, raceRepeatWarningCheck)
+            }
+            Log.d(TAG, "[DEBUG] checkEligibilityToStartExtraRacingProcess:: Goal-points requirement is active.")
             return !raceRepeatWarningCheck
         }
 
