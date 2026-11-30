@@ -235,9 +235,9 @@ class TraineeGridScrollTest {
             var dir: File? = File(System.getProperty("user.dir") ?: ".")
             repeat(5) {
                 val a = File(dir, "src/main/java/com/steve1316/uma_android_automation/CareerLaunchNavigator.kt")
-                if (a.isFile) return a.readText()
+                if (a.isFile) return a.readText().replace("\r\n", "\n")
                 val b = File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/CareerLaunchNavigator.kt")
-                if (b.isFile) return b.readText()
+                if (b.isFile) return b.readText().replace("\r\n", "\n")
                 dir = dir?.parentFile
             }
             error("could not locate CareerLaunchNavigator.kt")

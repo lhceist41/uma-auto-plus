@@ -231,7 +231,7 @@ class GrandConcertScenarioTest {
         private fun source(relative: String): String {
             val f = File(kotlinRoot(), relative)
             require(f.isFile) { "missing ${f.path}" }
-            return f.readText()
+            return f.readText().replace("\r\n", "\n")
         }
 
         private fun kotlinRoot(): File {

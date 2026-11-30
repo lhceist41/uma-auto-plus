@@ -205,7 +205,7 @@ class ConnectionOutageTest {
         private fun source(relative: String): String {
             var dir: File? = File(".").absoluteFile
             repeat(8) {
-                listOf(File(dir, relative), File(dir, "app/$relative")).firstOrNull { it.isFile }?.let { return it.readText() }
+                listOf(File(dir, relative), File(dir, "app/$relative")).firstOrNull { it.isFile }?.let { return it.readText().replace("\r\n", "\n") }
                 dir = dir?.parentFile
             }
             throw AssertionError("$relative not found")

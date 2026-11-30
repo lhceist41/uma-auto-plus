@@ -204,7 +204,7 @@ class UnknownScreenRecoveryTest {
 
         @Test
         fun `the queue-pause flag is reset at the start of every session`() {
-            val start = sourceFile("StartModule.kt").readText()
+            val start = sourceFile("StartModule.kt").readText().replace("\r\n", "\n")
             val reset = start.indexOf("Reset queue control flags at the start of every new session.")
             assertTrue(reset > 0)
             assertTrue(start.indexOf("gameRecoveryFailed = false", reset) in reset until (reset + 400), "the flag is reset alongside the other queue flags")

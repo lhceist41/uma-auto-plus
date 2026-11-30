@@ -342,7 +342,7 @@ class SparkWhiteClassTest {
     inner class SourceGuard {
         @Test
         fun `the navigator classes white rows through the catalog, not the skill lookup`() {
-            val navigator = File(sourceRoot(), "CareerLaunchNavigator.kt").readText()
+            val navigator = File(sourceRoot(), "CareerLaunchNavigator.kt").readText().replace("\r\n", "\n")
             val at = navigator.indexOf("private fun resolveSparkWhiteClass(")
             assertTrue(at >= 0)
             val body = navigator.substring(at, navigator.indexOf("\n    }\n", at))
