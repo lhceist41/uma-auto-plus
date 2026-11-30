@@ -29,16 +29,34 @@ import kotlin.math.roundToInt
  * @param prev A pointer to this skill's downgrade [SkillListEntry].
  * @param next A pointer to this skill's upgrade [SkillListEntry].
  */
-class SkillListEntry(
-    private val game: Game,
-    private val campaign: Campaign,
+class SkillListEntry private constructor(
     val skillData: SkillData,
     var bIsObtained: Boolean = false,
     var bIsVirtual: Boolean = false,
     // Pointers for linked-list style navigation.
     var prev: SkillListEntry? = null,
     var next: SkillListEntry? = null,
+    private val game: Game? = null,
+    private val campaign: Campaign? = null,
 ) {
+    constructor(
+        game: Game,
+        campaign: Campaign,
+        skillData: SkillData,
+        bIsObtained: Boolean = false,
+        bIsVirtual: Boolean = false,
+        prev: SkillListEntry? = null,
+        next: SkillListEntry? = null,
+    ) : this(skillData, bIsObtained, bIsVirtual, prev, next, game, campaign)
+
+    internal constructor(
+        skillData: SkillData,
+        bIsObtained: Boolean = false,
+        bIsVirtual: Boolean = false,
+        prev: SkillListEntry? = null,
+        next: SkillListEntry? = null,
+    ) : this(skillData, bIsObtained, bIsVirtual, prev, next, null, null)
+
     companion object {
         private val TAG: String = "[${MainActivity.loggerTag}]SkillListEntry"
 
@@ -101,6 +119,11 @@ class SkillListEntry(
      * as related skills are purchased so errors don't compound.
      */
     private var originalScreenPrice: Int = screenPrice
+
+    // Tracks in-place virtual transitions caused by simulated/real purchases so sell() can restore
+    // the exact pre-purchase visibility without exposing skills that were never on screen.
+    private var bHiddenByUpgrade: Boolean = false
+    private var bRevealedByDowngrade: Boolean = false
 
     /** The actual price of just this skill, ignoring previous version prices. */
     val price: Int
@@ -240,7 +263,7 @@ class SkillListEntry(
      */
     private fun getRunningStyleAptitudeEvaluationModifier(): Double? {
         val runningStyle: RunningStyle = runningStyle ?: return null
-        val aptitude: Aptitude = campaign.trainee.checkRunningStyleAptitude(runningStyle)
+        val aptitude: Aptitude = checkNotNull(campaign).trainee.checkRunningStyleAptitude(runningStyle)
         return EVALUATION_POINT_APTITUDE_RATIO_MAP[aptitude]
     }
 
@@ -253,7 +276,7 @@ class SkillListEntry(
      */
     private fun getTrackDistanceAptitudeEvaluationModifier(): Double? {
         val trackDistance: TrackDistance = trackDistance ?: return null
-        val aptitude: Aptitude = campaign.trainee.checkTrackDistanceAptitude(trackDistance)
+        val aptitude: Aptitude = checkNotNull(campaign).trainee.checkTrackDistanceAptitude(trackDistance)
         return EVALUATION_POINT_APTITUDE_RATIO_MAP[aptitude]
     }
 
@@ -266,7 +289,7 @@ class SkillListEntry(
      */
     private fun getTrackSurfaceAptitudeEvaluationModifier(): Double? {
         val trackSurface: TrackSurface = trackSurface ?: return null
-        val aptitude: Aptitude = campaign.trainee.checkTrackSurfaceAptitude(trackSurface)
+        val aptitude: Aptitude = checkNotNull(campaign).trainee.checkTrackSurfaceAptitude(trackSurface)
         return EVALUATION_POINT_APTITUDE_RATIO_MAP[aptitude]
     }
 
@@ -323,6 +346,8 @@ class SkillListEntry(
         val clampedValue: Int = clampValueForScreenPrice(value)
         screenPrice = clampedValue
         originalScreenPrice = clampedValue
+        bHiddenByUpgrade = false
+        bRevealedByDowngrade = false
 
         // Synchronize the price of the next version if this is an in-place upgrade chain.
         if (bIsInPlace) {
@@ -344,7 +369,10 @@ class SkillListEntry(
     fun onDowngradePurchased(entry: SkillListEntry) {
         if (bIsInPlace) {
             // In-place (like status boosts): buying the previous version makes this one physically appear.
-            bIsVirtual = false
+            if (bIsVirtual) {
+                bRevealedByDowngrade = true
+                bIsVirtual = false
+            }
             val prev: SkillListEntry? = prev
             if (prev != null) {
                 // Sync price to the predecessor's discount.
@@ -370,7 +398,8 @@ class SkillListEntry(
         bIsObtained = true
 
         // In-place chains: the upgrade replaces this one, so it becomes virtual (no longer physically present).
-        if (bIsInPlace) {
+        if (bIsInPlace && !bIsVirtual) {
+            bHiddenByUpgrade = true
             bIsVirtual = true
         }
 
@@ -385,23 +414,34 @@ class SkillListEntry(
      * NOTE: This is for internal state management only, as skills cannot be sold back to the game.
      *
      * @param entry The downgraded [SkillListEntry] that was "sold".
+     * @param preserve Skill names whose obtained state is confirmed and must not be rolled back.
      */
-    fun onDowngradeSold(entry: SkillListEntry) {
-        // In-place versions cannot be reverted individually; they rely on the predecessor.
-        if (bIsInPlace) {
+    fun onDowngradeSold(entry: SkillListEntry, preserve: Set<String> = emptySet()) {
+        if (name in preserve) {
             return
         }
 
-        // Mark as no longer bought or physically present in the list.
-        bIsVirtual = false
         bIsObtained = false
+
+        // Non-in-place entries (e.g. gold upgrades) never change bIsVirtual on purchase, so preserve
+        // their scanned virtual state; in-place entries undo only transitions caused by purchases.
+        if (bIsInPlace) {
+            if (bRevealedByDowngrade) {
+                bIsVirtual = true
+                bRevealedByDowngrade = false
+                bHiddenByUpgrade = false
+            } else if (bHiddenByUpgrade) {
+                bIsVirtual = false
+                bHiddenByUpgrade = false
+            }
+        }
 
         // Restore our original baseline price.
         screenPrice = originalScreenPrice
 
         // Propagate the state change forward through the chain.
         val next: SkillListEntry? = next
-        next?.onDowngradeSold(this)
+        next?.onDowngradeSold(this, preserve)
     }
 
     /**
@@ -611,7 +651,7 @@ class SkillListEntry(
             return
         }
 
-        game.tap(
+        checkNotNull(game).tap(
             skillUpLocation.x,
             skillUpLocation.y,
             ButtonSkillUp.template.path,
@@ -641,16 +681,22 @@ class SkillListEntry(
      * Reverts the purchase state of this skill and propagates the change forward.
      *
      * NOTE: This method is used for internal simulations or resetting state; players cannot literally sell skills back in the game.
+     *
+     * @param preserve Skill names whose obtained state is confirmed and must not be rolled back.
      */
-    fun sell() {
-        if (!bIsObtained) {
+    fun sell(preserve: Set<String> = emptySet()) {
+        if (!bIsObtained || name in preserve) {
             return
         }
 
         bIsObtained = false
+        if (bHiddenByUpgrade) {
+            bIsVirtual = false
+            bHiddenByUpgrade = false
+        }
 
-        // Propagate the state change forward to update prices of higher versions.
+        // Propagate the state change forward to update prices and virtual state of higher versions.
         val next: SkillListEntry? = next
-        next?.onDowngradeSold(this)
+        next?.onDowngradeSold(this, preserve)
     }
 }

@@ -1364,9 +1364,10 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
      *   lower versions they completed, are always kept.
      */
     fun sellAllSkills(preserve: Set<String> = emptySet()) {
+        val protectedNames: Set<String> = preserve + ownedThisSession
         for ((name, entry) in getObtainedSkills()) {
             if (name !in preserve && name !in ownedThisSession) {
-                entry.sell()
+                entry.sell(protectedNames)
             }
         }
     }
