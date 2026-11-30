@@ -167,6 +167,29 @@ internal fun skillUpTapTargetOrSkip(name: String, bandMatches: List<Point>, comp
     return nearest
 }
 
+/** Skills with no explicit running style, distance, surface, or inferred positional style restriction. */
+internal fun filterAptitudeIndependentSkills(entries: Map<String, SkillListEntry>): Map<String, SkillListEntry> =
+    entries.filterValues {
+        it.runningStyle == null &&
+            it.trackDistance == null &&
+            it.trackSurface == null &&
+            it.inferredRunningStyles.isEmpty()
+    }
+
+/** Skills with no explicit running style whose positional conditions infer [runningStyle] (or any style when null). */
+internal fun filterInferredRunningStyleSkills(
+    entries: Map<String, SkillListEntry>,
+    runningStyle: RunningStyle? = null,
+): Map<String, SkillListEntry> =
+    entries.filterValues {
+        it.runningStyle == null &&
+            if (runningStyle == null) {
+                it.inferredRunningStyles.isNotEmpty()
+            } else {
+                runningStyle in it.inferredRunningStyles
+            }
+    }
+
 /**
  * Handles all interactions with the skill list screen and manages the [Trainee]'s skill data.
  *
@@ -1456,13 +1479,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
      */
     fun getAptitudeIndependentSkills(runningStyle: RunningStyle? = null, includeVirtual: Boolean = false): Map<String, SkillListEntry> {
         val src: Map<String, SkillListEntry> = if (includeVirtual) getAllSkills() else getAvailableSkills()
-        val inferredRunningStyleSkills: Map<String, SkillListEntry> = getInferredRunningStyleSkills(runningStyle, includeVirtual)
-        return src.filterValues {
-            it.runningStyle == null &&
-                it.trackDistance == null &&
-                it.trackSurface == null &&
-                it.name !in inferredRunningStyleSkills
-        }
+        return filterAptitudeIndependentSkills(src)
     }
 
     /**
@@ -1525,19 +1542,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
      */
     fun getInferredRunningStyleSkills(runningStyle: RunningStyle? = null, includeVirtual: Boolean = false): Map<String, SkillListEntry> {
         val src: Map<String, SkillListEntry> = if (includeVirtual) getAllSkills() else getAvailableSkills()
-
-        // Filter out skills that already have an explicit running style restriction.
-        val runningStyleSkills: Map<String, SkillListEntry> = getRunningStyleSkills(runningStyle, includeVirtual)
-
-        // If null, then we want to return all skills that have any inferred running style.
-        if (runningStyle == null) {
-            return src
-                .filterValues { it.inferredRunningStyles.isNotEmpty() }
-                .filterKeys { it !in runningStyleSkills }
-        }
-        return src
-            .filterValues { runningStyle in it.inferredRunningStyles }
-            .filterKeys { it !in runningStyleSkills }
+        return filterInferredRunningStyleSkills(src, runningStyle)
     }
 
     /**

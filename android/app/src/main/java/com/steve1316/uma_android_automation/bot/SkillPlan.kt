@@ -209,8 +209,8 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
 
         /**
          * Whether a skill is compatible with the resolved Style preference on every axis. A skill passes when, for each axis with a
-         * preference, it either has no commitment on that axis (generic / aptitude-independent) or its value matches. Running style
-         * matches on the explicit style or any inferred style, mirroring the Optimize Skills include-pass.
+         * preference, it either has no commitment on that axis (generic / aptitude-independent) or its value matches. An explicit
+         * running style is a hard in-game activation gate and takes precedence over positional inferred styles.
          *
          * @param skillDistance The skill's track distance, or null.
          * @param skillStyle The skill's explicit running style, or null.
@@ -234,9 +234,11 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
             val surfaceOk = prefSurface == null || skillSurface == null || skillSurface == prefSurface
             val styleOk =
                 prefStyle == null ||
-                    (skillStyle == null && skillInferredStyles.isEmpty()) ||
-                    skillStyle == prefStyle ||
-                    prefStyle in skillInferredStyles
+                    if (skillStyle != null) {
+                        skillStyle == prefStyle
+                    } else {
+                        skillInferredStyles.isEmpty() || prefStyle in skillInferredStyles
+                    }
             return distanceOk && surfaceOk && styleOk
         }
 
@@ -1126,27 +1128,20 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         MessageLog.d(TAG, "[DEBUG] getSkillsToBuyOptimizeSkillsStrategy:: Using preferred track distance: $preferredTrackDistance")
         MessageLog.d(TAG, "[DEBUG] getSkillsToBuyOptimizeSkillsStrategy:: Using preferred track surface: $preferredTrackSurface")
 
-        // Retrieve skills that match the specified aptitudes or are style-agnostic.
-        fun getFilteredSkills(remainingSkillPoints: Int): Map<String, SkillListEntry> {
-            val result: MutableMap<String, SkillListEntry> = mutableMapOf()
-
-            result.putAll(skillList.getAptitudeIndependentSkills(preferredRunningStyle))
-
-            if (preferredRunningStyle != null) {
-                result.putAll(skillList.getRunningStyleSkills(preferredRunningStyle))
-                result.putAll(skillList.getInferredRunningStyleSkills(preferredRunningStyle))
+        // Retrieve available skills matching every resolved preference axis.
+        fun getFilteredSkills(remainingSkillPoints: Int): Map<String, SkillListEntry> =
+            skillList.getAvailableSkills().filterValues { entry ->
+                entry.screenPrice <= remainingSkillPoints &&
+                    matchesPreference(
+                        entry.trackDistance,
+                        entry.runningStyle,
+                        entry.inferredRunningStyles,
+                        entry.trackSurface,
+                        preferredTrackDistance,
+                        preferredRunningStyle,
+                        preferredTrackSurface,
+                    )
             }
-            if (preferredTrackDistance != null) {
-                result.putAll(skillList.getTrackDistanceSkills(preferredTrackDistance))
-            }
-            if (preferredTrackSurface != null) {
-                result.putAll(skillList.getTrackSurfaceSkills(preferredTrackSurface))
-            }
-
-            result.values.removeAll { it.price > remainingSkillPoints }
-
-            return result.toMap()
-        }
 
         // Iterate until no more affordable skills are found, as purchasing can unlock new options.
         val maxIterations = 10
