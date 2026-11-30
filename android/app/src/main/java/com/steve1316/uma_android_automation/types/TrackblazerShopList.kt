@@ -76,26 +76,49 @@ class TrackblazerShopList(private val game: Game) {
             coins: Int,
             excludedItems: List<String> = emptyList(),
         ): List<Pair<String, Int>> {
+            return selectPurchases(
+                priorityList = priorityList,
+                availableItems = availableItems,
+                inventoryLimits = inventoryLimits,
+                coins = coins,
+                excludedItems = excludedItems.toSet(),
+                itemName = { it.first },
+                itemPrice = { it.second },
+            )
+        }
+
+        internal fun <T> selectPurchases(
+            priorityList: List<String>,
+            availableItems: List<T>,
+            inventoryLimits: Map<String, Int>,
+            coins: Int,
+            excludedItems: Set<String> = emptySet(),
+            itemName: (T) -> String,
+            itemPrice: (T) -> Int,
+        ): List<T> {
             if (priorityList.isEmpty() || availableItems.isEmpty()) return emptyList()
 
-            val filteredAvailable = availableItems.filter { (name, _) -> name !in excludedItems }.toMutableList()
-            val result = mutableListOf<Pair<String, Int>>()
+            val remainingAvailable = availableItems.filter { itemName(it) !in excludedItems }.toMutableList()
+            val result = mutableListOf<T>()
             var remainingCoins = coins
 
-            for (item in priorityList) {
+            // Deduplicate while preserving first-occurrence priority so promoted items
+            // (such as pre-summer-camp prep) cannot re-trigger later or exceed inventoryLimits.
+            for (item in priorityList.distinct()) {
                 val limit = inventoryLimits[item] ?: 0
                 if (limit <= 0) continue
 
                 var boughtCount = 0
                 while (boughtCount < limit) {
-                    val availableIndex = filteredAvailable.indexOfFirst { it.first == item }
+                    val availableIndex = remainingAvailable.indexOfFirst { itemName(it) == item }
                     if (availableIndex == -1) break
 
-                    val price = filteredAvailable[availableIndex].second
+                    val entry = remainingAvailable[availableIndex]
+                    val price = itemPrice(entry)
                     if (remainingCoins >= price) {
-                        result.add(Pair(item, price))
+                        result.add(entry)
                         remainingCoins -= price
-                        filteredAvailable.removeAt(availableIndex)
+                        remainingAvailable.removeAt(availableIndex)
                         boughtCount++
                     } else {
                         break
@@ -943,38 +966,17 @@ class TrackblazerShopList(private val game: Game) {
 
         // Step 2: Calculation & Summary Phase.
         // Determine which items from the priority list are available and affordable.
-        val itemsToBuy = mutableListOf<Triple<String, Int, ScrollListEntry>>()
-
         // If in Force Purchase mode and current coins is 0, we assume OCR failure and proceed with a high sacrificial value for calculation.
         val effectiveCoins = if (bForcePurchase && currentCoins == 0) 9999 else currentCoins
-        var remainingCoinsAfterProposed = effectiveCoins
-
-        val tempAvailable = filteredAvailableInShop.toMutableList()
-        for (item in priorityList) {
-            val limit = inventoryLimits[item] ?: 0
-            if (limit <= 0) continue
-
-            var boughtCount = 0
-            while (boughtCount < limit) {
-                val availableIndex = tempAvailable.indexOfFirst { it.first == item }
-                if (availableIndex != -1) {
-                    // Check if we can afford the item.
-                    val foundItem = tempAvailable[availableIndex]
-                    val price = foundItem.second
-                    if (remainingCoinsAfterProposed >= price) {
-                        itemsToBuy.add(foundItem)
-                        remainingCoinsAfterProposed -= price
-                        // Remove from temp list so we don't buy the same slot twice for one priority entry.
-                        tempAvailable.removeAt(availableIndex)
-                        boughtCount++
-                    } else {
-                        break
-                    }
-                } else {
-                    break
-                }
-            }
-        }
+        val itemsToBuy =
+            selectPurchases(
+                priorityList = priorityList,
+                availableItems = filteredAvailableInShop,
+                inventoryLimits = inventoryLimits,
+                coins = effectiveCoins,
+                itemName = { it.first },
+                itemPrice = { it.second },
+            )
 
         // Log the summary of proposed purchases.
         val sb = StringBuilder()
@@ -1026,7 +1028,8 @@ class TrackblazerShopList(private val game: Game) {
             itemsToBuy.forEach { (name, price, _) ->
                 sb.appendLine("  - $name: $price coins (Reason: ${shopItems[name]?.effect})")
             }
-            val totalCost = effectiveCoins - remainingCoinsAfterProposed
+            val totalCost = itemsToBuy.sumOf { it.second }
+            val remainingCoinsAfterProposed = effectiveCoins - totalCost
             sb.appendLine("")
             sb.appendLine("TOTAL: $totalCost / $effectiveCoins coins with $remainingCoinsAfterProposed left over coins")
         }

@@ -442,6 +442,57 @@ class TrackblazerShopPurchasingTest {
             assertTrue(totalSpent <= 150)
             assertTrue(result.isNotEmpty(), "Should be able to buy at least something with 150 coins")
         }
+
+        @Test
+        fun `duplicate priority entries honor inventory limits and keep first-occurrence priority`() {
+            val result =
+                TrackblazerShopList.calculatePurchases(
+                    priorityList = listOf("Plain Cupcake", "Speed Scroll", "Plain Cupcake", "Royal Kale Juice", "Royal Kale Juice"),
+                    availableItems =
+                        listOf(
+                            "Plain Cupcake" to 30,
+                            "Plain Cupcake" to 30,
+                            "Speed Scroll" to 30,
+                            "Royal Kale Juice" to 70,
+                            "Royal Kale Juice" to 70,
+                            "Royal Kale Juice" to 70,
+                        ),
+                    inventoryLimits = mapOf("Plain Cupcake" to 1, "Speed Scroll" to 1, "Royal Kale Juice" to 2),
+                    coins = 500,
+                )
+
+            assertEquals(
+                listOf("Plain Cupcake" to 30, "Speed Scroll" to 30, "Royal Kale Juice" to 70, "Royal Kale Juice" to 70),
+                result,
+            )
+        }
+
+        @Test
+        fun `duplicate priority entries in randomized shops never exceed inventory limits`() {
+            val rng = Random(456)
+            val itemNames = listOf("Plain Cupcake", "Royal Kale Juice", "Reset Whistle", "Empowering Megaphone", "Speed Scroll")
+            repeat(50) { iteration ->
+                val available = (1..12).map { itemNames[rng.nextInt(itemNames.size)] to rng.nextInt(15, 75) }
+                val limits = itemNames.associateWith { rng.nextInt(0, 3) }
+                val promoted = itemNames.shuffled(rng).take(3)
+                val priority = promoted + itemNames.shuffled(rng)
+                val coins = rng.nextInt(0, 600)
+
+                val result =
+                    TrackblazerShopList.calculatePurchases(
+                        priorityList = priority,
+                        availableItems = available,
+                        inventoryLimits = limits,
+                        coins = coins,
+                    )
+
+                assertTrue(result.sumOf { it.second } <= coins, "Iteration $iteration overspent coins")
+                result.groupingBy { it.first }.eachCount().forEach { (name, count) ->
+                    val limit = limits[name] ?: 0
+                    assertTrue(count <= limit, "Iteration $iteration: bought $count of $name, limit was $limit")
+                }
+            }
+        }
     }
 
     // =========================================================================
