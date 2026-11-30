@@ -2573,3 +2573,78 @@ describe("roster-wide preset domain invariants", () => {
         expect(bad).toEqual([])
     })
 })
+
+describe("3200m+ mandatory-goal presets keep URA Finale and Unity Cup aligned", () => {
+    const TUNED_CARDS = [
+        "Biwa Hayahide",
+        "Biwa Hayahide (Rouge Caroler)",
+        "Inari One",
+        "Inari One (Golden Dream)",
+        "Air Shakur",
+        "Eishin Flash",
+        "Eishin Flash (Precise Chocolatier)",
+    ]
+    const INARI_CARDS = ["Inari One", "Inari One (Golden Dream)"]
+    const find = (name: string, scenario: string) => characterPresets.find((p) => p.name === name && p.scenario === scenario)!
+
+    it.each(["URA Finale", "Unity Cup"])("trains Stamina second with a Stamina spark for the tuned 3200m cards in %s", (scenario) => {
+        for (const name of TUNED_CARDS) {
+            const training = find(name, scenario).settings.training!
+            expect({ name, priority: training.statPrioritization }).toEqual({
+                name,
+                priority: ["Speed", "Stamina", "Power", "Wit", "Guts"],
+            })
+            expect({ name, sparks: training.focusOnSparkStatTarget }).toEqual({
+                name,
+                sparks: ["Speed", "Stamina"],
+            })
+        }
+    })
+
+    it.each(["URA Finale", "Unity Cup"])("keeps Inari One stamina targets at 800 across all distance buckets in %s", (scenario) => {
+        for (const name of INARI_CARDS) {
+            const targets = find(name, scenario).settings.trainingStatTarget!
+            expect({
+                name,
+                sprint: targets.trainingSprintStatTarget_staminaStatTarget,
+                mile: targets.trainingMileStatTarget_staminaStatTarget,
+                medium: targets.trainingMediumStatTarget_staminaStatTarget,
+                long: targets.trainingLongStatTarget_staminaStatTarget,
+            }).toEqual({ name, sprint: 800, mile: 800, medium: 800, long: 800 })
+        }
+    })
+
+    it("puts Stamina in the top two priorities in both URA Finale and Unity Cup for every preset with a mandatory 3200m+ goal", () => {
+        const normalizeName = (name: string) => name.replace(/\./g, "")
+        const longRaceNames = new Set(
+            Object.values(races as Record<string, { name: string; distanceMeters: number }>)
+                .filter((r) => r.distanceMeters >= 3200)
+                .map((r) => r.name),
+        )
+        const charactersWith3200mGoal = new Set<string>()
+        for (const [charName, entry] of Object.entries(
+            objectives as Record<string, { mandatoryRaces?: { isChoice?: boolean; options?: { raceName: string }[] }[] }>,
+        )) {
+            const hasForced3200m = (entry.mandatoryRaces ?? []).some(
+                (goal) => !goal.isChoice && (goal.options ?? []).length > 0 && (goal.options ?? []).every((opt) => longRaceNames.has(opt.raceName)),
+            )
+            if (hasForced3200m) charactersWith3200mGoal.add(normalizeName(charName))
+        }
+
+        const matchedCharacters = new Set<string>()
+        const bad: string[] = []
+        for (const p of characterPresets) {
+            if (p.scenario !== "URA Finale" && p.scenario !== "Unity Cup") continue
+            const baseChar = normalizeName(presetCharacter(p.name))
+            if (!charactersWith3200mGoal.has(baseChar)) continue
+            matchedCharacters.add(baseChar)
+            const priority = p.settings.training?.statPrioritization ?? []
+            const staminaRank = priority.indexOf("Stamina")
+            if (staminaRank === -1 || staminaRank > 1) {
+                bad.push(`${p.name}|${p.scenario} statPrioritization=${JSON.stringify(priority)}`)
+            }
+        }
+        expect(matchedCharacters).toEqual(charactersWith3200mGoal)
+        expect(bad).toEqual([])
+    })
+})
