@@ -1,4 +1,5 @@
-import { Settings } from "../context/BotStateContext"
+import type { Settings } from "../context/BotStateContext"
+import { applyMigrations, BUNDLED_DATA_KEYS, deepMerge, withBundledData } from "./settingsUtils"
 
 /** The true outcome of a settings import: the player must be able to tell these apart (see docs/UI_TRUTHFULNESS.md rule 3). */
 export type ImportSettingsOutcome = "success" | "partial" | "failure"
@@ -107,4 +108,99 @@ export async function performSettingsImport(deps: SettingsImportDeps): Promise<I
         message: `Settings imported with ${profiles.length} profile${profiles.length === 1 ? "" : "s"}.`,
         profilesImported: profiles.length,
     }
+}
+
+const PREVIEW_SKIPPED_KEYS = new Set([
+    ...BUNDLED_DATA_KEYS.map(([category, key]) => `${category}.${key}`),
+    "misc.formattedSettingsString",
+    "misc.currentProfileName",
+    "discord.discordToken",
+    "debug.hostInputPairingCode",
+])
+
+const isPlainObject = (value: unknown): value is Record<string, any> => Boolean(value) && typeof value === "object" && !Array.isArray(value)
+
+/** Deep equality (recurses objects/arrays) so preview detects real value changes, not reference identity. */
+const deepEqual = (a: any, b: any): boolean => {
+    if (a === b) return true
+    if (a == null || b == null || typeof a !== typeof b) return false
+
+    if (Array.isArray(a) || Array.isArray(b)) {
+        return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => deepEqual(item, b[i]))
+    }
+
+    if (typeof a === "object" && typeof b === "object") {
+        const keysA = Object.keys(a).filter((k) => a[k] !== undefined).sort()
+        const keysB = Object.keys(b).filter((k) => b[k] !== undefined).sort()
+        return keysA.length === keysB.length && keysA.every((key) => keysB.includes(key) && deepEqual(a[key], b[key]))
+    }
+
+    return false
+}
+
+/**
+ * Normalizes a parsed settings export the same way `useSettingsManager.importSettings` does:
+ * strips `profiles`, merges onto a deep clone of `defaults` so live singletons are never mutated,
+ * runs migrations, preserves live bundled datasets, and keeps live secrets (`discordToken`,
+ * `hostInputPairingCode`) untouched.
+ */
+export function prepareSettingsForImport(rawParsed: unknown, defaults: Settings, current: Settings): { settings: Settings; profileCount: number } {
+    if (!isPlainObject(rawParsed)) {
+        throw new Error("Settings file must contain a JSON object.")
+    }
+
+    const { profiles, ...settingsPayload } = rawParsed
+    const profileCount = Array.isArray(profiles) ? profiles.length : 0
+
+    // Deep-clone defaults so applyMigrations cannot mutate shared category objects on defaultSettings.
+    const clonedDefaults = JSON.parse(JSON.stringify(defaults)) as Settings
+    const merged = deepMerge(clonedDefaults, settingsPayload as Partial<Settings>)
+    const { settings: migrated } = applyMigrations(merged)
+    const prepared = withBundledData(migrated, current)
+
+    if (isPlainObject(prepared.discord)) {
+        prepared.discord = {
+            ...prepared.discord,
+            discordToken: current.discord?.discordToken ?? "",
+        }
+    }
+    if (isPlainObject(prepared.debug)) {
+        prepared.debug = {
+            ...prepared.debug,
+            hostInputPairingCode: current.debug?.hostInputPairingCode ?? "",
+        }
+    }
+
+    return { settings: prepared, profileCount }
+}
+
+/**
+ * Diffs two `Settings` objects for Import Settings Preview, skipping bundled reference datasets,
+ * transient display/profile fields, and secret credentials so they never render in plaintext or
+ * appear as false wipe diffs.
+ */
+export function compareImportedSettings(current: Settings, imported: Settings): { category: string; key: string; oldValue: any; newValue: any }[] {
+    const changes: { category: string; key: string; oldValue: any; newValue: any }[] = []
+
+    for (const category of Object.keys(imported) as (keyof Settings)[]) {
+        const currentCategory: unknown = current[category]
+        const importedCategory: unknown = imported[category]
+
+        if (!isPlainObject(currentCategory) || !isPlainObject(importedCategory)) continue
+
+        for (const key of Object.keys(importedCategory)) {
+            if (PREVIEW_SKIPPED_KEYS.has(`${String(category)}.${key}`)) {
+                continue
+            }
+
+            const currentValue = currentCategory[key]
+            const importedValue = importedCategory[key]
+
+            if (!deepEqual(currentValue, importedValue)) {
+                changes.push({ category, key, oldValue: currentValue, newValue: importedValue })
+            }
+        }
+    }
+
+    return changes
 }

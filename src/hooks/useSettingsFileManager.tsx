@@ -5,88 +5,23 @@ import * as Sharing from "expo-sharing"
 import * as FileSystem from "expo-file-system"
 import { useNavigation } from "@react-navigation/native"
 import { useSettings } from "../context/SettingsContext"
-import { BotStateContext, Settings, defaultSettings } from "../context/BotStateContext"
+import { BotStateContext, defaultSettings, Settings } from "../context/BotStateContext"
 import { logErrorWithTimestamp } from "../lib/logger"
 import { formatChange } from "../lib/settingsUtils"
+import { compareImportedSettings, prepareSettingsForImport } from "../lib/settingsImport"
 import { EXPORT_FAILED_MESSAGE, SAVE_FAILED_MESSAGE, saveToPhone } from "../lib/saveToPhone"
 
-/** Deep equality (recurses objects/arrays) so we detect real value changes, not reference identity. */
-const deepEqual = (a: any, b: any): boolean => {
-    if (a === b) return true
-    if (a == null || b == null || typeof a !== typeof b) return false
-
-    if (Array.isArray(a) && Array.isArray(b)) {
-        return a.length === b.length && a.every((item, i) => deepEqual(item, b[i]))
-    }
-
-    if (typeof a === "object" && typeof b === "object") {
-        // Sort keys so comparison is order-independent.
-        const keysA = Object.keys(a).sort()
-        const keysB = Object.keys(b).sort()
-        return keysA.length === keysB.length && keysA.every((key) => keysB.includes(key) && deepEqual(a[key], b[key]))
-    }
-
-    return false
-}
-
 /**
- * Diff two `Settings` objects: walk every category/key in `imported`, deep-compare against
- * `current`, and return only the keys that would actually change on import.
- */
-const compareSettings = (current: Settings, imported: Settings) => {
-    const changes: { category: string; key: string; oldValue: any; newValue: any }[] = []
-
-    for (const category of Object.keys(imported) as (keyof Settings)[]) {
-        const currentCategory = current[category]
-        const importedCategory = imported[category]
-
-        if (!currentCategory || !importedCategory) continue
-
-        for (const key of Object.keys(importedCategory)) {
-            // Skip large blob fields that don't belong in the preview diff.
-            if ((category === "racing" && key === "racingPlanData") || (category === "misc" && key === "formattedSettingsString")) {
-                continue
-            }
-
-            const currentValue = (currentCategory as any)[key]
-            const importedValue = (importedCategory as any)[key]
-
-            if (!deepEqual(currentValue, importedValue)) {
-                changes.push({ category, key, oldValue: currentValue, newValue: importedValue })
-            }
-        }
-    }
-
-    return changes
-}
-
-/**
- * Recursively merge `source` into `target` (nested objects merged, not replaced). Used to
- * overlay imported settings onto defaults so every required field is present.
- */
-const deepMerge = <T extends Record<string, any>>(target: T, source: Partial<T>): T => {
-    const output = { ...target }
-    for (const key in source) {
-        if (source[key] && typeof source[key] === "object" && !Array.isArray(source[key]) && source[key] !== null) {
-            output[key] = deepMerge((target[key] || {}) as Record<string, any>, source[key] as any) as T[Extract<keyof T, string>]
-        } else if (source[key] !== undefined) {
-            output[key] = source[key] as T[Extract<keyof T, string>]
-        }
-    }
-    return output
-}
-
-/**
- * Read a JSON settings file and merge it onto defaults so all fields are populated, without
- * applying it to app state. Lets the caller preview changes first. Throws on read/parse failure.
+ * Read a JSON settings file and prepare it with the same migrations, bundled-data preservation,
+ * and secret preservation that the actual import applies, without writing to app state.
  * @param fileUri - URI/path to the JSON settings file.
+ * @param current - Current live settings used to preserve bundled datasets and secrets.
  */
-const loadFromJSONFile = async (fileUri: string): Promise<{ settings: Settings; profileCount: number }> => {
+const loadFromJSONFile = async (fileUri: string, current: Settings): Promise<{ settings: Settings; profileCount: number }> => {
     try {
         const data = await FileSystem.readAsStringAsync(fileUri)
-        const parsed = JSON.parse(data) as Settings & { profiles?: unknown[] }
-        const profileCount = Array.isArray(parsed.profiles) ? parsed.profiles.length : 0
-        return { settings: deepMerge(defaultSettings, parsed as Partial<Settings>), profileCount }
+        const parsed: unknown = JSON.parse(data)
+        return prepareSettingsForImport(parsed, defaultSettings, current)
     } catch (error) {
         logErrorWithTimestamp(`Error reading settings from JSON file: ${error}`)
         throw error
@@ -127,8 +62,8 @@ export const useSettingsFileManager = () => {
      */
     const compareAndPreviewSettings = async (fileUri: string) => {
         try {
-            const { settings: importedSettings, profileCount } = await loadFromJSONFile(fileUri)
-            const changes = compareSettings(bsc.settings, importedSettings)
+            const { settings: importedSettings, profileCount } = await loadFromJSONFile(fileUri, bsc.settings)
+            const changes = compareImportedSettings(bsc.settings, importedSettings)
 
             const formattedChanges = changes.map((change) => {
                 const { oldText, newText } = formatChange(change.oldValue, change.newValue)

@@ -1,5 +1,5 @@
-import { performSettingsImport, SettingsImportDeps, ImportedProfile } from "../settingsImport"
-import { Settings } from "../../context/BotStateContext"
+import { compareImportedSettings, performSettingsImport, prepareSettingsForImport, SettingsImportDeps, ImportedProfile } from "../settingsImport"
+import type { Settings } from "../../context/BotStateContext"
 
 const SETTINGS = { general: { scenario: "URA Finale" } } as unknown as Settings
 
@@ -169,5 +169,133 @@ describe("performSettingsImport", () => {
 
         expect(result.outcome).toBe("success")
         expect(result.profilesImported).toBe(1)
+    })
+})
+
+describe("prepareSettingsForImport and compareImportedSettings", () => {
+    const makeDefaults = (): Settings =>
+        ({
+            general: { scenario: "URA Finale", stopAtDates: [] },
+            discord: { enableDiscordNotifications: false, discordToken: "", discordUserID: "" },
+            debug: { ocrThreshold: 230, hostInputPairingCode: "" },
+            misc: { currentProfileName: "", formattedSettingsString: "" },
+            racing: { enableRacingPlan: false, racingPlanData: "" },
+            trainingEvent: {
+                ocrConfidence: 80,
+                enableAutomaticOCRRetry: true,
+                enableHideOCRComparisonResults: true,
+                specialEventOverrides: {},
+            },
+            runQueue: { traineeRotation: [] },
+        }) as unknown as Settings
+
+    it("preserves secrets and bundled datasets while skipping secrets, bundled data and active profile pointer from the preview diff", () => {
+        const defaults = makeDefaults()
+        const current = {
+            ...defaults,
+            discord: { ...defaults.discord, discordToken: "secret-bot-token" },
+            debug: { ...defaults.debug, hostInputPairingCode: "987654" },
+            misc: { ...defaults.misc, currentProfileName: "Main Profile", formattedSettingsString: "live summary" },
+            trainingEvent: {
+                ...defaults.trainingEvent,
+                characterEventData: { "Event A": { options: [] } },
+                supportEventData: { "Support A": { options: [] } },
+                scenarioEventData: { "Scenario A": { options: [] } },
+            },
+            racing: { ...defaults.racing, racingPlanData: "{\"live\":true}" },
+        } as unknown as Settings
+
+        // Export strips secrets, currentProfileName, formattedSettingsString, and bundled datasets.
+        const exported = {
+            general: { scenario: "Unity Cup" },
+            trainingEvent: { characterEventData: { "Stale Event": { options: [] } } },
+            profiles: [{ name: "P1", settings: {} }],
+        }
+
+        const { settings: prepared, profileCount } = prepareSettingsForImport(exported, defaults, current)
+        expect(profileCount).toBe(1)
+        expect(prepared.discord.discordToken).toBe("secret-bot-token")
+        expect(prepared.debug.hostInputPairingCode).toBe("987654")
+        expect((prepared.trainingEvent as Record<string, unknown>).characterEventData).toEqual(
+            (current.trainingEvent as Record<string, unknown>).characterEventData,
+        )
+        expect((prepared as unknown as Record<string, unknown>).profiles).toBeUndefined()
+
+        const changes = compareImportedSettings(current, prepared)
+        expect(changes).toEqual([{ category: "general", key: "scenario", oldValue: "URA Finale", newValue: "Unity Cup" }])
+    })
+
+    it("never includes secret keys in compareImportedSettings even when passed raw unprepared settings", () => {
+        const defaults = makeDefaults()
+        const current = {
+            ...defaults,
+            discord: { ...defaults.discord, discordToken: "live-secret" },
+            debug: { ...defaults.debug, hostInputPairingCode: "111222" },
+        } as unknown as Settings
+        const rawImported = {
+            ...defaults,
+            discord: { ...defaults.discord, discordToken: "" },
+            debug: { ...defaults.debug, hostInputPairingCode: "" },
+        } as unknown as Settings
+
+        expect(compareImportedSettings(current, rawImported)).toEqual([])
+    })
+
+    it("applies migrations during preview preparation without mutating defaults or the parsed input", () => {
+        const defaults = makeDefaults()
+        const legacyExport = {
+            general: { stopAtDate: "Senior Year Late Dec" },
+            ocr: { ocrThreshold: 72 },
+        }
+        const rawSnapshot = JSON.stringify(legacyExport)
+
+        const { settings: prepared } = prepareSettingsForImport(legacyExport, defaults, defaults)
+        expect(defaults.debug.ocrThreshold).toBe(230)
+        expect(defaults.general.stopAtDates).toEqual([])
+        expect(JSON.stringify(legacyExport)).toBe(rawSnapshot)
+
+        const changes = compareImportedSettings(defaults, prepared)
+        expect(changes).toEqual(
+            expect.arrayContaining([
+                { category: "general", key: "stopAtDates", oldValue: [], newValue: ["Senior Year Late Dec"] },
+                { category: "debug", key: "ocrThreshold", oldValue: 230, newValue: 72 },
+            ]),
+        )
+        expect(changes.some((c) => c.category === "ocr" || c.key === "stopAtDate")).toBe(false)
+    })
+
+    it("compares arrays, plain objects, key order and undefined optional fields accurately", () => {
+        const defaults = makeDefaults()
+        const current = {
+            ...defaults,
+            runQueue: {
+                traineeRotation: [{ inGameName: "Oguri Cap", presetKey: "Oguri Cap", scenario: "URA Finale", excludeOutfits: undefined }],
+            },
+            trainingEvent: { ...defaults.trainingEvent, specialEventOverrides: { a: { selectedOption: "1", requiresConfirmation: false }, b: { selectedOption: "2", requiresConfirmation: true } } },
+        } as unknown as Settings
+        const equivalent = {
+            ...defaults,
+            runQueue: {
+                traineeRotation: [{ inGameName: "Oguri Cap", presetKey: "Oguri Cap", scenario: "URA Finale" }],
+            },
+            trainingEvent: { ...defaults.trainingEvent, specialEventOverrides: { b: { requiresConfirmation: true, selectedOption: "2" }, a: { requiresConfirmation: false, selectedOption: "1" } } },
+        } as unknown as Settings
+        expect(compareImportedSettings(current, equivalent)).toEqual([])
+
+        // An array and an empty plain object are not equal.
+        const arrayVsObject = {
+            ...defaults,
+            runQueue: { traineeRotation: {} },
+        } as unknown as Settings
+        expect(compareImportedSettings(defaults, arrayVsObject)).toEqual([
+            { category: "runQueue", key: "traineeRotation", oldValue: [], newValue: {} },
+        ])
+    })
+
+    it("rejects non-object JSON roots", () => {
+        const defaults = makeDefaults()
+        expect(() => prepareSettingsForImport(null, defaults, defaults)).toThrow(/JSON object/)
+        expect(() => prepareSettingsForImport([], defaults, defaults)).toThrow(/JSON object/)
+        expect(() => prepareSettingsForImport("text", defaults, defaults)).toThrow(/JSON object/)
     })
 })
