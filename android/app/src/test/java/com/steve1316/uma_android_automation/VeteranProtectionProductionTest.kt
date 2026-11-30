@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.io.File
 
 class VeteranProtectionProductionTest {
     private fun read(state: FilterDimensionState) = VeteranFilterDimensionRead(state)
@@ -166,5 +167,87 @@ class VeteranProtectionProductionTest {
         assertEquals(ProtectionPopulation.EMPTY, result.memoPopulation)
         assertTrue(result.favoriteBaselineVerified)
         assertTrue(result.memoBaselineVerified)
+    }
+
+    @Test
+    fun `waitForDisplaySettingsOpen returns immediately on first settled read without extra polls`() {
+        var initialWaits = 0
+        var pollWaits = 0
+        var reads = 0
+        val opened =
+            waitForDisplaySettingsOpen(
+                maxAttempts = 5,
+                initialWait = { initialWaits++ },
+                pollWait = { pollWaits++ },
+                readTitle = {
+                    reads++
+                    "Display Settings"
+                },
+            )
+        assertTrue(opened)
+        assertEquals(1, initialWaits)
+        assertEquals(0, pollWaits)
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun `waitForDisplaySettingsOpen polls through slow cross-fade frames and stops once recognized`() {
+        val frames = listOf("", "Loading", "Display Settings", "Display Settings")
+        var initialWaits = 0
+        var pollWaits = 0
+        var reads = 0
+        val opened =
+            waitForDisplaySettingsOpen(
+                maxAttempts = 5,
+                initialWait = { initialWaits++ },
+                pollWait = { pollWaits++ },
+                readTitle = { frames[reads++] },
+            )
+        assertTrue(opened)
+        assertEquals(1, initialWaits)
+        assertEquals(2, pollWaits)
+        assertEquals(3, reads)
+    }
+
+    @Test
+    fun `waitForDisplaySettingsOpen fails closed after bounded retries when the dialog never opens`() {
+        var initialWaits = 0
+        var pollWaits = 0
+        var reads = 0
+        val opened =
+            waitForDisplaySettingsOpen(
+                maxAttempts = 5,
+                initialWait = { initialWaits++ },
+                pollWait = { pollWaits++ },
+                readTitle = {
+                    reads++
+                    ""
+                },
+            )
+        assertFalse(opened)
+        assertEquals(1, initialWaits)
+        assertEquals(4, pollWaits)
+        assertEquals(5, reads)
+    }
+
+    @Test
+    fun `openDialogToFilter uses the bounded poll without re-tapping and aborts on failure`() {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var scannerSource: String? = null
+        repeat(8) {
+            val f = listOf(
+                File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/VeteranProtectionScanner.kt"),
+                File(dir, "app/src/main/java/com/steve1316/uma_android_automation/VeteranProtectionScanner.kt"),
+                File(dir, "src/main/java/com/steve1316/uma_android_automation/VeteranProtectionScanner.kt"),
+            ).firstOrNull { it.isFile }
+            if (f != null && scannerSource == null) scannerSource = f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        val body = requireNotNull(scannerSource) { "VeteranProtectionScanner.kt not found" }
+            .substringAfter("private fun openDialogToFilter() {")
+            .substringBefore("\n    }\n")
+        assertEquals(1, Regex("OPEN_DISPLAY_SETTINGS_X").findAll(body).count(), "open button must only be tapped once")
+        assertTrue(body.contains("waitForDisplaySettingsOpen("), "openDialogToFilter must use the bounded poll")
+        assertTrue(body.contains("throw ProbeAbort(ProtectionScanOutcome.UI_UNEXPECTED"), "unopened dialog must still fail closed")
     }
 }

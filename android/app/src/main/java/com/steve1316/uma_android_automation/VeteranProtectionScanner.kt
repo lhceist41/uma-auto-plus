@@ -66,6 +66,30 @@ private const val TAP_SETTLE_SECONDS = 0.35
 /** Settle after opening/closing the dialog or applying a filter, which cross-fades. */
 private const val NAV_SETTLE_SECONDS = 1.0
 
+/** Bounded poll attempts after opening Display Settings so a slow cross-fade does not abort on the first read. */
+private const val DISPLAY_SETTINGS_OPEN_POLLS = 5
+private const val DISPLAY_SETTINGS_POLL_SECONDS = 0.4
+
+/**
+ * Waits up to [maxAttempts] reads for the Display Settings dialog title to appear after its open
+ * tap. Waits [initialWait] before the first read and [pollWait] between retries, returning true on
+ * the first recognized title and false once the bound is exhausted.
+ */
+internal fun waitForDisplaySettingsOpen(
+    maxAttempts: Int = DISPLAY_SETTINGS_OPEN_POLLS,
+    initialWait: () -> Unit,
+    pollWait: () -> Unit,
+    readTitle: () -> String,
+): Boolean {
+    require(maxAttempts >= 1) { "maxAttempts must be at least 1" }
+    initialWait()
+    repeat(maxAttempts) { attempt ->
+        if (isDisplaySettingsTitle(readTitle())) return true
+        if (attempt + 1 < maxAttempts) pollWait()
+    }
+    return false
+}
+
 /** How many verify-and-retap rounds to converge a partition onto its intended checkbox state. Each
  * round re-captures, so a stray or missed tap is corrected. Three is generous for an 18-box grid
  * that normally converges in one. */
@@ -418,8 +442,13 @@ class VeteranProtectionScanner(private val game: Game) {
 
     private fun openDialogToFilter() {
         game.tapCoordinate(OPEN_DISPLAY_SETTINGS_X.toDouble(), OPEN_DISPLAY_SETTINGS_Y.toDouble(), "open_display_settings")
-        game.wait(NAV_SETTLE_SECONDS)
-        if (!isDisplaySettingsTitle(ocrTitle(game.imageUtils.getSourceBitmap()))) {
+        val opened =
+            waitForDisplaySettingsOpen(
+                initialWait = { game.wait(NAV_SETTLE_SECONDS) },
+                pollWait = { game.wait(DISPLAY_SETTINGS_POLL_SECONDS) },
+                readTitle = { ocrTitle(game.imageUtils.getSourceBitmap()) },
+            )
+        if (!opened) {
             throw ProbeAbort(ProtectionScanOutcome.UI_UNEXPECTED, "Display Settings title unrecognized after opening")
         }
         game.tapCoordinate(DISPLAY_SETTINGS_FILTER_TAB_X.toDouble(), DISPLAY_SETTINGS_TAB_Y.toDouble(), "filter_tab")
