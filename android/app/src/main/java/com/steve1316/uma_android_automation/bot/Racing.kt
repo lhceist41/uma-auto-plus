@@ -654,6 +654,16 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         internal fun goalGradeDbLabels(minimum: RaceGrade): List<String> =
             RaceGrade.entries.filter { countsForGoalGrade(it, minimum) }.map { if (it == RaceGrade.PRE_OP) "Pre-OP" else it.name }
 
+        /**
+         * Maps preferred-grade setting entries to [RaceGrade] enum names. Settings and presets store
+         * "Pre-OP" with a hyphen, while [RaceGrade.PRE_OP.name] uses an underscore.
+         */
+        internal fun normalizePreferredGrades(grades: List<String>): List<String> =
+            grades.map { grade ->
+                val upper = grade.trim().uppercase()
+                if (upper == "PRE-OP") RaceGrade.PRE_OP.name else upper
+            }
+
         /** How a goal's minimum grade reads in the log: "G1" for a G1-only goal, else e.g. "G3-or-above". */
         internal fun goalGradeLabel(minimum: RaceGrade): String =
             when (minimum) {
@@ -2792,7 +2802,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
      */
     private fun filterRacesByCriteria(races: List<RaceData>, bypassMinFans: Boolean = false): List<RaceData> {
         // Parse preferred grades.
-        val preferredGrades =
+        val parsedPreferredGrades =
             try {
                 // Parse as JSON array.
                 val jsonArray = JSONArray(preferredGradesString)
@@ -2805,6 +2815,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 MessageLog.w(TAG, "[WARN] filterRacesByCriteria:: Fallback parsing result: $parsed")
                 parsed
             }
+        val preferredGrades = normalizePreferredGrades(parsedPreferredGrades)
 
         // Parse preferred distances.
         val parsedPreferredDistances =

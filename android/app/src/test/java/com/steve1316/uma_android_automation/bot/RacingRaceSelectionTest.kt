@@ -11,6 +11,7 @@ import com.steve1316.uma_android_automation.bot.Racing.Companion.indexOfBestByTi
 import com.steve1316.uma_android_automation.bot.Racing.Companion.isFanEmergency
 import com.steve1316.uma_android_automation.bot.Racing.Companion.mergePredictionAnchors
 import com.steve1316.uma_android_automation.bot.Racing.Companion.minimumGoalGrade
+import com.steve1316.uma_android_automation.bot.Racing.Companion.normalizePreferredGrades
 import com.steve1316.uma_android_automation.bot.Racing.Companion.requirementForcesExtraRace
 import com.steve1316.uma_android_automation.bot.Racing.Companion.restrictsToG1Only
 import com.steve1316.uma_android_automation.types.PredictionTier
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.opencv.core.Point
+import java.io.File
 
 /**
  * Unit tests for the race-list prediction anchor merging, the tier-aware extra-race
@@ -590,5 +592,44 @@ class RacingRaceSelectionTest {
 
         assertEquals(1, pick(turnsRemaining = 2))
         assertEquals(null, pick(turnsRemaining = FAN_EMERGENCY_TURN_WINDOW + 1))
+    }
+
+    // ////////////////////////////////////////////////////////////////////////////////////////////
+    // normalizePreferredGrades
+
+    @Test
+    @DisplayName("Pre-OP setting labels normalize to RaceGrade.PRE_OP.name so Pre-OP races are not filtered out")
+    fun preferredGradesNormalizesPreOpSpelling() {
+        val presetGrades = listOf("G1", "G2", "G3", "OP", "Pre-OP")
+        val normalized = normalizePreferredGrades(presetGrades)
+        assertEquals(listOf("G1", "G2", "G3", "OP", "PRE_OP"), normalized)
+        assertTrue(RaceGrade.PRE_OP.name in normalized)
+        assertEquals(listOf("PRE_OP", "PRE_OP", "PRE_OP"), normalizePreferredGrades(listOf("Pre-OP", "PRE-OP", " pre-op ")))
+        // Every DB grade label admitted by Pre-OP-or-above resolves to a real RaceGrade enum name.
+        val enumNames = RaceGrade.entries.map { it.name }.toSet()
+        assertTrue(normalizePreferredGrades(goalGradeDbLabels(RaceGrade.PRE_OP)).all { it in enumNames })
+    }
+
+    @Test
+    @DisplayName("filterRacesByCriteria normalizes preferredGrades before comparing race.grade.name")
+    fun filterRacesByCriteriaUsesNormalizePreferredGrades() {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var racingSource: String? = null
+        repeat(8) {
+            val f = listOf(
+                File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+            ).firstOrNull { it.isFile }
+            if (f != null && racingSource == null) racingSource = f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        val body = requireNotNull(racingSource) { "Racing.kt not found" }
+            .substringAfter("private fun filterRacesByCriteria(")
+            .substringBefore("\n    /**")
+        val normIdx = body.indexOf("val preferredGrades = normalizePreferredGrades(")
+        val cmpIdx = body.indexOf("preferredGrades.contains(race.grade.name)")
+        assertTrue(normIdx >= 0, "filterRacesByCriteria must normalize preferredGrades")
+        assertTrue(cmpIdx > normIdx, "normalization must happen before comparing race.grade.name")
     }
 }
