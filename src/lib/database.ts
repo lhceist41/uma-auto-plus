@@ -109,7 +109,15 @@ export interface DatabaseProfile {
  * Stores settings as key-value pairs organized by category for efficient querying.
  */
 export class DatabaseManager {
-    private STRING_ONLY_SETTINGS = ["racingPlan", "racingPlanData", "discordToken", "discordUserID"]
+    private STRING_ONLY_SETTINGS = [
+        "racingPlan",
+        "racingPlanData",
+        "appliedRacingSnapshot",
+        "discordToken",
+        "discordUserID",
+        "hostInputPairingCode",
+        "currentProfileName",
+    ]
     private TABLE_SETTINGS = "settings"
     private TABLE_RACES = "races"
     private TABLE_RACE_VENUES = "race_venues"

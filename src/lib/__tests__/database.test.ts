@@ -132,6 +132,11 @@ function createFakeSettingsDb() {
             if (/^SELECT \* FROM settings WHERE category = \? AND key = \?$/i.test(s)) {
                 return committed.settings.filter((r) => r.category === params[0] && r.key === params[1]) as T[]
             }
+            if (/^SELECT \* FROM settings WHERE category NOT GLOB 'rot\[0-9\]\*' AND category != 'queueState' ORDER BY category, key$/i.test(s)) {
+                return committed.settings
+                    .filter((r) => !/^rot[0-9]/.test(r.category) && r.category !== "queueState")
+                    .sort((a, b) => a.category.localeCompare(b.category) || a.key.localeCompare(b.key)) as T[]
+            }
             if (/^PRAGMA table_info/i.test(s)) return [] as T[]
             throw new Error(`fake: unsupported query ${s}`)
         },
@@ -478,5 +483,54 @@ describe("DatabaseManager stall handling", () => {
         await stuck
         await dm.saveSettingsBatch([{ category: "general", key: "d", value: "4" }])
         expect(fake.getCommitted("settings").map((r) => r.key)).toEqual(["a", "d"])
+    })
+})
+
+describe("DatabaseManager string-only settings deserialization", () => {
+    it("keeps appliedRacingSnapshot, hostInputPairingCode and currentProfileName as raw strings on reload while parsing typed settings", async () => {
+        const fake = createFakeSettingsDb()
+        const dm = managerWith(fake)
+        const snapshotJson = JSON.stringify({
+            presetName: "Sakura Bakushin O",
+            scenario: "Trackblazer",
+            enableRacingPlan: true,
+            enableMandatoryRacingPlan: false,
+            plannedRaceCount: 1,
+        })
+
+        expect(await dm.getCurrentProfileName()).toBeNull()
+
+        await dm.saveSettingsBatch([
+            { category: "racing", key: "appliedRacingSnapshot", value: snapshotJson },
+            { category: "debug", key: "hostInputPairingCode", value: "123456" },
+            { category: "misc", key: "currentProfileName", value: "42" },
+            { category: "training", key: "maximumFailureChance", value: 15 },
+            { category: "racing", key: "enableRacingPlan", value: true },
+        ])
+
+        const loaded = await dm.loadAllSettings()
+        expect(typeof loaded.racing.appliedRacingSnapshot).toBe("string")
+        expect(loaded.racing.appliedRacingSnapshot).toBe(snapshotJson)
+        expect(JSON.parse(loaded.racing.appliedRacingSnapshot)).toEqual({
+            presetName: "Sakura Bakushin O",
+            scenario: "Trackblazer",
+            enableRacingPlan: true,
+            enableMandatoryRacingPlan: false,
+            plannedRaceCount: 1,
+        })
+        expect(loaded.debug.hostInputPairingCode).toBe("123456")
+        expect(loaded.misc.currentProfileName).toBe("42")
+        expect(loaded.training.maximumFailureChance).toBe(15)
+        expect(loaded.racing.enableRacingPlan).toBe(true)
+
+        expect(await dm.getCurrentProfileName()).toBe("42")
+        await dm.saveSetting("misc", "currentProfileName", "null", true)
+        expect(await dm.getCurrentProfileName()).toBe("null")
+        await dm.saveSetting("misc", "currentProfileName", "", true)
+        expect(await dm.getCurrentProfileName()).toBeNull()
+        await dm.setCurrentProfileName("Main")
+        expect(await dm.getCurrentProfileName()).toBe("Main")
+        await dm.setCurrentProfileName(null)
+        expect(await dm.getCurrentProfileName()).toBeNull()
     })
 })

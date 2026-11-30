@@ -409,8 +409,18 @@ const Home = () => {
     const appliedPreset: { name: string; scenario: string } | null = useMemo(() => {
         if (selectedPreset) return { name: selectedPreset, scenario: bsc.settings.general.scenario }
         try {
-            const snapshot = bsc.settings.racing.appliedRacingSnapshot ? JSON.parse(bsc.settings.racing.appliedRacingSnapshot) : null
-            if (snapshot?.presetName) return { name: snapshot.presetName, scenario: snapshot.scenario ?? "" }
+            const rawSnapshot: unknown = bsc.settings.racing.appliedRacingSnapshot
+            const snapshot =
+                typeof rawSnapshot === "string"
+                    ? rawSnapshot
+                        ? JSON.parse(rawSnapshot)
+                        : null
+                    : rawSnapshot && typeof rawSnapshot === "object" && !Array.isArray(rawSnapshot)
+                      ? rawSnapshot
+                      : null
+            if (typeof snapshot?.presetName === "string" && snapshot.presetName) {
+                return { name: snapshot.presetName, scenario: typeof snapshot.scenario === "string" ? snapshot.scenario : "" }
+            }
         } catch {
             // A malformed snapshot only loses the restored card label; applying a preset rewrites it.
         }
