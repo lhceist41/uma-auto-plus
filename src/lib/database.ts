@@ -128,9 +128,13 @@ export class DatabaseManager {
     private isInitializing = false
     private initializationPromise: Promise<void> | null = null
     private isTransactionActive = false
-    // Queued (not-yet-started) write operations. Each entry carries its caller's reject so a
-    // failed or stalled writer REJECTS pending writes instead of abandoning their promises.
-    private transactionQueue: { run: () => void; reject: (error: Error) => void }[] = []
+    // Queued (not-yet-started) write operations. Each entry carries its caller's resolve/reject so
+    // a failed or stalled writer REJECTS pending writes instead of abandoning their promises.
+    private transactionQueue: {
+        operation: () => Promise<any>
+        resolve: (value: any) => void
+        reject: (error: unknown) => void
+    }[] = []
     // Set when a flush timeout declared the ACTIVE write stalled. While the stalled operation
     // is still (possibly) in flight, new writes fail fast instead of queueing behind the hang;
     // if the hung native call ever settles, its finally clears this and the writer is usable
@@ -486,50 +490,44 @@ export class DatabaseManager {
      * @returns A promise that resolves when the operation is executed.
      */
     private async executeWithQueue<T>(operation: () => Promise<T>): Promise<T> {
+        if (this.isTransactionActive && this.writerStalled) {
+            // Fail-closed: the active writer was declared stalled. Queueing behind it
+            // would hang this caller too; reject visibly and let the caller retry
+            // after the writer recovers (or after an app restart).
+            throw new Error("the settings writer is stalled; retry once it recovers or restart the app")
+        }
+
         return new Promise((resolve, reject) => {
-            const executeOperation = async () => {
-                if (this.isTransactionActive) {
-                    if (this.writerStalled) {
-                        // Fail-closed: the active writer was declared stalled. Queueing behind it
-                        // would hang this caller too; reject visibly and let the caller retry
-                        // after the writer recovers (or after an app restart).
-                        reject(new Error("the settings writer is stalled; retry once it recovers or restart the app"))
-                        return
-                    }
-                    // A write is in flight: queue this operation with its reject so a failure
-                    // or stall REJECTS it instead of abandoning its promise.
-                    this.transactionQueue.push({ run: executeOperation, reject: (e) => reject(e) })
-                    return
-                }
+            this.transactionQueue.push({ operation, resolve, reject })
+            if (!this.isTransactionActive) {
+                void this.drainTransactionQueue()
+            }
+        })
+    }
 
-                this.isTransactionActive = true
-
+    private async drainTransactionQueue(): Promise<void> {
+        if (this.isTransactionActive) return
+        this.isTransactionActive = true
+        try {
+            while (this.transactionQueue.length > 0) {
+                const next = this.transactionQueue.shift()!
                 try {
-                    const result = await operation()
-                    resolve(result)
+                    const result = await next.operation()
+                    // The writer settled, so it is provably alive again before any continuation runs.
+                    this.writerStalled = false
+                    next.resolve(result)
                 } catch (error) {
+                    this.writerStalled = false
                     // Reject every queued operation too: they were waiting behind a failed
                     // writer, and silently abandoning their promises hangs their callers.
                     this.rejectQueuedWrites(error instanceof Error ? error : new Error(String(error)))
-                    reject(error)
-                } finally {
-                    this.isTransactionActive = false
-                    // The writer settled (success or failure), so it is provably alive again.
-                    this.writerStalled = false
-
-                    // Process the next queued operation if any.
-                    if (this.transactionQueue.length > 0) {
-                        const nextOperation = this.transactionQueue.shift()
-                        if (nextOperation) {
-                            // Use setTimeout to avoid stack overflow with recursive calls.
-                            setTimeout(() => nextOperation.run(), 0)
-                        }
-                    }
+                    next.reject(error)
                 }
             }
-
-            executeOperation()
-        })
+        } finally {
+            this.isTransactionActive = false
+            this.writerStalled = false
+        }
     }
 
     /**

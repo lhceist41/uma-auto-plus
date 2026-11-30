@@ -484,6 +484,37 @@ describe("DatabaseManager stall handling", () => {
         await dm.saveSettingsBatch([{ category: "general", key: "d", value: "4" }])
         expect(fake.getCommitted("settings").map((r) => r.key)).toEqual(["a", "d"])
     })
+
+    it("preserves FIFO write order when a continuation queues another write as the active write settles", async () => {
+        const fake = createFakeSettingsDb()
+        const dm = managerWith(fake)
+        const release = fake.holdTransactions()
+
+        const p1 = dm.saveSettingsBatch([{ category: "general", key: "scenario", value: "S1" }])
+        const p2 = dm.saveSettingsBatch([{ category: "general", key: "scenario", value: "S2" }])
+        const p3 = p1.then(() => dm.saveSettingsBatch([{ category: "general", key: "scenario", value: "S3" }]))
+
+        release()
+        await Promise.all([p1, p2, p3])
+
+        expect(fake.getCommitted("settings")).toEqual([{ category: "general", key: "scenario", value: "S3" }])
+        expect(fake.transactions().map((steps) => steps[0].rows[0][2])).toEqual(["S1", "S2", "S3"])
+    })
+
+    it("clears writerStalled before resolving the stalled write so its immediate continuation succeeds", async () => {
+        const fake = createFakeSettingsDb()
+        const dm = managerWith(fake)
+        const release = fake.holdTransactions()
+
+        const stuck = dm.saveSettingsBatch([{ category: "general", key: "a", value: "1" }])
+        await dm.failStalledWriter("flush timed out")
+        const followUp = stuck.then(() => dm.saveSettingsBatch([{ category: "general", key: "b", value: "2" }]))
+
+        release()
+        await followUp
+
+        expect(fake.getCommitted("settings").map((r) => r.key)).toEqual(["a", "b"])
+    })
 })
 
 describe("DatabaseManager string-only settings deserialization", () => {
