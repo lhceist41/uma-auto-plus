@@ -288,16 +288,17 @@ class Trainee {
     inline fun <reified T : Enum<T>> getMaxAptitude(aptitudeMap: MutableMap<T, Aptitude>, defaultMaxKey: T): T {
         var maxKey = defaultMaxKey
         var maxVal: Aptitude = Aptitude.G
+        var hasBetterAptitude = false
 
         for ((key, aptitude) in aptitudeMap) {
             if (aptitude > maxVal) {
                 // Select the key if its aptitude is strictly higher.
                 maxKey = key
                 maxVal = aptitude
-            } else if (aptitude == maxVal && key < maxKey) {
+                hasBetterAptitude = true
+            } else if (hasBetterAptitude && aptitude == maxVal && key < maxKey) {
                 // If aptitudes match, select the key with higher internal priority (lower ordinal).
                 maxKey = key
-                maxVal = aptitude
             }
         }
 
