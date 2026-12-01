@@ -213,12 +213,19 @@ class UnityCup(game: Game) : Campaign(game) {
         // returns before its Next-exit, the career loop re-enters here on the standings screen, and
         // without this the gate would reject it (no race-start button present) and strand the screen
         // as "unknown" until the 25-cycle career abort - the exact death seen on 2026-07-08.
-        if (!ButtonUnityCupRace.check(game.imageUtils) &&
-            !ButtonUnityCupRaceFinal.check(game.imageUtils) &&
+        val hasUnityCupRace = ButtonUnityCupRace.check(game.imageUtils)
+        val hasUnityCupFinal = ButtonUnityCupRaceFinal.check(game.imageUtils)
+        if (!hasUnityCupRace &&
+            !hasUnityCupFinal &&
             !ButtonUnityCupWatchMainRace.check(game.imageUtils) &&
             !IconUnityCupRaceEndLogo.check(game.imageUtils)
         ) {
             return false
+        }
+
+        if ((enableStopBeforeFinals || enableStopAtDate) && !date.bIsFinaleSeason && (hasUnityCupRace || hasUnityCupFinal)) {
+            updateDate(isOnMainScreen = false)
+            checkConfiguredTurnStops()
         }
 
         // Exit-loop guard: a full showdown runs ~30s on the See-All skip path and longer when watched; a 30s cap once

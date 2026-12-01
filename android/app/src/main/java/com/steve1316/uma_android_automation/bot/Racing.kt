@@ -3602,6 +3602,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 MessageLog.w(TAG, "[RACE] The race list date was not read. Using turn $lastMainScreenTurn from the last Main screen.")
             }
         }
+        campaign.checkConfiguredTurnStops()
 
         // For Finale races, manually set the grade and fans.
         if (campaign.date.bIsFinaleSeason && (campaign.date.day == 73 || campaign.date.day == 74 || campaign.date.day == 75)) {

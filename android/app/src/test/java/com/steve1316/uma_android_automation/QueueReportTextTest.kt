@@ -2,6 +2,7 @@ package com.steve1316.uma_android_automation
 
 import com.steve1316.uma_android_automation.bot.Game
 import com.steve1316.uma_android_automation.bot.TaskResultCode
+import com.steve1316.uma_android_automation.bot.seedStopInitialTurn
 import com.steve1316.uma_android_automation.bot.shouldStopAtDate
 import com.steve1316.uma_android_automation.bot.shouldStopBeforeFinals
 import org.json.JSONArray
@@ -330,14 +331,40 @@ class QueueReportTextTest {
                 assertEquals("The bot stopped the run: ${REPORT_REASON_KEYS.getValue(key).reason}", stopped.reason, "key=$key")
             }
 
-            // Resuming on turn 72 or on a Stop-at-Date turn continues instead of immediately re-stopping.
+            // Resuming on turn 72 or on a Stop-at-Date turn continues instead of immediately re-stopping,
+            // and an unread default day=1 before the first real date read never poisons initialTurn.
+            val unreadInitial = seedStopInitialTurn(initialTurn = -1, currentDay = 1, dayObserved = false)
+            assertEquals(-1, unreadInitial)
+            val resumedFinalsInitial = seedStopInitialTurn(initialTurn = unreadInitial, currentDay = 72, dayObserved = true)
+            assertEquals(72, resumedFinalsInitial)
+            assertFalse(shouldStopBeforeFinals(currentDay = 72, initialTurn = resumedFinalsInitial))
             assertTrue(shouldStopBeforeFinals(currentDay = 72, initialTurn = 71))
             assertFalse(shouldStopBeforeFinals(currentDay = 72, initialTurn = 72))
             assertFalse(shouldStopBeforeFinals(currentDay = 71, initialTurn = 70))
+            val resumedDateInitial = seedStopInitialTurn(initialTurn = unreadInitial, currentDay = 49, dayObserved = true)
+            assertEquals(49, resumedDateInitial)
+            assertFalse(shouldStopAtDate(currentDay = 49, targetDay = 49, initialTurn = resumedDateInitial))
             assertTrue(shouldStopAtDate(currentDay = 49, targetDay = 49, initialTurn = 48))
             assertTrue(shouldStopAtDate(currentDay = 50, targetDay = 49, initialTurn = 48))
             assertFalse(shouldStopAtDate(currentDay = 49, targetDay = 49, initialTurn = 49))
             assertFalse(shouldStopAtDate(currentDay = 50, targetDay = 49, initialTurn = 50))
+
+            // Finals and Stop-at-Date checks run off the main screen on mandatory race days (career screen, race list, and Unity Cup showdown/final).
+            val campaignSrc = source("$main/bot/Campaign.kt")
+            val racePrepBranch = campaignSrc.substringAfter("} else if (checkMandatoryRacePrepScreen()) {").substringBefore("} else if (checkRacingScreen()) {")
+            val stopCheckIdx = racePrepBranch.indexOf("checkConfiguredTurnStops()")
+            val handleRaceIdx = racePrepBranch.indexOf("if (!handleRaceEvents() && racing.detectedMandatoryRaceCheck)")
+            assertTrue(stopCheckIdx in 0 until handleRaceIdx, "race-day turn stops must run before entering handleRaceEvents")
+            assertTrue(racePrepBranch.substring(0, stopCheckIdx).contains("updateDate(isOnMainScreen = false)"))
+            val racingSrc = source("$main/bot/Racing.kt")
+            val mandatoryFn = racingSrc.substringAfter("private fun handleMandatoryRace(): Boolean {").substringBefore("private fun handleExtraRace(")
+            val dateUpdateIdx = mandatoryFn.indexOf("campaign.date.update(game.imageUtils, scenario = game.scenario, isOnMainScreen = false)")
+            val racingStopIdx = mandatoryFn.indexOf("campaign.checkConfiguredTurnStops()")
+            val prepIdx = mandatoryFn.indexOf("campaign.onScheduledRacePrepScreen()")
+            assertTrue(dateUpdateIdx in 0 until racingStopIdx && racingStopIdx < prepIdx, "race list stop check sits after date read and before race items/start")
+            val unitySrc = source("$main/bot/campaigns/UnityCup.kt")
+            val unityFn = unitySrc.substringAfter("private fun handleRaceEventsUnityCup(): Boolean {").substringBefore("while (true) {")
+            assertTrue(unityFn.contains("updateDate(isOnMainScreen = false)") && unityFn.contains("checkConfiguredTurnStops()"))
 
             // A genuine crash without a reason key still reads as an unexpected error.
             val unkeyed = queueReportText(single("TASK_RESULT_UNHANDLED_EXCEPTION", ""))
