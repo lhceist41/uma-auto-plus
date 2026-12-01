@@ -10,6 +10,7 @@ import com.steve1316.uma_android_automation.bot.Racing.Companion.goalGradeLabel
 import com.steve1316.uma_android_automation.bot.Racing.Companion.indexOfBestByTierThenFans
 import com.steve1316.uma_android_automation.bot.Racing.Companion.isFanEmergency
 import com.steve1316.uma_android_automation.bot.Racing.Companion.isG1TrophyTurnEligible
+import com.steve1316.uma_android_automation.bot.Racing.Companion.isSmartRaceDay
 import com.steve1316.uma_android_automation.bot.Racing.Companion.matchesPreferredSurface
 import com.steve1316.uma_android_automation.bot.Racing.Companion.mergePredictionAnchors
 import com.steve1316.uma_android_automation.bot.Racing.Companion.minimumGoalGrade
@@ -724,5 +725,32 @@ class RacingRaceSelectionTest {
         assertTrue(body.substring(fanEmergencyIdx, reqIdx).contains("return enableForceRacing || !raceRepeatWarningCheck"), "fan emergency must not weaken enableForceRacing")
         assertTrue(g1GateIdx > reqIdx, "G1-only trophy gate must live inside the reachable requirementForcesExtraRace branch")
         assertFalse(body.contains("Force racing or requirement is active so eligibility will be true."), "blanket early return that hid G1 and repeat checks must stay removed")
+    }
+
+    @Test
+    @DisplayName("nextSmartRaceDay uses absolute career turn across writes and comparisons, never turnsRemaining")
+    fun nextSmartRaceDayUsesAbsoluteCareerTurnConsistently() {
+        assertFalse(isSmartRaceDay(null, currentTurn = 30))
+        assertFalse(isSmartRaceDay(nextSmartRaceTurn = 30, currentTurn = 29))
+        assertTrue(isSmartRaceDay(nextSmartRaceTurn = 30, currentTurn = 30))
+        assertFalse(isSmartRaceDay(nextSmartRaceTurn = 30, currentTurn = 5), "turns-remaining countdown must not match an absolute turn number")
+
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var racingSource: String? = null
+        repeat(8) {
+            val f = listOf(
+                File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+            ).firstOrNull { it.isFile }
+            if (f != null && racingSource == null) racingSource = f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        val src = requireNotNull(racingSource) { "Racing.kt not found" }
+        assertFalse(src.contains("nextSmartRaceDay = turnsRemaining"), "nextSmartRaceDay must never be written as turnsRemaining")
+        assertFalse(src.contains("nextSmartRaceDay == turnsRemaining"), "nextSmartRaceDay must never be compared against turnsRemaining")
+        val checkBody = src.substringAfter("fun checkEligibilityToStartExtraRacingProcess(").substringBefore("\n    /**")
+        assertEquals(2, Regex("nextSmartRaceDay = campaign\\.date\\.day").findAll(checkBody).count())
+        assertEquals(2, Regex("isSmartRaceDay\\(nextSmartRaceDay, campaign\\.date\\.day\\)").findAll(checkBody).count())
     }
 }

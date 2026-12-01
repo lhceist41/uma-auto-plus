@@ -273,7 +273,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
      */
     var bFanEmergencyActive = false
 
-    /** Tracks the specific day to race based on opportunity cost analysis. */
+    /** Tracks the absolute career turn (`campaign.date.day`) to race on based on opportunity cost analysis. */
     private var nextSmartRaceDay: Int? = null
 
     /** Tracks if the user's race agenda has been loaded during this career. */
@@ -726,6 +726,10 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             val expected = TrackSurface.fromName(trimmed) ?: return true
             return raceSurface == expected
         }
+
+        /** True when [nextSmartRaceTurn] (absolute career turn) matches [currentTurn]. */
+        internal fun isSmartRaceDay(nextSmartRaceTurn: Int?, currentTurn: Int): Boolean =
+            nextSmartRaceTurn != null && nextSmartRaceTurn == currentTurn
 
         /** How a goal's minimum grade reads in the log: "G1" for a G1-only goal, else e.g. "G3-or-above". */
         internal fun goalGradeLabel(minimum: RaceGrade): String =
@@ -1896,7 +1900,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 // If no G1 races are available, it will still allow regular racing if it's a regular race day or smart racing day.
                 val hasG1Races = hasGoalGradeRacesAtTurn(campaign.date.day, RaceGrade.G1)
                 val isRegularRacingDay = !hasG1Races && enableFarmingFans && !enableRacingPlan && (turnsRemaining % daysToRunExtraRaces == 0)
-                val isSmartRacingDay = !hasG1Races && enableRacingPlan && enableFarmingFans && nextSmartRaceDay == turnsRemaining
+                val isSmartRacingDay = !hasG1Races && enableRacingPlan && enableFarmingFans && isSmartRaceDay(nextSmartRaceDay, campaign.date.day)
                 if (hasG1Races) {
                     MessageLog.i(TAG, "[RACE] Trophy requirement detected. G1 races available at turn ${campaign.date.day}. Proceeding to racing screen.")
                 } else if (isRegularRacingDay || isSmartRacingDay) {
@@ -2002,7 +2006,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 // If there are no upcoming races to compare against, race now if we have acceptable races.
                 if (filteredUpcomingRaces.isEmpty()) {
                     MessageLog.i(TAG, "[RACE] No upcoming races to compare against. Racing now with available races.")
-                    nextSmartRaceDay = turnsRemaining
+                    nextSmartRaceDay = campaign.date.day
                 } else {
                     // Use opportunity cost logic to determine if we should race now or wait.
                     val shouldRace = evaluateOpportunityCost(filteredCurrentRaces, lookAheadDays)
@@ -2011,8 +2015,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         return false
                     }
 
-                    // Opportunity cost analysis determined we should race now, so set the optimal race day to the current day.
-                    nextSmartRaceDay = turnsRemaining
+                    // Opportunity cost analysis determined we should race now, so set the optimal race day to the current turn.
+                    nextSmartRaceDay = campaign.date.day
                 }
 
                 MessageLog.i(TAG, "[RACE] Opportunity cost analysis completed, proceeding with screen checks...")
@@ -2020,21 +2024,21 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 MessageLog.i(TAG, "[RACE] Skipping opportunity cost analysis (turn ${campaign.date.day} does not match smartRacingCheckInterval). Using cached optimal race day.")
             }
 
-            // Check if current day matches the optimal race day or falls on the interval.
-            val isOptimalDay = nextSmartRaceDay == turnsRemaining
+            // Check if current turn matches the optimal race turn or falls on the interval.
+            val isOptimalDay = isSmartRaceDay(nextSmartRaceDay, campaign.date.day)
             val isIntervalDay = !enableRacingPlan && (turnsRemaining % daysToRunExtraRaces == 0)
 
             if (isOptimalDay) {
-                MessageLog.i(TAG, "[RACE] Current day ($turnsRemaining) matches optimal race day.")
+                MessageLog.i(TAG, "[RACE] Current turn (${campaign.date.day}) matches optimal race turn.")
                 return !raceRepeatWarningCheck
             } else if (isIntervalDay) {
                 MessageLog.i(TAG, "[RACE] Current day ($turnsRemaining) falls on racing interval ($daysToRunExtraRaces).")
                 return !raceRepeatWarningCheck
             } else {
                 if (enableRacingPlan) {
-                    MessageLog.i(TAG, "[RACE] Current day ($turnsRemaining) is not optimal (next: $nextSmartRaceDay).")
+                    MessageLog.i(TAG, "[RACE] Current turn (${campaign.date.day}) is not optimal (next: $nextSmartRaceDay).")
                 } else {
-                    MessageLog.i(TAG, "[RACE] Current day ($turnsRemaining) is not optimal (next: $nextSmartRaceDay, interval: $daysToRunExtraRaces).")
+                    MessageLog.i(TAG, "[RACE] Current turn (${campaign.date.day}) is not optimal (next: $nextSmartRaceDay, interval: $daysToRunExtraRaces).")
                 }
                 return false
             }
