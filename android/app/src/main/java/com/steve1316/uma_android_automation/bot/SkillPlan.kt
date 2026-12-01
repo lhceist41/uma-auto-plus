@@ -348,6 +348,27 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         /** The rank fill spends leftovers by ratio, so it skips negatives (their toggle owns them) and skills that add no rating. */
         fun rankFillAllows(isNegative: Boolean, evaluationPoints: Int): Boolean = !isNegative && evaluationPoints > 0
 
+        /**
+         * Critical-race and long-goal callers in Campaign have no per-turn attempt counter: returning false leaves
+         * lastCriticalRaceTurnHandled unset while performGlobalChecks still returns true, reopening Skills on the same
+         * turn indefinitely. Returning true after recording the failed outcome caps those triggers at one session per
+         * race; career-end, finals, and high-water callers have their own retry or finalization guards and keep false.
+         */
+        internal fun shouldReturnHandledOnAbort(trigger: SkillCheckTrigger?): Boolean =
+            trigger == SkillCheckTrigger.CRITICAL_RACE || trigger == SkillCheckTrigger.LONG_GOAL_RECOVERY
+
+        /**
+         * Only a session that genuinely saw at least one real parsed row updates [PlannedSkillEvidenceStore];
+         * [sessionPlanningScanComplete] is passed through so a partial scan merges newly seen rows and confirmed
+         * purchases without clearing previously observed planned skills.
+         */
+        internal fun shouldRecordPlannedSkillEvidence(
+            outcome: SkillSpendOutcome,
+            hasRealParsedRows: Boolean,
+        ): Boolean =
+            hasRealParsedRows &&
+                outcome in setOf(SkillSpendOutcome.COMMITTED, SkillSpendOutcome.COMMIT_UNVERIFIED, SkillSpendOutcome.NOTHING_TO_BUY)
+
         /** Grand Concert's event golds (508 to 633 rating). A rank plan that spends its whole budget on planned and fill skills never saves up for one. */
         internal val GRAND_CONCERT_RESERVED_GOLDS: List<String> = listOf("See Ya Later!", "I Wanna Win with You", "Come What May")
 
@@ -1751,7 +1772,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         if (!bIsCareerComplete && !skillList.checkSkillListScreen(bitmap)) {
             MessageLog.e(TAG, "[ERROR] start:: Not at skill list screen. Aborting...")
             recordSkillSpend(SkillSpendOutcome.FAILED, trigger, skillPlanName, null)
-            return false
+            return shouldReturnHandledOnAbort(trigger)
         }
 
         // Determine which skill plan to execute based on the current context.
@@ -1763,7 +1784,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
                     // A degraded/empty plans map must abort gracefully, not crash.
                     MessageLog.e(TAG, "[ERROR] start:: No '$resolvedPlanName' skill plan found (plans map empty or missing the key). Aborting skill purchase.")
                     recordSkillSpend(SkillSpendOutcome.FAILED, trigger, resolvedPlanName, null)
-                    return false
+                    return shouldReturnHandledOnAbort(trigger)
                 }
                 resolvedPlan
             } else {
@@ -1771,7 +1792,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
                 if (tmpPlan == null) {
                     MessageLog.e(TAG, "[ERROR] start:: Invalid skill plan name: $skillPlanName")
                     recordSkillSpend(SkillSpendOutcome.FAILED, trigger, skillPlanName, null)
-                    return false
+                    return shouldReturnHandledOnAbort(trigger)
                 }
                 tmpPlan
             }
@@ -1831,7 +1852,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
             MessageLog.e(TAG, "[ERROR] start:: Failed to detect skills.")
             recordSkillSpend(SkillSpendOutcome.ABORTED_PARSE, effectiveTrigger, resolvedPlanKey, skillPlanSettings, spBefore = skillPoints, spAfter = skillPoints)
             skillList.cancelAndExit()
-            return false
+            return shouldReturnHandledOnAbort(effectiveTrigger)
         }
 
         skillList.printSkillListEntries(verbose = true)
@@ -1989,7 +2010,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
                 skillList = skillList,
             )
             campaign.trainee.skillPoints = skillList.skillPoints
-            return false
+            return shouldReturnHandledOnAbort(effectiveTrigger)
         }
 
         if (!game.ensureAccessibilityService()) {
@@ -2011,7 +2032,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
             skillList = skillList,
         )
         campaign.trainee.skillPoints = skillList.skillPoints
-        return committed
+        return committed || shouldReturnHandledOnAbort(effectiveTrigger)
     }
 
     /**
@@ -2104,13 +2125,16 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
             MessageLog.w(TAG, "[SKILL_SPEND] Failed to append the skill-spend record: $it")
         }
 
-        // Only a session that genuinely saw the skill screen refreshes the observed-availability store (AVAILABLE
-        // rows only): a failed parse is not evidence of absence. Outside the telemetry runCatching so a corpus
-        // failure cannot starve it.
+        // Only a session that genuinely saw the skill screen updates the observed-availability store
+        // (AVAILABLE rows only): a failed parse is not evidence of absence, and a partial scan preserves
+        // prior observations while still recording confirmed purchases. Outside the telemetry runCatching
+        // so a corpus failure cannot starve it.
         runCatching {
             if (skillList != null &&
-                skillList.getAllSkills().values.any { !it.bIsVirtual } &&
-                outcome in setOf(SkillSpendOutcome.COMMITTED, SkillSpendOutcome.COMMIT_UNVERIFIED, SkillSpendOutcome.NOTHING_TO_BUY)
+                shouldRecordPlannedSkillEvidence(
+                    outcome = outcome,
+                    hasRealParsedRows = skillList.getAllSkills().values.any { !it.bIsVirtual },
+                )
             ) {
                 val availableWithPrices: Map<String, Int> =
                     skillList.getAllSkills().filterValues { it.bIsAvailable }.mapValues { it.value.screenPrice }
@@ -2119,6 +2143,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
                     parseTurn = campaign.date.day,
                     fromAffordableSession = trigger == SkillCheckTrigger.PLANNED_SKILL_AFFORDABLE,
                     confirmedPurchases = confirmed,
+                    scanComplete = sessionPlanningScanComplete == true,
                 )
             }
         }.onFailure {

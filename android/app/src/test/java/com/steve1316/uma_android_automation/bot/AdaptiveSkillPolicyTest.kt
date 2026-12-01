@@ -469,6 +469,113 @@ class AdaptiveSkillPolicyTest {
                 ).decision,
             )
         }
+
+        @Test
+        fun `critical-race and long-goal zero-row parse aborts open at most one skill session per turn while other triggers keep false`() {
+            val handledOnAbort = setOf(SkillCheckTrigger.CRITICAL_RACE, SkillCheckTrigger.LONG_GOAL_RECOVERY)
+            for (trigger in handledOnAbort) {
+                val targetRaceTurn = 56
+                var lastCriticalRaceTurnHandled: Int? = null
+                var sessionsOpened = 0
+                // Mirrors Campaign.performGlobalChecks on one turn: returning true without advancing the turn
+                // repeats the loop unless handled updates lastCriticalRaceTurnHandled.
+                repeat(10) {
+                    if (lastCriticalRaceTurnHandled == targetRaceTurn) return@repeat
+                    sessionsOpened++
+                    val handled = SkillPlan.shouldReturnHandledOnAbort(trigger)
+                    if (handled) lastCriticalRaceTurnHandled = targetRaceTurn
+                }
+                assertEquals(1, sessionsOpened, "$trigger must open at most one skill session on a persistent parse failure")
+            }
+
+            for (trigger in SkillCheckTrigger.entries + listOf<SkillCheckTrigger?>(null)) {
+                assertEquals(
+                    trigger in handledOnAbort,
+                    SkillPlan.shouldReturnHandledOnAbort(trigger),
+                    "trigger=$trigger",
+                )
+            }
+
+            var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+            val rel = "android/app/src/main/java/com/steve1316/uma_android_automation/bot/SkillPlan.kt"
+            while (dir != null && !File(dir, rel).isFile) dir = dir.parentFile
+            val src = File(dir ?: throw AssertionError("$rel not found"), rel).readText().replace("\r\n", "\n")
+
+            val startFnStart = src.indexOf("fun start(skillPlanName: String? = null, trigger: SkillCheckTrigger? = null): Boolean {")
+            val startFnEnd = src.indexOf("private fun confirmedPurchases(", startFnStart)
+            assertTrue(startFnStart >= 0 && startFnEnd > startFnStart)
+            val startBody = src.substring(startFnStart, startFnEnd)
+            assertFalse(startBody.contains("return false"), "every abort path in SkillPlan.start must route through shouldReturnHandledOnAbort")
+
+            val parseHeader = "if (parsedEntries.isEmpty() || skillList.getAllSkills().values.none { !it.bIsVirtual }) {"
+            val parseGuardStart = startBody.indexOf(parseHeader)
+            assertTrue(parseGuardStart >= 0)
+            val parseGuardEnd = startBody.indexOf("\n        }", parseGuardStart + parseHeader.length)
+            assertTrue(parseGuardEnd > parseGuardStart)
+            assertTrue(startBody.substring(parseGuardStart, parseGuardEnd).contains("return shouldReturnHandledOnAbort(effectiveTrigger)"))
+            assertTrue(startBody.contains("return committed || shouldReturnHandledOnAbort(effectiveTrigger)"))
+        }
+
+        @Test
+        fun `partial scan preserves prior planned-skill observations while still recording confirmed purchases`() {
+            val store = PlannedSkillEvidenceStore()
+            store.recordParse(
+                mapOf("Swinging Maestro" to 342, "Groundwork" to 120),
+                parseTurn = 40,
+                fromAffordableSession = false,
+                confirmedPurchases = emptyList(),
+                scanComplete = true,
+            )
+            assertEquals("Swinging Maestro" to 342, store.affordableCandidate(listOf("Swinging Maestro", "Groundwork"), skillPoints = 400))
+
+            // Partial NOTHING_TO_BUY scan that only saw an unrelated skill must not erase Swinging Maestro or Groundwork.
+            store.recordParse(
+                mapOf("Corner Recovery" to 170),
+                parseTurn = 42,
+                fromAffordableSession = false,
+                confirmedPurchases = emptyList(),
+                scanComplete = false,
+            )
+            assertEquals("Swinging Maestro" to 342, store.affordableCandidate(listOf("Swinging Maestro", "Groundwork"), skillPoints = 400))
+
+            // Partial COMMITTED scan that bought Swinging Maestro must mark it purchased and remove it from observed
+            // without erasing Groundwork further down the list.
+            store.recordParse(
+                mapOf("Corner Recovery" to 170),
+                parseTurn = 45,
+                fromAffordableSession = false,
+                confirmedPurchases = listOf("Swinging Maestro"),
+                scanComplete = false,
+            )
+            assertEquals("Groundwork" to 120, store.affordableCandidate(listOf("Swinging Maestro", "Groundwork"), skillPoints = 500))
+            assertNull(store.affordableCandidate(listOf("Swinging Maestro"), skillPoints = 9999))
+
+            // A subsequent complete scan that no longer sees Groundwork replaces observed cleanly.
+            store.recordParse(
+                mapOf("Corner Recovery" to 170),
+                parseTurn = 48,
+                fromAffordableSession = false,
+                confirmedPurchases = emptyList(),
+                scanComplete = true,
+            )
+            assertNull(store.affordableCandidate(listOf("Groundwork"), skillPoints = 9999))
+
+            assertFalse(SkillPlan.shouldRecordPlannedSkillEvidence(SkillSpendOutcome.NOTHING_TO_BUY, hasRealParsedRows = false))
+            assertFalse(SkillPlan.shouldRecordPlannedSkillEvidence(SkillSpendOutcome.ABORTED_PARSE, hasRealParsedRows = true))
+            assertTrue(SkillPlan.shouldRecordPlannedSkillEvidence(SkillSpendOutcome.NOTHING_TO_BUY, hasRealParsedRows = true))
+            assertTrue(SkillPlan.shouldRecordPlannedSkillEvidence(SkillSpendOutcome.COMMITTED, hasRealParsedRows = true))
+
+            var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+            val rel = "android/app/src/main/java/com/steve1316/uma_android_automation/bot/SkillPlan.kt"
+            while (dir != null && !File(dir, rel).isFile) dir = dir.parentFile
+            val src = File(dir ?: throw AssertionError("$rel not found"), rel).readText().replace("\r\n", "\n")
+            val recordStart = src.indexOf("private fun recordSkillSpend(")
+            val recordEnd = src.indexOf("private fun buildRemainingCandidates(", recordStart)
+            assertTrue(recordStart >= 0 && recordEnd > recordStart)
+            val recordBody = src.substring(recordStart, recordEnd)
+            assertTrue(recordBody.contains("shouldRecordPlannedSkillEvidence("))
+            assertTrue(recordBody.contains("scanComplete = sessionPlanningScanComplete == true"))
+        }
     }
 
     @Nested

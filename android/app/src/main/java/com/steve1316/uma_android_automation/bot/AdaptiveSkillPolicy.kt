@@ -296,14 +296,30 @@ internal class PlannedSkillEvidenceStore {
     private val suppressed = mutableSetOf<String>()
     private var lastAffordableTriggerSp: Int? = null
 
-    /** Replaces the observations from one successful parse; failed parses must not call this. An AFFORDABLE session that bought nothing suppresses the skills it saw until a non-AFFORDABLE parse; a buying session or organic parse clears it. */
-    fun recordParse(availableWithPrices: Map<String, Int>, parseTurn: Int, fromAffordableSession: Boolean, confirmedPurchases: Collection<String>) {
+    /**
+     * Updates observations from one parsed skill screen; failed parses must not call this. Only a complete scan
+     * ([scanComplete] = true) replaces prior observations, so a partial scan never erases unseen skills while still
+     * recording confirmed purchases and any newly seen prices. An AFFORDABLE session that bought nothing suppresses
+     * the skills it saw until a non-AFFORDABLE complete parse or a buying session clears it.
+     */
+    fun recordParse(
+        availableWithPrices: Map<String, Int>,
+        parseTurn: Int,
+        fromAffordableSession: Boolean,
+        confirmedPurchases: Collection<String>,
+        scanComplete: Boolean = true,
+    ) {
         purchased.addAll(confirmedPurchases)
-        observed.clear()
-        for ((name, price) in availableWithPrices) observed[name] = Observed(price, parseTurn)
+        if (scanComplete) {
+            observed.clear()
+        }
+        for ((name, price) in availableWithPrices) {
+            if (name !in purchased) observed[name] = Observed(price, parseTurn)
+        }
+        for (name in confirmedPurchases) observed.remove(name)
         if (fromAffordableSession && confirmedPurchases.isEmpty()) {
-            suppressed.addAll(observed.keys)
-        } else {
+            suppressed.addAll(if (scanComplete) observed.keys else availableWithPrices.keys)
+        } else if (scanComplete || confirmedPurchases.isNotEmpty()) {
             suppressed.clear()
         }
     }
