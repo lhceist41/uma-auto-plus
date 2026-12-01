@@ -244,6 +244,14 @@ internal fun backToTraineeSelect(traineeOwed: Boolean, backsPressed: Int): Boole
 internal fun launchesNewCareer(finalizeToHome: Boolean, homeSeen: Boolean): Boolean = !finalizeToHome && homeSeen
 
 /**
+ * Whether a latched navigation exports [NavigationResult.careerLaunched]. Only true when this navigation saw a
+ * career-creation screen (Pre-Run Confirmation, Cinematic Intro, or Launch Quick Mode Prompt), not when a
+ * resumed in-progress career latched on a bare [LaunchScreenState.TAP_TO_CONTINUE] Skip pill.
+ */
+internal fun exportsCareerLaunched(careerLaunchInitiated: Boolean, launchScreenSeen: Boolean): Boolean =
+    careerLaunchInitiated && launchScreenSeen
+
+/**
  * Whether a launch proves its career's scenario: only one that advanced Scenario Select on the run's scenario and then latched. A launch
  * begun past Scenario Select never read the game's preselected scenario, and a resume's in-career Skip pill latches with no pick at all.
  */
@@ -815,6 +823,9 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
     // verifyRotationTrainee.
     private var careerLaunchInitiated: Boolean = false
 
+    /** True when [careerLaunchInitiated] latched on a launch screen rather than a resume Skip pill ([exportsCareerLaunched]). */
+    private var careerLaunchScreenSeen: Boolean = false
+
     /** True once Scenario Select advanced on the run's scenario in this navigation ([launchPickedScenario]). Reset per navigate(), a start over included. */
     private var scenarioSelectAdvanced: Boolean = false
 
@@ -1102,6 +1113,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         newCareerLaunched = false
         scenarioSelectAdvanced = false
         scenarioSelectPickedName = ""
+        careerLaunchScreenSeen = false
         borrowDuplicateReplacements = 0
         borrowExcludedCharacters.clear()
         lastBorrowPickEntry = null
@@ -1509,6 +1521,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                 ) {
                     careerLaunchInitiated = true
                     if (launchesNewCareer(finalizeToHomeMode, homeSeen = launchFlowEntered)) newCareerLaunched = true
+                    if (detectedState != LaunchScreenState.TAP_TO_CONTINUE) careerLaunchScreenSeen = true
                 }
             } else {
                 if (betweenRunRecovery.downloadingData(SystemClock.elapsedRealtime())) {
@@ -1646,7 +1659,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                     return NavigationResult(
                         success = true,
                         lastDetectedState = currentState.name,
-                        careerLaunched = careerLaunchInitiated,
+                        careerLaunched = exportsCareerLaunched(careerLaunchInitiated, careerLaunchScreenSeen),
                         scenarioPicked = launchPickedScenario(careerLaunchInitiated, scenarioSelectAdvanced),
                         pickedScenario = launchPickedScenarioName(careerLaunchInitiated, scenarioSelectAdvanced, scenarioSelectPickedName),
                     )

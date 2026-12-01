@@ -1,8 +1,10 @@
 package com.steve1316.uma_android_automation
 
+import com.steve1316.uma_android_automation.bot.CareerEndKey
 import com.steve1316.uma_android_automation.bot.MAX_INCONCLUSIVE_SCENARIO_CHECKS
 import com.steve1316.uma_android_automation.bot.STEADY_SCENARIO_BUTTONS
 import com.steve1316.uma_android_automation.bot.ScenarioCheckStep
+import com.steve1316.uma_android_automation.bot.careerEndAlreadyRecorded
 import com.steve1316.uma_android_automation.bot.careerScenarioUnproven
 import com.steve1316.uma_android_automation.bot.foreignCareerScenario
 import com.steve1316.uma_android_automation.bot.pickedScenarioMatchesRun
@@ -253,7 +255,7 @@ class ResumedCareerScenarioTest {
 
         @Test
         fun `every navigation starts unpicked, a start over from the title screen included`() {
-            val reset = navigator.indexOf("        careerLaunchInitiated = false\n        newCareerLaunched = false\n        scenarioSelectAdvanced = false\n        scenarioSelectPickedName = \"\"\n")
+            val reset = navigator.indexOf("        careerLaunchInitiated = false\n        newCareerLaunched = false\n        scenarioSelectAdvanced = false\n        scenarioSelectPickedName = \"\"\n        careerLaunchScreenSeen = false\n")
             assertTrue(reset > 0, "reset with the latch")
             val restartBranch = navigator.indexOf("if (restartingLaunch) {\n            restartingLaunch = false\n        } else {")
             assertTrue(restartBranch in 0 until reset, "after the branch a start over skips")
@@ -264,7 +266,7 @@ class ResumedCareerScenarioTest {
         fun `the navigation exports the pick and the run's scenario checks read it`() {
             assertTrue(
                 navigator.contains(
-                    "careerLaunched = careerLaunchInitiated,\n" +
+                    "careerLaunched = exportsCareerLaunched(careerLaunchInitiated, careerLaunchScreenSeen),\n" +
                         "                        scenarioPicked = launchPickedScenario(careerLaunchInitiated, scenarioSelectAdvanced),\n" +
                         "                        pickedScenario = launchPickedScenarioName(careerLaunchInitiated, scenarioSelectAdvanced, scenarioSelectPickedName),\n",
                 ),
@@ -415,7 +417,32 @@ class ResumedCareerScenarioTest {
 
         @Test
         fun `only a navigation that started a career marks the run's career as launched`() {
-            assertTrue(navigator.contains("lastDetectedState = currentState.name,\n                        careerLaunched = careerLaunchInitiated,\n"))
+            assertFalse(exportsCareerLaunched(careerLaunchInitiated = true, launchScreenSeen = false), "bare Skip-pill TAP_TO_CONTINUE latch on resume must not export careerLaunched")
+            assertFalse(exportsCareerLaunched(careerLaunchInitiated = false, launchScreenSeen = true))
+            assertTrue(exportsCareerLaunched(careerLaunchInitiated = true, launchScreenSeen = true))
+            val saved = CareerEndKey(trainee = "Oguri Cap", scenario = gc, fans = 250_000, atMs = 1_000L)
+            assertTrue(
+                careerEndAlreadyRecorded(
+                    saved = saved,
+                    trainee = "Oguri Cap",
+                    scenario = gc,
+                    fans = 250_000,
+                    careerLaunched = exportsCareerLaunched(careerLaunchInitiated = true, launchScreenSeen = false),
+                    completed = true,
+                    nowMs = 2_000L,
+                ),
+                "a Skip-pill resume preserves career-end dedupe",
+            )
+            assertTrue(
+                navigator.contains(
+                    "careerLaunchInitiated = true\n" +
+                        "                    if (launchesNewCareer(finalizeToHomeMode, homeSeen = launchFlowEntered)) newCareerLaunched = true\n" +
+                        "                    if (detectedState != LaunchScreenState.TAP_TO_CONTINUE) careerLaunchScreenSeen = true",
+                ),
+                "only launch screens (not TAP_TO_CONTINUE) mark careerLaunchScreenSeen",
+            )
+            assertEquals(2, Regex("careerLaunchScreenSeen = ").findAll(navigator).count(), "reset and launch-screen latch only")
+            assertTrue(navigator.contains("lastDetectedState = currentState.name,\n                        careerLaunched = exportsCareerLaunched(careerLaunchInitiated, careerLaunchScreenSeen),\n"))
             assertTrue(
                 navigator.contains("return NavigationResult(success = true, lastDetectedState = detectedState.name, careerResumed = true)"),
                 "a resume never claims a launch",

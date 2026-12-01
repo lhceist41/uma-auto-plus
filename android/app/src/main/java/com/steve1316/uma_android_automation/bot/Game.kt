@@ -106,7 +106,7 @@ class Game(
     careerLaunched: Boolean = false,
     careerScenarioPicked: Boolean = false,
 ) {
-    /** False when this run plays a career it did not start (a resume, a retry, or a Start on a career in progress). */
+    /** False on a resume (including Skip-pill re-entry), a retry, or a Start on a career already on its main screen; true when navigation passed a launch confirmation, intro, or launch quick-mode prompt. */
     var careerLaunched: Boolean = careerLaunched
         private set
 
