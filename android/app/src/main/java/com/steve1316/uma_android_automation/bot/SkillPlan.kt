@@ -11,6 +11,7 @@ import com.steve1316.uma_android_automation.types.RunningStyle
 import com.steve1316.uma_android_automation.types.SkillData
 import com.steve1316.uma_android_automation.types.SkillList
 import com.steve1316.uma_android_automation.types.SkillListEntry
+import com.steve1316.uma_android_automation.types.SkillScanUnnamedHistory
 import com.steve1316.uma_android_automation.types.TrackDistance
 import com.steve1316.uma_android_automation.types.TrackSurface
 import com.steve1316.uma_android_automation.utils.CAREER_END_SCAN_BUDGET_MS
@@ -64,6 +65,9 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
      * points-delta arbiter).
      */
     private var sessionPlanningScanComplete: Boolean? = null
+
+    /** Career-scoped unnamed failure history across completed planning scans. */
+    private val planningScanHistory = SkillScanUnnamedHistory()
 
     /** Set independent of the corpus append: a telemetry IO failure must never blind the Finish guard. */
     internal var lastSessionEvidence: FinalizeEvidence? = null
@@ -1931,7 +1935,8 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         }
 
         // Gather and parse all skill entries from the screen.
-        val parsedEntries: Map<String, SkillListEntry> = skillList.parseSkillListEntries(bUseMockData = USE_MOCK_DATA)
+        val parsedEntries: Map<String, SkillListEntry> =
+            skillList.parseSkillListEntries(bUseMockData = USE_MOCK_DATA, scanHistory = planningScanHistory)
         sessionPlanningScanComplete = if (USE_MOCK_DATA) true else skillList.lastScanComplete
         if (parsedEntries.isEmpty() || skillList.getAllSkills().values.none { !it.bIsVirtual }) {
             MessageLog.e(TAG, "[ERROR] start:: Failed to detect skills.")

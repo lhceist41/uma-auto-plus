@@ -85,32 +85,283 @@ data class DetailsSkillsResult(val skillNames: List<String>, val uniqueLevel: In
 internal fun ownedSkillsWithoutUnique(names: Collection<String>, uniqueName: String?): List<String> = names.filter { it != uniqueName }
 
 /**
+ * Career-scoped memory of unnamed row failures across completed planning scans so an unreadable row
+ * that fails unnamed at the same list position in every complete scan (while every other row
+ * decodes) does not stall career finalization, and each ignored row is logged once.
+ */
+internal class SkillScanUnnamedHistory {
+    private var consistentUnnamedPositions: Set<Int>? = null
+    private val loggedPersistentPositions: MutableSet<Int> = mutableSetOf()
+    private val loggedObtainedPositions: MutableSet<Int> = mutableSetOf()
+
+    /** List positions that failed unnamed in every prior complete scan of this career. */
+    val priorConsistentUnnamedPositions: Set<Int>
+        get() = consistentUnnamedPositions ?: emptySet()
+
+    fun recordCompleteScan(decodedCount: Int, unnamedPositions: Set<Int>) {
+        if (decodedCount <= 0) return
+        val current = consistentUnnamedPositions
+        consistentUnnamedPositions = if (current == null) unnamedPositions.toSet() else current.intersect(unnamedPositions)
+    }
+
+    fun shouldLogPersistentPosition(position: Int): Boolean = loggedPersistentPositions.add(position)
+
+    fun shouldLogObtainedPosition(position: Int): Boolean = loggedObtainedPositions.add(position)
+}
+
+/**
  * Tracks rows offered during one [SkillList.parseSkillListEntries] scroll pass so completeness
- * requires both reaching the end of the list and decoding every offered row. A named row that
- * fails on one frame but decodes on a later frame clears itself; an unnamed row failure or a
- * named row that never decodes stays unresolved.
+ * requires both reaching the end of the list and decoding every buyable offered row.
+ *
+ * Rows that show the Obtained pill cannot be acted on and are ignored. A named or unnamed failure
+ * on one frame clears if a later frame decodes the row (via overlap retry or adjacent decoded
+ * anchors). When every other row decodes in a [ScanTermination.COMPLETE] scan, unnamed failures at
+ * list positions that also failed unnamed in every prior complete scan do not invalidate the scan.
  */
 internal class SkillScanRowTracker {
-    private var unnamedFailures: Int = 0
-    private val failedTitles: MutableSet<String> = mutableSetOf()
-    private val decodedTitles: MutableSet<String> = mutableSetOf()
+    private data class UnnamedFailure(
+        var listPosition: Int,
+        val rawKey: String?,
+        var leftAnchor: String? = null,
+        var rightAnchor: String? = null,
+        var resolved: Boolean = false,
+    )
 
-    fun record(cachedTitle: String?, decodedName: String?) {
+    private sealed interface FrameSlot {
+        data class Decoded(val name: String) : FrameSlot
+        data class Obtained(val name: String?) : FrameSlot
+        data class NamedFailed(val name: String) : FrameSlot
+        data class UnnamedFailed(val entry: UnnamedFailure) : FrameSlot
+    }
+
+    private val decodedNames: MutableSet<String> = mutableSetOf()
+    private val decodedKeys: MutableSet<String> = mutableSetOf()
+    private val rawKeyToDecodedName: MutableMap<String, String> = mutableMapOf()
+    private val canonicalToDecodedName: MutableMap<String, String> = mutableMapOf()
+    private val failedNames: MutableSet<String> = mutableSetOf()
+    private val failedRawKeys: MutableSet<String> = mutableSetOf()
+    private val unnamedFailures: MutableList<UnnamedFailure> = mutableListOf()
+    private val currentFrameSlots: MutableList<FrameSlot> = mutableListOf()
+    private val obtainedIgnoredListPositions: MutableSet<Int> = linkedSetOf()
+    private var nextListPosition: Int = 0
+
+    val decodedCount: Int
+        get() = decodedNames.size
+
+    val ignoredObtainedPositions: Set<Int>
+        get() = obtainedIgnoredListPositions.toSet()
+
+    val unresolvedNamedTitles: Set<String>
+        get() = failedNames.filterTo(linkedSetOf()) { it !in decodedKeys }
+
+    val unresolvedUnnamedPositions: Set<Int>
+        get() = unnamedFailures.filter { !it.resolved }.mapTo(linkedSetOf()) { it.listPosition }
+
+    fun shouldRetryOverlap(rawKey: String?, canonicalName: String? = null): Boolean {
+        if (canonicalName != null && canonicalName in decodedKeys) return false
+        if (rawKey != null && rawKey in decodedKeys) return false
+        return (rawKey != null && rawKey in failedRawKeys) || (canonicalName != null && canonicalName in failedNames)
+    }
+
+    fun recordOverlapAnchor(canonicalName: String?, rawKey: String? = null) {
+        val resolvedName =
+            (rawKey?.let { rawKeyToDecodedName[it] })
+                ?: (canonicalName?.let { canonicalToDecodedName[it] })
+                ?: canonicalName
+        currentFrameSlots.add(if (resolvedName != null) FrameSlot.Decoded(resolvedName) else FrameSlot.Obtained(null))
+    }
+
+    fun record(
+        cachedTitle: String?,
+        decodedName: String?,
+        isObtained: Boolean = false,
+        rawKey: String? = null,
+        isOverlapRetry: Boolean = false,
+    ) {
         if (decodedName != null) {
-            decodedTitles.add(decodedName)
-            if (cachedTitle != null) decodedTitles.add(cachedTitle)
+            val alreadyCounted =
+                decodedName in decodedNames ||
+                    decodedName in failedNames ||
+                    (cachedTitle != null && cachedTitle in failedNames) ||
+                    (rawKey != null && rawKey in failedRawKeys)
+            decodedNames.add(decodedName)
+            decodedKeys.add(decodedName)
+            canonicalToDecodedName[decodedName] = decodedName
+            if (cachedTitle != null) {
+                decodedKeys.add(cachedTitle)
+                canonicalToDecodedName[cachedTitle] = decodedName
+            }
+            if (rawKey != null) {
+                decodedKeys.add(rawKey)
+                rawKeyToDecodedName[rawKey] = decodedName
+            }
+            failedNames.remove(decodedName)
+            if (cachedTitle != null) failedNames.remove(cachedTitle)
+            if (rawKey != null) {
+                failedRawKeys.remove(rawKey)
+                resolveUnnamedByRawKey(rawKey)
+            }
+            if (!isOverlapRetry && !alreadyCounted) nextListPosition++
+            currentFrameSlots.add(FrameSlot.Decoded(decodedName))
+        } else if (isObtained) {
+            val matchingUnnamed = if (rawKey != null) unnamedFailures.firstOrNull { !it.resolved && it.rawKey == rawKey } else null
+            val alreadyCounted =
+                matchingUnnamed != null ||
+                    (cachedTitle != null && (cachedTitle in decodedKeys || cachedTitle in failedNames)) ||
+                    (rawKey != null && (rawKey in decodedKeys || rawKey in failedRawKeys))
+            val pos = matchingUnnamed?.listPosition ?: nextListPosition
+            if (cachedTitle != null) {
+                decodedKeys.add(cachedTitle)
+                failedNames.remove(cachedTitle)
+            }
+            if (rawKey != null) {
+                decodedKeys.add(rawKey)
+                failedRawKeys.remove(rawKey)
+                resolveUnnamedByRawKey(rawKey)
+            }
+            if (!alreadyCounted && !isOverlapRetry) {
+                obtainedIgnoredListPositions.add(pos)
+                nextListPosition++
+            }
+            currentFrameSlots.add(FrameSlot.Obtained(cachedTitle))
         } else if (cachedTitle != null) {
-            failedTitles.add(cachedTitle)
+            val matchingUnnamed = if (rawKey != null) unnamedFailures.firstOrNull { !it.resolved && it.rawKey == rawKey } else null
+            if (rawKey != null) resolveUnnamedByRawKey(rawKey)
+            if (cachedTitle in decodedKeys) {
+                currentFrameSlots.add(FrameSlot.Decoded(canonicalToDecodedName[cachedTitle] ?: cachedTitle))
+                return
+            }
+            val alreadyFailed = matchingUnnamed != null || cachedTitle in failedNames || (rawKey != null && rawKey in failedRawKeys)
+            failedNames.add(cachedTitle)
+            if (rawKey != null) failedRawKeys.add(rawKey)
+            if (!isOverlapRetry && !alreadyFailed) nextListPosition++
+            currentFrameSlots.add(FrameSlot.NamedFailed(cachedTitle))
         } else {
-            unnamedFailures++
+            val existing =
+                if (isOverlapRetry && rawKey != null) {
+                    unnamedFailures.firstOrNull { !it.resolved && it.rawKey == rawKey }
+                } else {
+                    null
+                }
+            if (existing != null) {
+                currentFrameSlots.add(FrameSlot.UnnamedFailed(existing))
+            } else {
+                val failure = UnnamedFailure(listPosition = nextListPosition++, rawKey = rawKey)
+                unnamedFailures.add(failure)
+                if (rawKey != null) failedRawKeys.add(rawKey)
+                currentFrameSlots.add(FrameSlot.UnnamedFailed(failure))
+            }
         }
     }
 
+    fun endFrame() {
+        if (currentFrameSlots.isEmpty()) return
+
+        val frameUnnamed = mutableListOf<UnnamedFailure>()
+        for (i in currentFrameSlots.indices) {
+            val slot = currentFrameSlots[i]
+            if (slot is FrameSlot.UnnamedFailed) {
+                val entry = slot.entry
+                val left = currentFrameSlots.getOrNull(i - 1)
+                val right = currentFrameSlots.getOrNull(i + 1)
+                if (entry.leftAnchor == null && left is FrameSlot.Decoded) entry.leftAnchor = left.name
+                if (entry.rightAnchor == null && right is FrameSlot.Decoded) entry.rightAnchor = right.name
+                frameUnnamed.add(entry)
+            }
+        }
+
+        val frameUnnamedSet = frameUnnamed.toSet()
+
+        // Deduplicate a repeated unnamed failure from a dropped swipe using its raw key or neighbor anchor.
+        for (candidate in frameUnnamed) {
+            if (candidate.resolved) continue
+            val duplicate =
+                unnamedFailures.firstOrNull { prior ->
+                    prior !== candidate &&
+                        !prior.resolved &&
+                        prior !in frameUnnamedSet &&
+                        (
+                            (candidate.rawKey != null && prior.rawKey == candidate.rawKey) ||
+                                (candidate.leftAnchor != null && prior.leftAnchor == candidate.leftAnchor) ||
+                                (candidate.rightAnchor != null && prior.rightAnchor == candidate.rightAnchor)
+                        )
+                }
+            if (duplicate != null) {
+                candidate.resolved = true
+                decrementPositionsAfter(candidate.listPosition, frameUnnamedSet)
+            }
+        }
+
+        // Resolve prior-frame unnamed failures whose neighboring decoded anchor now sits next to a readable row.
+        for (prior in unnamedFailures) {
+            if (prior.resolved || prior in frameUnnamedSet) continue
+            val resolvedByLeft =
+                prior.leftAnchor?.let { anchor ->
+                    currentFrameSlots.indices.any { i ->
+                        val slot = currentFrameSlots[i]
+                        slot is FrameSlot.Decoded &&
+                            slot.name == anchor &&
+                            currentFrameSlots.getOrNull(i + 1).let { it is FrameSlot.Decoded || it is FrameSlot.Obtained }
+                    }
+                } == true
+            val resolvedByRight =
+                prior.rightAnchor?.let { anchor ->
+                    currentFrameSlots.indices.any { i ->
+                        val slot = currentFrameSlots[i]
+                        slot is FrameSlot.Decoded &&
+                            slot.name == anchor &&
+                            currentFrameSlots.getOrNull(i - 1).let { it is FrameSlot.Decoded || it is FrameSlot.Obtained }
+                    }
+                } == true
+            if (resolvedByLeft || resolvedByRight) {
+                prior.resolved = true
+                decrementPositionsAfter(prior.listPosition, frameUnnamedSet)
+            }
+        }
+
+        currentFrameSlots.clear()
+    }
+
+    private fun resolveUnnamedByRawKey(rawKey: String) {
+        for (entry in unnamedFailures) {
+            if (!entry.resolved && entry.rawKey == rawKey) {
+                entry.resolved = true
+            }
+        }
+    }
+
+    private fun decrementPositionsAfter(removedPos: Int, frameUnnamedSet: Set<UnnamedFailure>) {
+        if (nextListPosition > 0) nextListPosition--
+        for (entry in frameUnnamedSet) {
+            if (!entry.resolved && entry.listPosition > removedPos) {
+                entry.listPosition--
+            }
+        }
+    }
+
+    fun persistentNonBlockingUnnamedPositions(
+        termination: ScanTermination,
+        priorConsistentUnnamedPositions: Set<Int>,
+    ): Set<Int> {
+        if (!termination.isComplete() || decodedCount <= 0 || unresolvedNamedTitles.isNotEmpty()) return emptySet()
+        val currentUnnamed = unresolvedUnnamedPositions
+        if (currentUnnamed.isEmpty() || priorConsistentUnnamedPositions.isEmpty()) return emptySet()
+        return if (currentUnnamed.all { it in priorConsistentUnnamedPositions }) currentUnnamed else emptySet()
+    }
+
+    fun effectiveUnresolvedCount(
+        termination: ScanTermination,
+        priorConsistentUnnamedPositions: Set<Int> = emptySet(),
+    ): Int {
+        val ignored = persistentNonBlockingUnnamedPositions(termination, priorConsistentUnnamedPositions)
+        return unresolvedNamedTitles.size + (unresolvedUnnamedPositions - ignored).size
+    }
+
     val unresolvedCount: Int
-        get() = unnamedFailures + failedTitles.count { it !in decodedTitles }
+        get() = unresolvedNamedTitles.size + unresolvedUnnamedPositions.size
 }
 
-/** True only when the scroll reached the end of the list and every offered row decoded cleanly. */
+/** True only when the scroll reached the end of the list and every buyable offered row decoded cleanly. */
 internal fun isSkillScanComplete(termination: ScanTermination, skippedRowCount: Int): Boolean =
     termination.isComplete() && skippedRowCount == 0
 
@@ -231,6 +482,15 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
 
     /** In-place ○ names already logged by [resolveInPlaceUpgradeRow] this session. */
     private val upgradeRowsLogged: MutableSet<String> = mutableSetOf()
+
+    /** Canonical skill name parsed by the latest [analyzeSkillListEntry] call, retained when price OCR fails. */
+    private var lastAnalyzedSkillName: String? = null
+
+    private sealed interface ScrollEntryOutcome {
+        data class Decoded(val entry: SkillListEntry, val point: Point, val preUpgradeName: String?) : ScrollEntryOutcome
+        data class IgnoredObtained(val canonicalTitle: String?) : ScrollEntryOutcome
+        data class Failed(val canonicalTitle: String?) : ScrollEntryOutcome
+    }
 
     /** Why the most recent [parseSkillListEntries] scroll pass ended. The finalization guard
      * needs this to distinguish "no candidates remain" from "the scan never covered the whole
@@ -937,12 +1197,16 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
      * @return The updated [SkillListEntry] object, or null if analysis fails.
      */
     fun analyzeSkillListEntry(bitmap: Bitmap, bIsObtained: Boolean, debugString: String = "", cachedTitle: String? = null): SkillListEntry? {
-        val latch = CountDownLatch(if (cachedTitle == null) 2 else 1)
+        lastAnalyzedSkillName = null
+        // The cached title is raw OCR text; run it through fuzzy DB correction first and fall back
+        // to OCRing the refined cropped box if it does not match a known skill name.
+        var skillName: String? = cachedTitle?.let { game.skillDatabase.checkSkillName(it, fuzzySearch = true) }
+        val needsTitleOcr: Boolean = skillName == null
+        val latch = CountDownLatch(if (needsTitleOcr) 2 else 1)
         var skillPrice: Int? = null
-        var skillName: String? = null
 
-        // Start thread for title extraction if not cached.
-        if (cachedTitle == null) {
+        // Start thread for title extraction when not cached or cached OCR did not match the database.
+        if (needsTitleOcr) {
             Thread {
                 try {
                     val tmpSkillName: String? = getSkillListEntryTitle(bitmap, debugString)
@@ -958,12 +1222,6 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
                     latch.countDown()
                 }
             }.apply { isDaemon = true }.start()
-        } else {
-            // The cached title is the raw OCR text (the caller skips re-OCR for speed); run it through
-            // the same fuzzy DB correction the non-cached path uses above. Without it, a unique skill
-            // whose name ends in the star (the OCR drops the ☆ glyph) never matches its "<name> ☆"
-            // entries key - e.g. an inherited "Victoria por plancha ☆" was silently skipped at buy time.
-            skillName = game.skillDatabase.checkSkillName(cachedTitle, fuzzySearch = true)
         }
 
         // Start thread for price extraction.
@@ -996,6 +1254,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
                 MessageLog.e(TAG, "[ERROR] analyzeSkillListEntry:: Failed to parse skillName.")
                 return null
             }
+        lastAnalyzedSkillName = parsedName
 
         val parsedPrice: Int =
             skillPrice ?: run {
@@ -1106,13 +1365,14 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
      *
      * @param entry The [ScrollListEntry] object containing the detected entry's [Bitmap] and bounding box.
      * @param cachedTitle Optional pre-detected title to avoid redundant OCR.
-     * @return A Pair containing the processed [SkillListEntry] and its screen-space [Point] location.
+     * @return The [ScrollEntryOutcome] describing whether the row decoded, was ignored as obtained, or failed.
      */
-    private fun onScrollListEntry(entry: ScrollListEntry, cachedTitle: String? = null): Pair<SkillListEntry, Point>? {
+    private fun onScrollListEntry(entry: ScrollListEntry, cachedTitle: String? = null): ScrollEntryOutcome {
         // Search for the Skill Up (+) button.
         val skillUpLoc: Point? = ButtonSkillUp.findImageWithBitmap(game.imageUtils, sourceBitmap = entry.bitmap)
         // Search for the "Obtained" pill icon.
         val obtainedPillLoc: Point? = IconObtainedPill.findImageWithBitmap(game.imageUtils, sourceBitmap = entry.bitmap)
+        val cachedCanonicalTitle: String? = cachedTitle?.let { game.skillDatabase.checkSkillName(it, fuzzySearch = true) }
 
         // If neither is found, the entry bitmap is likely invalid or misaligned.
         if (skillUpLoc == null && obtainedPillLoc == null) {
@@ -1120,7 +1380,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
             if (game.debugMode) {
                 game.imageUtils.saveBitmap(entry.bitmap, "SkillList_${entry.index}")
             }
-            return null
+            return ScrollEntryOutcome.Failed(cachedCanonicalTitle)
         }
 
         val bIsObtained: Boolean = obtainedPillLoc != null
@@ -1150,7 +1410,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
         val croppedSkillBox = game.imageUtils.createSafeBitmap(entry.bitmap, bboxSkillBox, "bboxSkillBox_${entry.index}")
         if (croppedSkillBox == null) {
             MessageLog.e(TAG, "[ERROR] onScrollListEntry:: createSafeBitmap for skillBoxBitmap returned null.")
-            return null
+            return if (bIsObtained) ScrollEntryOutcome.IgnoredObtained(cachedCanonicalTitle) else ScrollEntryOutcome.Failed(cachedCanonicalTitle)
         }
         if (game.debugMode) {
             game.imageUtils.saveBitmap(croppedSkillBox, filename = "bboxSkillBox_${entry.index}")
@@ -1160,13 +1420,14 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
         val skillListEntry: SkillListEntry? = analyzeSkillListEntry(croppedSkillBox, bIsObtained, "${entry.index}", cachedTitle)
         if (skillListEntry == null) {
             MessageLog.e(TAG, "[ERROR] onScrollListEntry:: (${entry.index}) analysis returned null SkillListEntry.")
-            return null
+            val resolvedCanonical = lastAnalyzedSkillName ?: cachedCanonicalTitle
+            return if (bIsObtained) ScrollEntryOutcome.IgnoredObtained(resolvedCanonical) else ScrollEntryOutcome.Failed(resolvedCanonical)
         }
 
         // Translate the local bitmap point back to global screen space coordinates.
         val point = Point(localPoint.x + entry.bbox.x, localPoint.y + entry.bbox.y)
 
-        return Pair(skillListEntry, point)
+        return ScrollEntryOutcome.Decoded(skillListEntry, point, lastAnalyzedSkillName ?: cachedCanonicalTitle)
     }
 
     /**
@@ -1176,10 +1437,15 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
      * and prices for each visible skill.
      *
      * @param bUseMockData If True, returns predefined mock skill data instead of scanning the screen.
+     * @param scanHistory Optional career-scoped history of unnamed failures across complete planning scans.
      * @param onEntry Optional callback fired for each detected entry during the scan.
      * @return A mapping of all detected skill names to their [SkillListEntry] objects.
      */
-    fun parseSkillListEntries(bUseMockData: Boolean = false, onEntry: OnEntryDetectedCallback? = null): Map<String, SkillListEntry> {
+    internal fun parseSkillListEntries(
+        bUseMockData: Boolean = false,
+        scanHistory: SkillScanUnnamedHistory? = null,
+        onEntry: OnEntryDetectedCallback? = null,
+    ): Map<String, SkillListEntry> {
         if (bUseMockData) {
             Log.d(TAG, "[DEBUG] parseSkillListEntries:: Using mock skill list entries.")
             return parseMockSkillListEntries()
@@ -1197,6 +1463,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
 
         // Cache titles during the scan to optimize performance.
         val skillTitleMap = mutableMapOf<Int, String>()
+        val retriedOverlapIndices = mutableSetOf<Int>()
         val rowTracker = SkillScanRowTracker()
         list.process(
             maxTimeMs = scanBudgetMs,
@@ -1205,16 +1472,75 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
                 if (title != null) skillTitleMap[entry.index] = title
                 title
             },
+            shouldRetryOverlap = { entry, rawKey ->
+                val cleanRawKey = rawKey.takeUnless { it.startsWith("UNKNOWN_") }
+                val canonical = cleanRawKey?.let { game.skillDatabase.checkSkillName(it, fuzzySearch = true) }
+                if (rowTracker.shouldRetryOverlap(cleanRawKey, canonical)) {
+                    retriedOverlapIndices.add(entry.index)
+                    true
+                } else {
+                    rowTracker.recordOverlapAnchor(canonical, cleanRawKey)
+                    false
+                }
+            },
+            onFrameEnd = { rowTracker.endFrame() },
         ) { _, entry: ScrollListEntry ->
             // Process each entry bitmap found by the ScrollList.
             val cachedTitle: String? = skillTitleMap[entry.index]
-            val res: Pair<SkillListEntry, Point>? = onScrollListEntry(entry, cachedTitle)
-            rowTracker.record(cachedTitle, res?.first?.name)
-            // Fire the callback if provided.
-            if (onEntry != null && res != null) onEntry.onEntryDetected(this, res.first, res.second) else false
+            val isOverlapRetry: Boolean = retriedOverlapIndices.remove(entry.index)
+            when (val outcome = onScrollListEntry(entry, cachedTitle)) {
+                is ScrollEntryOutcome.Decoded -> {
+                    rowTracker.record(
+                        cachedTitle = outcome.preUpgradeName,
+                        decodedName = outcome.entry.name,
+                        isObtained = outcome.entry.bIsObtained,
+                        rawKey = cachedTitle,
+                        isOverlapRetry = isOverlapRetry,
+                    )
+                    if (onEntry != null) onEntry.onEntryDetected(this, outcome.entry, outcome.point) else false
+                }
+                is ScrollEntryOutcome.IgnoredObtained -> {
+                    rowTracker.record(
+                        cachedTitle = outcome.canonicalTitle,
+                        decodedName = null,
+                        isObtained = true,
+                        rawKey = cachedTitle,
+                        isOverlapRetry = isOverlapRetry,
+                    )
+                    false
+                }
+                is ScrollEntryOutcome.Failed -> {
+                    rowTracker.record(
+                        cachedTitle = outcome.canonicalTitle,
+                        decodedName = null,
+                        isObtained = false,
+                        rawKey = cachedTitle,
+                        isOverlapRetry = isOverlapRetry,
+                    )
+                    false
+                }
+            }
         }
+        rowTracker.endFrame()
         lastScanTermination = list.lastTermination
-        lastScanSkippedRowCount = rowTracker.unresolvedCount
+        val priorConsistent = scanHistory?.priorConsistentUnnamedPositions ?: emptySet()
+        val persistentIgnored = rowTracker.persistentNonBlockingUnnamedPositions(lastScanTermination, priorConsistent)
+        lastScanSkippedRowCount = rowTracker.effectiveUnresolvedCount(lastScanTermination, priorConsistent)
+
+        for (pos in rowTracker.ignoredObtainedPositions) {
+            if (scanHistory?.shouldLogObtainedPosition(pos) == true) {
+                MessageLog.i(TAG, "[SKILLS] Ignoring unreadable already-obtained skill row at list position $pos.")
+            }
+        }
+        for (pos in persistentIgnored) {
+            if (scanHistory?.shouldLogPersistentPosition(pos) == true) {
+                MessageLog.i(TAG, "[SKILLS] Ignoring persistent unreadable skill row at list position $pos (failed unnamed in every complete scan while all other rows decoded).")
+            }
+        }
+        if (lastScanTermination.isComplete()) {
+            scanHistory?.recordCompleteScan(rowTracker.decodedCount, rowTracker.unresolvedUnnamedPositions)
+        }
+
         MessageLog.i(
             TAG,
             "[SKILLS] Skill list scan finished: termination=$lastScanTermination, skippedRows=$lastScanSkippedRowCount, budget=${scanBudgetMs}ms, entries=${entries.count { !it.value.bIsVirtual }}.",

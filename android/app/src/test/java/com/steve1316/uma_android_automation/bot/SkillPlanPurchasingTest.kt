@@ -23,6 +23,7 @@ import com.steve1316.uma_android_automation.types.Aptitude
 import com.steve1316.uma_android_automation.types.RunningStyle
 import com.steve1316.uma_android_automation.types.SkillData
 import com.steve1316.uma_android_automation.types.SkillScanRowTracker
+import com.steve1316.uma_android_automation.types.SkillScanUnnamedHistory
 import com.steve1316.uma_android_automation.types.TrackDistance
 import com.steve1316.uma_android_automation.types.TrackSurface
 import com.steve1316.uma_android_automation.types.Trainee
@@ -765,6 +766,7 @@ class SkillPlanPurchasingTest {
             val clean = SkillScanRowTracker()
             clean.record("Professor of Curvature", "Professor of Curvature")
             clean.record(null, "Swinging Maestro")
+            clean.endFrame()
             assertEquals(0, clean.unresolvedCount)
             assertTrue(isSkillScanComplete(ScanTermination.COMPLETE, clean.unresolvedCount))
             assertFalse(isSkillScanComplete(ScanTermination.TIMED_OUT_PARTIAL, clean.unresolvedCount))
@@ -773,33 +775,303 @@ class SkillPlanPurchasingTest {
             val unnamedFail = SkillScanRowTracker()
             unnamedFail.record("Professor of Curvature", "Professor of Curvature")
             unnamedFail.record(null, null)
+            unnamedFail.endFrame()
             assertEquals(1, unnamedFail.unresolvedCount)
             assertFalse(isSkillScanComplete(ScanTermination.COMPLETE, unnamedFail.unresolvedCount))
 
             val namedFailUnresolved = SkillScanRowTracker()
             namedFailUnresolved.record("Professor of Curvature", null)
             namedFailUnresolved.record("Swinging Maestro", "Swinging Maestro")
+            namedFailUnresolved.endFrame()
             assertEquals(1, namedFailUnresolved.unresolvedCount)
             assertFalse(isSkillScanComplete(ScanTermination.COMPLETE, namedFailUnresolved.unresolvedCount))
 
             val namedFailLaterDecoded = SkillScanRowTracker()
-            namedFailLaterDecoded.record("Professor of Curvature", null)
-            namedFailLaterDecoded.record("Professor of Curvature", "Professor of Curvature")
+            namedFailLaterDecoded.record("Professor of Curvature", null, rawKey = "Professor of Curvature")
+            namedFailLaterDecoded.endFrame()
+            assertTrue(namedFailLaterDecoded.shouldRetryOverlap("Professor of Curvature", "Professor of Curvature"))
+            namedFailLaterDecoded.record("Professor of Curvature", "Professor of Curvature", rawKey = "Professor of Curvature", isOverlapRetry = true)
+            namedFailLaterDecoded.endFrame()
             assertEquals(0, namedFailLaterDecoded.unresolvedCount)
+            assertFalse(namedFailLaterDecoded.shouldRetryOverlap("Professor of Curvature", "Professor of Curvature"))
             assertTrue(isSkillScanComplete(ScanTermination.COMPLETE, namedFailLaterDecoded.unresolvedCount))
 
             var dir: java.io.File? = java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile
-            val rel = "android/app/src/main/java/com/steve1316/uma_android_automation/types/SkillList.kt"
-            while (dir != null && !java.io.File(dir, rel).isFile) dir = dir.parentFile
-            val skillListSrc: String = java.io.File(dir ?: throw AssertionError("$rel not found"), rel).readText().replace("\r\n", "\n")
+            val skillListRel = "android/app/src/main/java/com/steve1316/uma_android_automation/types/SkillList.kt"
+            while (dir != null && !java.io.File(dir, skillListRel).isFile) dir = dir.parentFile
+            val repoRoot = dir ?: throw AssertionError("$skillListRel not found")
+            val skillListSrc: String = java.io.File(repoRoot, skillListRel).readText().replace("\r\n", "\n")
             val parseStart = skillListSrc.indexOf("fun parseSkillListEntries(")
             val parseEnd = skillListSrc.indexOf("fun checkSkillListScreen(", parseStart)
             val parseBody = skillListSrc.substring(parseStart, parseEnd)
             assertTrue(parseBody.contains("lastScanTermination = ScanTermination.FAILED"))
             assertTrue(parseBody.contains("lastScanSkippedRowCount = 0"))
-            assertTrue(parseBody.contains("rowTracker.record(cachedTitle, res?.first?.name)"))
-            assertTrue(parseBody.contains("lastScanSkippedRowCount = rowTracker.unresolvedCount"))
+            assertTrue(parseBody.contains("shouldRetryOverlap ="))
+            assertTrue(parseBody.contains("onFrameEnd = { rowTracker.endFrame() }"))
+            assertTrue(parseBody.contains("rowTracker.effectiveUnresolvedCount(lastScanTermination, priorConsistent)"))
+            assertTrue(parseBody.contains("is ScrollEntryOutcome.IgnoredObtained"))
+            assertTrue(parseBody.contains("[SKILLS] Ignoring unreadable already-obtained skill row"))
+            assertTrue(parseBody.contains("[SKILLS] Ignoring persistent unreadable skill row"))
             assertTrue(skillListSrc.contains("isSkillScanComplete(lastScanTermination, lastScanSkippedRowCount)"))
+
+            val onEntryStart = skillListSrc.indexOf("private fun onScrollListEntry(")
+            val onEntryEnd = skillListSrc.indexOf("internal fun parseSkillListEntries(", onEntryStart)
+            val onEntryBody = skillListSrc.substring(onEntryStart, onEntryEnd)
+            assertTrue(onEntryBody.contains("val bIsObtained: Boolean = obtainedPillLoc != null"))
+            assertTrue(onEntryBody.contains("if (bIsObtained) ScrollEntryOutcome.IgnoredObtained("))
+
+            val scrollListSrc: String =
+                java.io.File(repoRoot, "android/app/src/main/java/com/steve1316/uma_android_automation/utils/ScrollList.kt")
+                    .readText()
+                    .replace("\r\n", "\n")
+            val processStart = scrollListSrc.indexOf("fun process(")
+            val processBody = scrollListSrc.substring(processStart)
+            val keysIdx = processBody.indexOf("val currentFrameKeys: List<String> =")
+            val overlapIdx = processBody.indexOf("for (i in 0 until skipCount)")
+            val newEntriesIdx = processBody.indexOf("for (i in skipCount until currentFrameEntries.size)")
+            val frameEndIdx = processBody.indexOf("onFrameEnd?.invoke()")
+            assertTrue(keysIdx >= 0 && overlapIdx > keysIdx && newEntriesIdx > overlapIdx && frameEndIdx > newEntriesIdx)
+            assertTrue(processBody.contains("foundNewEntries = skipCount < currentFrameEntries.size"))
+
+            val skillPlanSrc: String =
+                java.io.File(repoRoot, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/SkillPlan.kt")
+                    .readText()
+                    .replace("\r\n", "\n")
+            assertTrue(skillPlanSrc.contains("private val planningScanHistory = SkillScanUnnamedHistory()"))
+            assertTrue(skillPlanSrc.contains("skillList.parseSkillListEntries(bUseMockData = USE_MOCK_DATA, scanHistory = planningScanHistory)"))
+        }
+
+        @Test
+        fun `persistent unnamed row-0 failure still allows adaptive career finish while named buyable failures block`() {
+            fun evidenceFor(scanComplete: Boolean) =
+                FinalizeEvidence(
+                    sessionOutcome = SkillSpendOutcome.NOTHING_TO_BUY,
+                    trigger = SkillCheckTrigger.CAREER_COMPLETE,
+                    planKey = "careerComplete",
+                    scanComplete = scanComplete,
+                    plannerComplete = true,
+                    confirmationComplete = true,
+                    fallbackAttempted = true,
+                    verifiedRemainingSp = 90,
+                    eligibleCandidateCount = 2,
+                    affordableEligibleCandidateCount = 0,
+                    cheapestAffordableEligibleName = null,
+                    cheapestAffordableEligiblePrice = null,
+                    cheapestEligiblePrice = 120,
+                    excludedByReason = emptyMap(),
+                    timestampMs = 1_000L,
+                )
+
+            fun runLiveRow0Scan(history: SkillScanUnnamedHistory): Pair<Boolean, Set<Int>> {
+                val tracker = SkillScanRowTracker()
+                // Frame 0: row (0) fails unnamed; every other row decodes.
+                tracker.record(cachedTitle = null, decodedName = null)
+                tracker.record("Professor of Curvature", "Professor of Curvature")
+                tracker.record("Swinging Maestro", "Swinging Maestro")
+                tracker.endFrame()
+                // Frame 1: scrolled past row 0; remaining rows decode cleanly.
+                tracker.recordOverlapAnchor("Swinging Maestro")
+                tracker.record("Corner Adept ○", "Corner Adept ○")
+                tracker.record("Straightaway Acceleration", "Straightaway Acceleration")
+                tracker.endFrame()
+
+                val prior = history.priorConsistentUnnamedPositions
+                val persistent = tracker.persistentNonBlockingUnnamedPositions(ScanTermination.COMPLETE, prior)
+                val effectiveSkipped = tracker.effectiveUnresolvedCount(ScanTermination.COMPLETE, prior)
+                val complete = isSkillScanComplete(ScanTermination.COMPLETE, effectiveSkipped)
+                history.recordCompleteScan(tracker.decodedCount, tracker.unresolvedUnnamedPositions)
+                return complete to persistent
+            }
+
+            // Live shape without prior mid-career scan: Scan 1 triggers RETRY_SPEND, Scan 2 proves row (0)
+            // fails unnamed in every complete scan and approves FINISH.
+            val careerHistory = SkillScanUnnamedHistory()
+            val (scan1Complete, scan1Ignored) = runLiveRow0Scan(careerHistory)
+            assertFalse(scan1Complete)
+            assertTrue(scan1Ignored.isEmpty())
+            assertEquals(
+                FinalizeDecision.RETRY_SPEND,
+                evaluateCareerFinalization(SkillSpendMode.ADAPTIVE, detailsSp = 90, evidence = evidenceFor(scan1Complete), retryUsed = false).decision,
+            )
+
+            val (scan2Complete, scan2Ignored) = runLiveRow0Scan(careerHistory)
+            assertTrue(scan2Complete)
+            assertEquals(setOf(0), scan2Ignored)
+            assertTrue(careerHistory.shouldLogPersistentPosition(0))
+            assertFalse(careerHistory.shouldLogPersistentPosition(0))
+            assertEquals(
+                FinalizeDecision.FINISH,
+                evaluateCareerFinalization(SkillSpendMode.ADAPTIVE, detailsSp = 90, evidence = evidenceFor(scan2Complete), retryUsed = true).decision,
+            )
+
+            // With an earlier mid-career complete scan that hit the same unnamed row (0), career-end Scan 1 finishes immediately.
+            val (scan3Complete, scan3Ignored) = runLiveRow0Scan(careerHistory)
+            assertTrue(scan3Complete)
+            assertEquals(setOf(0), scan3Ignored)
+            assertEquals(
+                FinalizeDecision.FINISH,
+                evaluateCareerFinalization(SkillSpendMode.ADAPTIVE, detailsSp = 90, evidence = evidenceFor(scan3Complete), retryUsed = false).decision,
+            )
+
+            // Contrast: a named, buyable row staying unread across both scans keeps the scan incomplete and BLOCKs.
+            val namedHistory = SkillScanUnnamedHistory()
+            for (retryUsed in listOf(false, true)) {
+                val tracker = SkillScanRowTracker()
+                tracker.record(cachedTitle = "Professor of Curvature", decodedName = null, isObtained = false, rawKey = "Professor of Curvature")
+                tracker.record("Swinging Maestro", "Swinging Maestro")
+                tracker.endFrame()
+                val skipped = tracker.effectiveUnresolvedCount(ScanTermination.COMPLETE, namedHistory.priorConsistentUnnamedPositions)
+                val complete = isSkillScanComplete(ScanTermination.COMPLETE, skipped)
+                namedHistory.recordCompleteScan(tracker.decodedCount, tracker.unresolvedUnnamedPositions)
+                assertFalse(complete)
+                val expected = if (retryUsed) FinalizeDecision.BLOCK else FinalizeDecision.RETRY_SPEND
+                assertEquals(
+                    expected,
+                    evaluateCareerFinalization(SkillSpendMode.ADAPTIVE, detailsSp = 90, evidence = evidenceFor(complete), retryUsed = retryUsed).decision,
+                )
+            }
+        }
+
+        @Test
+        fun `obtained rows are ignored and first-frame or overlap failures clear on later frames`() {
+            // (a) Obtained pill row failing to decode is ignored immediately and logged once.
+            val history = SkillScanUnnamedHistory()
+            val obtainedTracker = SkillScanRowTracker()
+            obtainedTracker.record(cachedTitle = null, decodedName = null, isObtained = true)
+            obtainedTracker.record("Professor of Curvature", "Professor of Curvature")
+            obtainedTracker.endFrame()
+            assertEquals(setOf(0), obtainedTracker.ignoredObtainedPositions)
+            assertEquals(0, obtainedTracker.effectiveUnresolvedCount(ScanTermination.COMPLETE))
+            assertTrue(isSkillScanComplete(ScanTermination.COMPLETE, obtainedTracker.effectiveUnresolvedCount(ScanTermination.COMPLETE)))
+            assertTrue(history.shouldLogObtainedPosition(0))
+            assertFalse(history.shouldLogObtainedPosition(0))
+
+            // (b) First-frame clipped named failure with raw-vs-canonical glyph difference clears on Frame 1 overlap retry.
+            val glyphRetry = SkillScanRowTracker()
+            glyphRetry.record("Professor of Curvature", "Professor of Curvature")
+            glyphRetry.record("Victoria por plancha ☆", null, rawKey = "Victoria por plancha")
+            glyphRetry.endFrame()
+            assertTrue(glyphRetry.shouldRetryOverlap(rawKey = "Victoria por plancha", canonicalName = "Victoria por plancha ☆"))
+            glyphRetry.record("Victoria por plancha ☆", "Victoria por plancha ☆", rawKey = "Victoria por plancha", isOverlapRetry = true)
+            glyphRetry.endFrame()
+            assertEquals(0, glyphRetry.unresolvedCount)
+
+            // (c) First-frame unnamed failure at viewport bottom clears when Frame 1 shows its left neighbor followed by a decoded row.
+            val bottomClip = SkillScanRowTracker()
+            bottomClip.record("A", "A")
+            bottomClip.record("B", "B")
+            bottomClip.record("C", "C")
+            bottomClip.record(null, null)
+            bottomClip.endFrame()
+            assertEquals(1, bottomClip.unresolvedCount)
+            bottomClip.recordOverlapAnchor("C")
+            bottomClip.record("D", "D")
+            bottomClip.record("E", "E")
+            bottomClip.endFrame()
+            assertEquals(0, bottomClip.unresolvedCount)
+            assertTrue(isSkillScanComplete(ScanTermination.COMPLETE, bottomClip.effectiveUnresolvedCount(ScanTermination.COMPLETE)))
+
+            // (d) First-frame unnamed failure at row 0 clears if a subsequent frame reads it cleanly before its right neighbor.
+            val topRecover = SkillScanRowTracker()
+            topRecover.record(null, null)
+            topRecover.record("B", "B")
+            topRecover.record("C", "C")
+            topRecover.endFrame()
+            assertEquals(1, topRecover.unresolvedCount)
+            topRecover.record("A", "A")
+            topRecover.record("B", "B")
+            topRecover.record("C", "C")
+            topRecover.endFrame()
+            assertEquals(0, topRecover.unresolvedCount)
+
+            // (e) Dropped swipe repeating unnamed row 0 deduplicates to a single failure at position 0.
+            val droppedSwipe = SkillScanRowTracker()
+            droppedSwipe.record(null, null)
+            droppedSwipe.record("B", "B")
+            droppedSwipe.record("C", "C")
+            droppedSwipe.endFrame()
+            droppedSwipe.record(null, null)
+            droppedSwipe.record("B", "B")
+            droppedSwipe.record("C", "C")
+            droppedSwipe.endFrame()
+            assertEquals(setOf(0), droppedSwipe.unresolvedUnnamedPositions)
+            assertEquals(1, droppedSwipe.unresolvedCount)
+
+            // (f) Negative guards: different unnamed position, extra unnamed failure, zero decoded rows, or partial scan stay incomplete.
+            val shiftHistory = SkillScanUnnamedHistory()
+            shiftHistory.recordCompleteScan(decodedCount = 3, unnamedPositions = setOf(0))
+            val shifted = SkillScanRowTracker()
+            shifted.record("A", "A")
+            shifted.record(null, null)
+            shifted.endFrame()
+            assertEquals(setOf(1), shifted.unresolvedUnnamedPositions)
+            assertEquals(1, shifted.effectiveUnresolvedCount(ScanTermination.COMPLETE, shiftHistory.priorConsistentUnnamedPositions))
+
+            val partialOnly = SkillScanRowTracker()
+            partialOnly.record(null, null)
+            partialOnly.record("A", "A")
+            partialOnly.endFrame()
+            assertEquals(1, partialOnly.effectiveUnresolvedCount(ScanTermination.TIMED_OUT_PARTIAL, shiftHistory.priorConsistentUnnamedPositions))
+
+            val zeroDecoded = SkillScanRowTracker()
+            zeroDecoded.record(null, null)
+            zeroDecoded.endFrame()
+            assertEquals(1, zeroDecoded.effectiveUnresolvedCount(ScanTermination.COMPLETE, shiftHistory.priorConsistentUnnamedPositions))
+
+            // (g) In-place upgrade / negative-twin pre-upgrade canonical name clears prior failedNames and resolves overlap anchors.
+            val upgradeRetry = SkillScanRowTracker()
+            upgradeRetry.record("Corner Adept ○", null, rawKey = "Corner Adept O")
+            upgradeRetry.endFrame()
+            assertTrue(upgradeRetry.shouldRetryOverlap("Corner Adept O", "Corner Adept ○"))
+            upgradeRetry.record("Corner Adept ○", "Corner Adept ◎", rawKey = "Corner Adept O", isOverlapRetry = true)
+            upgradeRetry.record(null, null)
+            upgradeRetry.endFrame()
+            assertEquals(0, upgradeRetry.unresolvedNamedTitles.size)
+            assertEquals(1, upgradeRetry.unresolvedCount)
+            upgradeRetry.recordOverlapAnchor("Corner Adept ○", rawKey = "Corner Adept O")
+            upgradeRetry.record("Swinging Maestro", "Swinging Maestro")
+            upgradeRetry.endFrame()
+            assertEquals(0, upgradeRetry.unresolvedCount)
+
+            // (h) Repeated obtained row on a dropped swipe does not shift subsequent unnamed list positions.
+            val obtainedRepeat = SkillScanRowTracker()
+            obtainedRepeat.record("Right-Handed ○", null, isObtained = true, rawKey = "Right-Handed ○")
+            obtainedRepeat.record("Professor of Curvature", "Professor of Curvature")
+            obtainedRepeat.endFrame()
+            obtainedRepeat.record("Right-Handed ○", null, isObtained = true, rawKey = "Right-Handed ○")
+            obtainedRepeat.record("Professor of Curvature", "Professor of Curvature")
+            obtainedRepeat.record(null, null)
+            obtainedRepeat.endFrame()
+            assertEquals(setOf(0), obtainedRepeat.ignoredObtainedPositions)
+            assertEquals(setOf(2), obtainedRepeat.unresolvedUnnamedPositions)
+
+            // (i) Right-anchor recovery of row 0 preserves the list position of an unrelated prior unnamed failure below it.
+            val rightRecovery = SkillScanRowTracker()
+            rightRecovery.record(null, null)
+            rightRecovery.record("B", "B")
+            rightRecovery.record("C", "C")
+            rightRecovery.record(null, null)
+            rightRecovery.endFrame()
+            assertEquals(setOf(0, 3), rightRecovery.unresolvedUnnamedPositions)
+            rightRecovery.record("A", "A")
+            rightRecovery.record("B", "B")
+            rightRecovery.record("C", "C")
+            rightRecovery.record(null, null)
+            rightRecovery.endFrame()
+            assertEquals(setOf(3), rightRecovery.unresolvedUnnamedPositions)
+
+            // (j) Overlap retry upgrading an unnamed failure with a noisy rawKey to a named failure clears the unnamed record.
+            val unnamedToNamed = SkillScanRowTracker()
+            unnamedToNamed.record(null, null, rawKey = "noisy_key")
+            unnamedToNamed.endFrame()
+            assertTrue(unnamedToNamed.shouldRetryOverlap("noisy_key", null))
+            unnamedToNamed.record("Professor of Curvature", null, rawKey = "noisy_key", isOverlapRetry = true)
+            unnamedToNamed.endFrame()
+            assertTrue(unnamedToNamed.unresolvedUnnamedPositions.isEmpty())
+            assertEquals(setOf("Professor of Curvature"), unnamedToNamed.unresolvedNamedTitles)
+            unnamedToNamed.record("Professor of Curvature", "Professor of Curvature", rawKey = "Professor of Curvature", isOverlapRetry = true)
+            unnamedToNamed.endFrame()
+            assertEquals(0, unnamedToNamed.unresolvedCount)
         }
 
         @Test

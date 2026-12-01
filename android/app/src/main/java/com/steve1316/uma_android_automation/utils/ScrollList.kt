@@ -410,7 +410,14 @@ class ScrollList private constructor(private val game: Game, private val bboxLis
             val list = create(game, sourceBitmap, listTopLeftComponent, listBottomRightComponent, entryDetectionConfig)
             if (list != null) {
                 MessageLog.d(TAG, "[DEBUG] processWithFallback:: Standard ScrollList detected. Processing...")
-                return list.process(maxTimeMs, bScrollBottomToTop, keyExtractor, fallbackComponent, bForceComponentDetection, onEntry)
+                return list.process(
+                    maxTimeMs = maxTimeMs,
+                    bScrollBottomToTop = bScrollBottomToTop,
+                    keyExtractor = keyExtractor,
+                    entryComponent = fallbackComponent,
+                    bForceComponentDetection = bForceComponentDetection,
+                    onEntry = onEntry,
+                )
             }
 
             // Step 2: Fallback to component-based detection.
@@ -860,6 +867,8 @@ class ScrollList private constructor(private val game: Game, private val bboxLis
      * @param keyExtractor Optional callback to generate unique keys and skip duplicates.
      * @param entryComponent Optional component to use for identifying rows.
      * @param bForceComponentDetection If true, force component-based detection even if the scroll list region is found.
+     * @param shouldRetryOverlap Optional predicate run on each overlapping row from the previous frame; return true to re-invoke [onEntry] for that row.
+     * @param onFrameEnd Optional callback invoked after processing each non-empty frame.
      * @param onEntry Callback executed for each entry. Return true to exit early.
      * @return True if processing completed or exited early via callback.
      */
@@ -869,6 +878,8 @@ class ScrollList private constructor(private val game: Game, private val bboxLis
         keyExtractor: ((ScrollListEntry) -> String?)? = null,
         entryComponent: ComponentInterface? = null,
         bForceComponentDetection: Boolean = false,
+        shouldRetryOverlap: ((ScrollListEntry, String) -> Boolean)? = null,
+        onFrameEnd: (() -> Unit)? = null,
         onEntry: OnEntryDetectedCallback,
     ): Boolean {
         var bitmap = game.imageUtils.getSourceBitmap()
@@ -1006,10 +1017,15 @@ class ScrollList private constructor(private val game: Game, private val bboxLis
                 }
             } else {
                 consecutiveEmptyFrames = 0
-                // Determine the overlap with the previous frame's entries using the provided keyExtractor.
+                // Extract keys once per frame before onEntry so Frame 0 rows get cached keys too.
+                val currentFrameKeys: List<String> =
+                    if (keyExtractor != null) {
+                        currentFrameEntries.map { keyExtractor(it) ?: "UNKNOWN_${it.index}" }
+                    } else {
+                        emptyList()
+                    }
                 var skipCount = 0
-                if (keyExtractor != null && lastFrameKeys.isNotEmpty()) {
-                    val currentFrameKeys = currentFrameEntries.map { keyExtractor(it) ?: "UNKNOWN_${it.index}" }
+                if (currentFrameKeys.isNotEmpty() && lastFrameKeys.isNotEmpty()) {
                     skipCount = frameOverlapCount(lastFrameKeys, currentFrameKeys)
 
                     if (game.debugMode && skipCount > 0) {
@@ -1019,6 +1035,20 @@ class ScrollList private constructor(private val game: Game, private val bboxLis
 
                 // This frame is "new" if not every detected entry overlapped the previous frame.
                 foundNewEntries = skipCount < currentFrameEntries.size
+
+                // Re-process overlapping rows whose prior-frame decode failed, without altering foundNewEntries.
+                if (shouldRetryOverlap != null) {
+                    for (i in 0 until skipCount) {
+                        val entry = currentFrameEntries[i]
+                        if (shouldRetryOverlap(entry, currentFrameKeys[i])) {
+                            if (onEntry.onEntryDetected(this, entry)) {
+                                MessageLog.d(TAG, "[DEBUG] process:: onEntry callback returned TRUE for overlap retry entry ${entry.index}. Exiting loop.")
+                                lastTermination = ScanTermination.TIMED_OUT_PARTIAL
+                                return true
+                            }
+                        }
+                    }
+                }
 
                 // Process only the new entries that weren't part of the overlap.
                 for (i in skipCount until currentFrameEntries.size) {
@@ -1033,9 +1063,11 @@ class ScrollList private constructor(private val game: Game, private val bboxLis
                     }
                 }
 
+                onFrameEnd?.invoke()
+
                 // Update the last frame's keys for the next iteration's overlap detection.
                 if (keyExtractor != null) {
-                    lastFrameKeys = currentFrameEntries.map { keyExtractor(it) ?: "UNKNOWN_${it.index}" }
+                    lastFrameKeys = currentFrameKeys
                 }
             }
 
