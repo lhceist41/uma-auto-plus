@@ -298,6 +298,34 @@ export function buildAdvisorSnapshot(reports: readonly RetentionShadowReport[]):
 }
 
 /**
+ * Semantic digest for a transfer batch: the members' evidence digests plus the account-wide facts
+ * the batch decision rests on. Shared by batch validation and ledger approval projection so both
+ * hash the exact same payload.
+ */
+export function computeBatchEvidenceDigest(
+    input: {
+        readonly targetProfiles: readonly string[]
+        readonly accountWide: boolean
+        readonly rosterTrusted: boolean
+        readonly rosterSize: number
+    },
+    candidateKeys: readonly string[],
+    digestOf: (candidateKey: string) => string | null,
+): string {
+    const keys = [...new Set(candidateKeys)].sort()
+    return contentHash128(
+        JSON.stringify({
+            v: 1,
+            targetProfiles: input.targetProfiles,
+            accountWide: input.accountWide,
+            rosterTrusted: input.rosterTrusted,
+            rosterSize: input.rosterSize,
+            members: keys.map((k) => [k, digestOf(k)]),
+        }),
+    )
+}
+
+/**
  * Normalizes a persisted retention document into its report list.
  *
  * `parent-lab-retention --out` writes either one report or `{schema, schemaVersion, reports: [...]}`,

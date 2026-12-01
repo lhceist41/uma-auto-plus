@@ -17,8 +17,8 @@
 //     the batch holds every copy of a factor. Only a post-batch recompute over the full carrier
 //     lists can see it, which is why the retention document now carries every self factor.
 
-import { contentHash128 } from "./identity.ts"
 import { ledgerEntry } from "./quarantineLedger.ts"
+import { computeBatchEvidenceDigest } from "./quarantineSnapshot.ts"
 import type { AdvisorSnapshot, BatchRejection, BatchRejectionReason, BatchValidation, QuarantineLedger, RetainedCoverage, SnapshotCandidate } from "./quarantineTypes.ts"
 import { TARGET_PROFILE_IDS, TARGET_PROFILES } from "./retentionTargets.ts"
 
@@ -231,15 +231,14 @@ export function validateTransferBatch(ledger: QuarantineLedger, snapshot: Adviso
  * manifest can be compared against a later snapshot by meaning rather than by provenance.
  */
 export function batchEvidenceDigestOf(snapshot: AdvisorSnapshot, candidateKeys: readonly string[]): string {
-    const keys = [...new Set(candidateKeys)].sort()
-    return contentHash128(
-        JSON.stringify({
-            v: 1,
+    return computeBatchEvidenceDigest(
+        {
             targetProfiles: snapshot.targetProfiles,
             accountWide: snapshot.accountWide,
             rosterTrusted: snapshot.rosterTrusted,
             rosterSize: snapshot.candidates.size,
-            members: keys.map((k) => [k, snapshot.candidates.get(k)?.evidenceDigest ?? null]),
-        }),
+        },
+        candidateKeys,
+        (k) => snapshot.candidates.get(k)?.evidenceDigest ?? null,
     )
 }

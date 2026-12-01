@@ -6,7 +6,7 @@ import { approveManifest, draftApprovalManifest, latestManifests, markStaleIfInv
 import { batchEvidenceDigestOf } from "../quarantineBatch.ts"
 import { applyApprovals, buildQuarantineLedger } from "../quarantineLedger.ts"
 import type { AdvisorSnapshot, QuarantineLedger } from "../quarantineTypes.ts"
-import { FP_A, FP_B, FP_PEER_B, DAY, eligible, peers, snapshotOf, statusOf, T0 } from "./quarantineFixtures.ts"
+import { FP_A, FP_B, FP_CAND, FP_PEER_B, DAY, eligible, peers, snapshotOf, statusOf, T0 } from "./quarantineFixtures.ts"
 
 describe("PL-R3 approval manifests", () => {
     const SPECS = [eligible({ fp: FP_A }), eligible({ fp: FP_B }), ...peers()]
@@ -111,5 +111,74 @@ describe("PL-R3 approval manifests", () => {
         const latest = latestManifests([draft, approved, revoked])
         expect(latest).toHaveLength(1)
         expect(latest[0].humanApprovalStatus).toBe("REVOKED")
+    })
+
+    it("does not project a stale approved manifest onto a candidate that re-matured on different evidence", () => {
+        const { ledger, snapshot } = ready()
+        const draft = draftApprovalManifest({ ledger, snapshot, candidateKeys: [FP_A], createdAt: T0 + 4 * DAY }).manifest!
+        const approved = approveManifest({ manifest: draft, ledger, snapshot, at: T0 + 5 * DAY }).manifest
+        expect(statusOf(applyApprovals(ledger, [approved]), FP_A)).toBe("APPROVED")
+
+        // Three new snapshots with changed semantic evidence re-mature FP_A under a new digest.
+        const changedSpecs = [eligible({ fp: FP_A, dominators: [FP_PEER_B] }), eligible({ fp: FP_B }), ...peers()]
+        const rematuredSnapshots = [
+            ...IDS.map((id, i) => snapshotOf(id, SPECS, { observedAt: T0 + i * DAY })),
+            ...["rs-4", "rs-5", "rs-6"].map((id, i) => snapshotOf(id, changedSpecs, { observedAt: T0 + (i + 3) * DAY })),
+        ]
+        const rematuredLedger = buildQuarantineLedger(rematuredSnapshots)
+        expect(statusOf(rematuredLedger, FP_A)).toBe("MATURE")
+        expect(validateApprovedManifest({ manifest: approved, ledger: rematuredLedger, snapshot: rematuredSnapshots[5] }).reasons).toContain("EVIDENCE_DIGEST_CHANGED")
+        expect(statusOf(applyApprovals(rematuredLedger, [approved]), FP_A)).toBe("MATURE")
+    })
+
+    it("does not partially project a multi-candidate manifest when one member drifts", () => {
+        const { ledger, snapshot } = ready()
+        const draft = draftApprovalManifest({ ledger, snapshot, candidateKeys: [FP_A, FP_B], createdAt: T0 + 4 * DAY }).manifest!
+        const approved = approveManifest({ manifest: draft, ledger, snapshot, at: T0 + 5 * DAY }).manifest
+        const projected = applyApprovals(ledger, [approved])
+        expect(statusOf(projected, FP_A)).toBe("APPROVED")
+        expect(statusOf(projected, FP_B)).toBe("APPROVED")
+
+        // FP_A stays MATURE with its original digest while FP_B shifts evidence.
+        const driftedSpecs = [eligible({ fp: FP_A }), eligible({ fp: FP_B, dominators: [FP_PEER_B] }), ...peers()]
+        const driftedSnapshots = [
+            ...IDS.map((id, i) => snapshotOf(id, SPECS, { observedAt: T0 + i * DAY })),
+            snapshotOf("rs-4", driftedSpecs, { observedAt: T0 + 3 * DAY }),
+        ]
+        const driftedLedger = buildQuarantineLedger(driftedSnapshots)
+        expect(statusOf(driftedLedger, FP_A)).toBe("MATURE")
+        expect(statusOf(driftedLedger, FP_B)).toBe("QUARANTINED")
+        const afterDrift = applyApprovals(driftedLedger, [approved])
+        expect(statusOf(afterDrift, FP_A)).toBe("MATURE")
+        expect(statusOf(afterDrift, FP_B)).toBe("QUARANTINED")
+    })
+
+    it("does not project an approved manifest after the roster size changes under it", () => {
+        const { ledger, snapshot } = ready()
+        const draft = draftApprovalManifest({ ledger, snapshot, candidateKeys: [FP_A], createdAt: T0 + 4 * DAY }).manifest!
+        const approved = approveManifest({ manifest: draft, ledger, snapshot, at: T0 + 5 * DAY }).manifest
+
+        const expandedSpecs = [...SPECS, { fp: FP_CAND }]
+        const expandedSnapshots = [
+            ...IDS.map((id, i) => snapshotOf(id, SPECS, { observedAt: T0 + i * DAY })),
+            snapshotOf("rs-4", expandedSpecs, { observedAt: T0 + 3 * DAY }),
+        ]
+        const expandedLedger = buildQuarantineLedger(expandedSnapshots)
+        expect(statusOf(expandedLedger, FP_A)).toBe("MATURE")
+        expect(validateApprovedManifest({ manifest: approved, ledger: expandedLedger, snapshot: expandedSnapshots[3] }).reasons).toContain("BATCH_DIGEST_CHANGED")
+        expect(statusOf(applyApprovals(expandedLedger, [approved]), FP_A)).toBe("MATURE")
+    })
+
+    it("refuses to project a malformed manifest carrying duplicate candidate keys", () => {
+        const { ledger, snapshot } = ready()
+        const draft = draftApprovalManifest({ ledger, snapshot, candidateKeys: [FP_A], createdAt: T0 + 4 * DAY }).manifest!
+        const approved = approveManifest({ manifest: draft, ledger, snapshot, at: T0 + 5 * DAY }).manifest
+        const duplicated = {
+            ...approved,
+            candidateKeys: [FP_A, FP_A],
+            candidateRefs: [approved.candidateRefs[0], approved.candidateRefs[0]],
+            candidateEvidenceDigests: [approved.candidateEvidenceDigests[0], approved.candidateEvidenceDigests[0]],
+        }
+        expect(statusOf(applyApprovals(ledger, [duplicated]), FP_A)).toBe("MATURE")
     })
 })

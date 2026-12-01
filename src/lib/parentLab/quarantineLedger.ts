@@ -26,6 +26,7 @@
 // `applyApprovals`, so the ledger stays a statement about evidence and the manifest stays the only
 // place a human decision is recorded.
 
+import { computeBatchEvidenceDigest, sameCandidate } from "./quarantineSnapshot.ts"
 import {
     DEFAULT_REQUIRED_CONSECUTIVE_ELIGIBLE_SNAPSHOTS,
     PARENTLAB_QUARANTINE_SCHEMA,
@@ -263,6 +264,42 @@ function countsOf(entries: readonly QuarantineEntry[]): QuarantineStatusCounts {
 /** Manifest states whose candidates are genuinely spoken for. A revoked or stale manifest is not. */
 const BINDING_APPROVAL_STATUSES: ReadonlySet<ApprovalStatus> = new Set<ApprovalStatus>(["APPROVED"])
 
+function manifestMatchesLedger(
+    manifest: TransferApprovalManifest,
+    latestSummary: QuarantineSnapshotSummary,
+    byKey: ReadonlyMap<string, QuarantineEntry>,
+): boolean {
+    if (!BINDING_APPROVAL_STATUSES.has(manifest.humanApprovalStatus)) return false
+    const count = manifest.candidateKeys.length
+    if (count === 0 || count !== manifest.candidateEvidenceDigests.length || count !== manifest.candidateRefs.length) return false
+    if (!manifest.batchEvidenceDigest) return false
+    if (manifest.targetProfiles.join(",") !== latestSummary.targetProfiles.join(",")) return false
+
+    const seen = new Set<string>()
+    for (let i = 0; i < count; i++) {
+        const key = manifest.candidateKeys[i]
+        if (seen.has(key)) return false
+        seen.add(key)
+        const digest = manifest.candidateEvidenceDigests[i]
+        if (!digest) return false
+        const entry = byKey.get(key)
+        if (!entry || entry.status !== "MATURE" || entry.latestEvidenceDigest !== digest) return false
+        if (!sameCandidate(manifest.candidateRefs[i], entry.candidateRef)) return false
+    }
+
+    const currentBatchDigest = computeBatchEvidenceDigest(
+        {
+            targetProfiles: latestSummary.targetProfiles,
+            accountWide: latestSummary.accountWide,
+            rosterTrusted: latestSummary.rosterTrusted,
+            rosterSize: latestSummary.candidateCount,
+        },
+        manifest.candidateKeys,
+        (k) => byKey.get(k)?.latestEvidenceDigest ?? null,
+    )
+    return currentBatchDigest === manifest.batchEvidenceDigest
+}
+
 /**
  * Projects approval manifests onto a ledger, so a candidate a human has authorized reads APPROVED.
  *
@@ -270,16 +307,26 @@ const BINDING_APPROVAL_STATUSES: ReadonlySet<ApprovalStatus> = new Set<ApprovalS
  * human decided; keeping them apart means a decision can never be mistaken for a measurement, and
  * revoking a manifest restores the evidence-only view exactly.
  *
- * Only entries the fold left MATURE are promoted. If the evidence moved under an approved manifest,
- * the entry stays BLOCKED or EXPIRED here and the manifest's own revalidation reports it as stale.
+ * A manifest is projected atomically: every candidate in the batch must still be MATURE with its
+ * pinned evidence digest and identity, and the batch digest (including target profiles and roster
+ * size) must still match the latest trusted snapshot. Any drift leaves the manifest unprojected.
  */
 export function applyApprovals(ledger: QuarantineLedger, manifests: readonly TransferApprovalManifest[]): QuarantineLedger {
+    const latestSummary = ledger.snapshots.length > 0 ? ledger.snapshots[ledger.snapshots.length - 1] : null
+    if (!latestSummary || !latestSummary.rosterTrusted || !latestSummary.accountWide || latestSummary.defects.length > 0) return ledger
+
+    const byKey = new Map(ledger.entries.map((e) => [e.candidateKey, e]))
     const approved = new Set<string>()
-    for (const m of manifests) if (BINDING_APPROVAL_STATUSES.has(m.humanApprovalStatus)) for (const key of m.candidateKeys) approved.add(key)
+    for (const m of manifests) {
+        if (!manifestMatchesLedger(m, latestSummary, byKey)) continue
+        for (const key of m.candidateKeys) approved.add(key)
+    }
     if (approved.size === 0) return ledger
 
     const entries = ledger.entries.map((e) =>
-        e.status === "MATURE" && approved.has(e.candidateKey) ? { ...e, status: "APPROVED" as QuarantineStatus, statusReasons: [...new Set([...e.statusReasons, "APPROVED_BY_MANIFEST" as QuarantineStatusReason])].sort() } : e,
+        e.status === "MATURE" && approved.has(e.candidateKey)
+            ? { ...e, status: "APPROVED" as QuarantineStatus, statusReasons: [...new Set([...e.statusReasons, "APPROVED_BY_MANIFEST" as QuarantineStatusReason])].sort() }
+            : e,
     )
     return { ...ledger, entries, counts: countsOf(entries) }
 }
