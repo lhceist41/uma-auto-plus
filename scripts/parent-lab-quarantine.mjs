@@ -26,9 +26,9 @@
 // is exercised by the Jest suite).
 
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
-import { approveManifest, draftApprovalManifest, latestManifests, markStaleIfInvalid, revokeManifest, validateApprovedManifest } from "../src/lib/parentLab/approvalManifest.ts"
+import { approveManifest, draftApprovalManifest, latestManifests, markStaleIfInvalid, projectApprovedLedger, revokeManifest, validateApprovedManifest } from "../src/lib/parentLab/approvalManifest.ts"
 import { validateTransferBatch } from "../src/lib/parentLab/quarantineBatch.ts"
-import { applyApprovals, buildQuarantineLedger, DEFAULT_QUARANTINE_POLICY } from "../src/lib/parentLab/quarantineLedger.ts"
+import { buildQuarantineLedger, DEFAULT_QUARANTINE_POLICY } from "../src/lib/parentLab/quarantineLedger.ts"
 import { buildAdvisorSnapshot, retentionReportsOf } from "../src/lib/parentLab/quarantineSnapshot.ts"
 import { PARENTLAB_QUARANTINE_SCHEMA, PARENTLAB_QUARANTINE_SCHEMA_VERSION, QUARANTINE_STATUSES } from "../src/lib/parentLab/quarantineTypes.ts"
 import { RETENTION_STATES } from "../src/lib/parentLab/retentionTypes.ts"
@@ -319,8 +319,10 @@ function main(argv) {
         return 2
     }
 
-    const ledger = applyApprovals(buildQuarantineLedger(snapshots, DEFAULT_QUARANTINE_POLICY), stored)
-    const latest = snapshots.length > 0 ? (snapshots.find((s) => s.snapshotId === ledger.latestSnapshotId) ?? null) : null
+    const rawLedger = buildQuarantineLedger(snapshots, DEFAULT_QUARANTINE_POLICY)
+    const latestSummary = rawLedger.snapshots.length > 0 ? rawLedger.snapshots[rawLedger.snapshots.length - 1] : null
+    const latest = latestSummary ? ([...snapshots].reverse().find((s) => s.snapshotId === latestSummary.snapshotId && s.digest === latestSummary.digest) ?? null) : null
+    const ledger = projectApprovedLedger(rawLedger, stored, latest)
     const now = opts.now ?? Date.now()
 
     if (opts.ledgerOut) writeFileSync(opts.ledgerOut, `${JSON.stringify({ ...ledger, snapshots: ledger.snapshots }, null, 2)}\n`, "utf8")

@@ -2,11 +2,11 @@
 // keeps an approval from outliving the evidence it was granted on. Fixtures live in
 // ./quarantineFixtures.ts.
 
-import { approveManifest, draftApprovalManifest, latestManifests, markStaleIfInvalid, revokeManifest, validateApprovedManifest } from "../approvalManifest.ts"
+import { approveManifest, draftApprovalManifest, latestManifests, markStaleIfInvalid, projectApprovedLedger, revokeManifest, validateApprovedManifest } from "../approvalManifest.ts"
 import { batchEvidenceDigestOf } from "../quarantineBatch.ts"
 import { applyApprovals, buildQuarantineLedger } from "../quarantineLedger.ts"
 import type { AdvisorSnapshot, QuarantineLedger } from "../quarantineTypes.ts"
-import { FP_A, FP_B, FP_CAND, FP_PEER_B, DAY, eligible, peers, snapshotOf, statusOf, T0 } from "./quarantineFixtures.ts"
+import { FP_A, FP_B, FP_CAND, FP_PEER_A, FP_PEER_B, DAY, eligible, peers, SHARED_CHARACTER, snapshotOf, statusOf, T0 } from "./quarantineFixtures.ts"
 
 describe("PL-R3 approval manifests", () => {
     const SPECS = [eligible({ fp: FP_A }), eligible({ fp: FP_B }), ...peers()]
@@ -180,5 +180,60 @@ describe("PL-R3 approval manifests", () => {
             candidateEvidenceDigests: [approved.candidateEvidenceDigests[0], approved.candidateEvidenceDigests[0]],
         }
         expect(statusOf(applyApprovals(ledger, [duplicated]), FP_A)).toBe("MATURE")
+    })
+
+    it("does not project APPROVED once the last outside carrier of a batch factor is gone", () => {
+        const shared = [{ factorKey: "white:SHARED_RECOVERY", stars: 2 }]
+        const beforeSpecs = [
+            eligible({ fp: FP_A, dominators: [FP_PEER_B], factors: shared }),
+            eligible({ fp: FP_B, dominators: [FP_PEER_B], factors: shared }),
+            { fp: FP_PEER_A, character: SHARED_CHARACTER, factors: shared },
+            { fp: FP_PEER_B, character: SHARED_CHARACTER, factors: [{ factorKey: "stat:SPEED", stars: 3 }] },
+        ]
+        const beforeSnapshots = IDS.map((id, i) => snapshotOf(id, beforeSpecs, { observedAt: T0 + i * DAY }))
+        const beforeLedger = buildQuarantineLedger(beforeSnapshots)
+        const beforeLatest = beforeSnapshots[beforeSnapshots.length - 1]
+
+        const draft = draftApprovalManifest({ ledger: beforeLedger, snapshot: beforeLatest, candidateKeys: [FP_A, FP_B], createdAt: T0 + 4 * DAY }).manifest!
+        const approved = approveManifest({ manifest: draft, ledger: beforeLedger, snapshot: beforeLatest, at: T0 + 5 * DAY }).manifest
+
+        const validProjection = projectApprovedLedger(beforeLedger, [approved], beforeLatest)
+        expect(statusOf(validProjection, FP_A)).toBe("APPROVED")
+        expect(statusOf(validProjection, FP_B)).toBe("APPROVED")
+        expect(validProjection.counts.APPROVED).toBe(2)
+
+        // Replace the outside peer 1-for-1 with a Veteran lacking the shared factor: rosterSize and batch members' digests stay identical.
+        const afterSpecs = [
+            eligible({ fp: FP_A, dominators: [FP_PEER_B], factors: shared }),
+            eligible({ fp: FP_B, dominators: [FP_PEER_B], factors: shared }),
+            { fp: FP_CAND, character: SHARED_CHARACTER, factors: [{ factorKey: "stat:SPEED", stars: 3 }] },
+            { fp: FP_PEER_B, character: SHARED_CHARACTER, factors: [{ factorKey: "stat:SPEED", stars: 3 }] },
+        ]
+        const afterSnapshots = [...beforeSnapshots, snapshotOf("rs-4", afterSpecs, { observedAt: T0 + 3 * DAY })]
+        const afterLedger = buildQuarantineLedger(afterSnapshots)
+        const afterLatest = afterSnapshots[afterSnapshots.length - 1]
+
+        expect(statusOf(afterLedger, FP_A)).toBe("MATURE")
+        expect(statusOf(afterLedger, FP_B)).toBe("MATURE")
+        // Plain ledger-only projection cannot see outside-peer turnover when rosterSize and member digests hold steady.
+        expect(statusOf(applyApprovals(afterLedger, [approved]), FP_A)).toBe("APPROVED")
+        expect(statusOf(applyApprovals(afterLedger, [approved]), FP_B)).toBe("APPROVED")
+
+        const validation = validateApprovedManifest({ manifest: approved, ledger: afterLedger, snapshot: afterLatest })
+        expect(validation.verdict).toBe("BLOCKED")
+        expect(validation.reasons).toContain("BATCH_VALIDATION_FAILED")
+        expect(validation.batchValidation?.rejections.map((r) => r.reason)).toContain("BATCH_REMOVES_LAST_FACTOR_CARRIER")
+
+        const staleProjection = projectApprovedLedger(afterLedger, [approved], afterLatest)
+        expect(statusOf(staleProjection, FP_A)).toBe("MATURE")
+        expect(statusOf(staleProjection, FP_B)).toBe("MATURE")
+        expect(staleProjection.counts.APPROVED).toBe(0)
+
+        // Fails closed when snapshot is missing, older, or shares a scan id with a different digest.
+        expect(statusOf(projectApprovedLedger(beforeLedger, [approved], null), FP_A)).toBe("MATURE")
+        expect(statusOf(projectApprovedLedger(beforeLedger, [approved], beforeSnapshots[0]), FP_A)).toBe("MATURE")
+        const sameIdDifferentDigest = snapshotOf(beforeLatest.snapshotId, afterSpecs, { observedAt: T0 + 2 * DAY })
+        expect(sameIdDifferentDigest.digest).not.toBe(beforeLatest.digest)
+        expect(statusOf(projectApprovedLedger(beforeLedger, [approved], sameIdDifferentDigest), FP_A)).toBe("MATURE")
     })
 })

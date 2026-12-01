@@ -23,7 +23,7 @@
 
 import { contentHash128 } from "./identity.ts"
 import { batchEvidenceDigestOf, validateTransferBatch } from "./quarantineBatch.ts"
-import { ledgerEntry } from "./quarantineLedger.ts"
+import { applyApprovals, ledgerEntry } from "./quarantineLedger.ts"
 import { sameCandidate } from "./quarantineSnapshot.ts"
 import {
     PARENTLAB_QUARANTINE_SCHEMA,
@@ -239,4 +239,19 @@ export function latestManifests(records: readonly TransferApprovalManifest[]): r
     const byId = new Map<string, TransferApprovalManifest>()
     for (const m of records) byId.set(m.approvalId, m)
     return [...byId.values()].sort((a, b) => a.createdAt - b.createdAt || (a.approvalId < b.approvalId ? -1 : 1))
+}
+
+/**
+ * Display-only projection of approved manifests onto a ledger, re-checked against the latest snapshot
+ * so a batch that fails full validation (such as when the last outside carrier of a factor is gone)
+ * no longer reads APPROVED.
+ */
+export function projectApprovedLedger(
+    ledger: QuarantineLedger,
+    manifests: readonly TransferApprovalManifest[],
+    snapshot: AdvisorSnapshot | null,
+): QuarantineLedger {
+    const latestSummary = ledger.snapshots.length > 0 ? ledger.snapshots[ledger.snapshots.length - 1] : null
+    if (!snapshot || !latestSummary || snapshot.snapshotId !== ledger.latestSnapshotId || snapshot.digest !== latestSummary.digest) return ledger
+    return applyApprovals(ledger, manifests, (manifest) => validateApprovedManifest({ manifest, ledger, snapshot }).verdict === "VALID")
 }

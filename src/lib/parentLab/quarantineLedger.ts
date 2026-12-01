@@ -311,7 +311,11 @@ function manifestMatchesLedger(
  * pinned evidence digest and identity, and the batch digest (including target profiles and roster
  * size) must still match the latest trusted snapshot. Any drift leaves the manifest unprojected.
  */
-export function applyApprovals(ledger: QuarantineLedger, manifests: readonly TransferApprovalManifest[]): QuarantineLedger {
+export function applyApprovals(
+    ledger: QuarantineLedger,
+    manifests: readonly TransferApprovalManifest[],
+    isManifestValid?: (manifest: TransferApprovalManifest) => boolean,
+): QuarantineLedger {
     const latestSummary = ledger.snapshots.length > 0 ? ledger.snapshots[ledger.snapshots.length - 1] : null
     if (!latestSummary || !latestSummary.rosterTrusted || !latestSummary.accountWide || latestSummary.defects.length > 0) return ledger
 
@@ -319,6 +323,7 @@ export function applyApprovals(ledger: QuarantineLedger, manifests: readonly Tra
     const approved = new Set<string>()
     for (const m of manifests) {
         if (!manifestMatchesLedger(m, latestSummary, byKey)) continue
+        if (isManifestValid && !isManifestValid(m)) continue
         for (const key of m.candidateKeys) approved.add(key)
     }
     if (approved.size === 0) return ledger
