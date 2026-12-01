@@ -222,8 +222,8 @@ const RacingSettings = () => {
                             />
                             <Text style={styles.inputDescription}>
                                 A race retry uses a free retry or an Alarm Clock you hold. When neither is left, the game offers to buy an Alarm Clock for 10 carats, and this setting decides whether
-                                the bot buys one. The bot retries a lost career goal race while its career retry budget lasts (3 retries, 5 in Trackblazer), and never retries optional races or goals
-                                it passed.
+                                the bot buys one. The bot only retries from the game&apos;s Try Again dialog: a lost career goal race can use the career retry budget (3 retries, 5 in Trackblazer), any
+                                other race where Try Again appears gets at most 1 retry, and the bot never retries a won race or a goal it passed.
                                 {"\n\n"}
                                 <Text style={{ fontWeight: "bold", color: colors.foreground }}>Never</Text>: always cancel and continue the run without retry. Default: never spends carats without
                                 opt-in.

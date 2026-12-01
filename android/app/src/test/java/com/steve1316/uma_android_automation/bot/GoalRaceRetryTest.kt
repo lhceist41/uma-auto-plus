@@ -101,10 +101,10 @@ class GoalRaceRetryTest {
     }
 
     @Nested
-    @DisplayName("optional races and passed goals are never retried")
+    @DisplayName("won races and passed goals are never retried")
     inner class NoOtherRetries {
         @Test
-        fun `the results-screen retry taps are gone, so nothing retries a won race, a passed goal or an optional race`() {
+        fun `the results-screen retry taps are gone, so nothing retries a won race or a passed goal`() {
             // A Trackblazer career tapped retry after G1 wins, then declined its own confirmation: the tap had already counted the retry.
             val racing = source("$botDir/Racing.kt")
             val loop = body(racing, "fun runRaceWithRetries(): Boolean {", "private fun tapRaceDayButton(")
@@ -162,6 +162,7 @@ class GoalRaceRetryTest {
             val page = source("src/pages/RacingSettings/index.tsx")
             assertTrue(page.contains("{ value: \"GoalRaces\", label: \"Goal races only\" }"))
             assertFalse(page.contains("5 per career"))
+            assertFalse(page.contains("never retries optional races"))
             assertFalse(source("src/data/searchConfig.ts").contains("5 per career"))
         }
     }
