@@ -560,6 +560,38 @@ class AdaptiveSkillPolicyTest {
             )
             assertNull(store.affordableCandidate(listOf("Groundwork"), skillPoints = 9999))
 
+            // Partial AFFORDABLE scan that bought nothing must preserve observed entries while suppressing
+            // unseen candidates so the Skills screen does not reopen for the same unbought skill.
+            val affordableStore = PlannedSkillEvidenceStore()
+            affordableStore.recordParse(
+                mapOf("Swinging Maestro" to 342, "Groundwork" to 120),
+                parseTurn = 40,
+                fromAffordableSession = false,
+                confirmedPurchases = emptyList(),
+                scanComplete = true,
+            )
+            affordableStore.markAffordableFired(skillPoints = 150)
+            affordableStore.recordParse(
+                mapOf("Corner Recovery" to 170),
+                parseTurn = 41,
+                fromAffordableSession = true,
+                confirmedPurchases = emptyList(),
+                scanComplete = false,
+            )
+            assertTrue(affordableStore.hasAnyObservation())
+            assertNull(affordableStore.affordableCandidate(listOf("Groundwork", "Corner Recovery"), skillPoints = 500))
+            // A subsequent partial buying session clears suppression without re-inserting Swinging Maestro or Groundwork,
+            // proving observed retained them across the partial no-buy AFFORDABLE scan.
+            affordableStore.recordParse(
+                mapOf("Corner Recovery" to 170),
+                parseTurn = 42,
+                fromAffordableSession = false,
+                confirmedPurchases = listOf("Corner Recovery"),
+                scanComplete = false,
+            )
+            assertEquals("Swinging Maestro" to 342, affordableStore.affordableCandidate(listOf("Swinging Maestro", "Groundwork"), skillPoints = 500))
+            assertEquals("Groundwork" to 120, affordableStore.affordableCandidate(listOf("Groundwork"), skillPoints = 500))
+
             assertFalse(SkillPlan.shouldRecordPlannedSkillEvidence(SkillSpendOutcome.NOTHING_TO_BUY, hasRealParsedRows = false))
             assertFalse(SkillPlan.shouldRecordPlannedSkillEvidence(SkillSpendOutcome.ABORTED_PARSE, hasRealParsedRows = true))
             assertTrue(SkillPlan.shouldRecordPlannedSkillEvidence(SkillSpendOutcome.NOTHING_TO_BUY, hasRealParsedRows = true))
@@ -575,6 +607,64 @@ class AdaptiveSkillPolicyTest {
             val recordBody = src.substring(recordStart, recordEnd)
             assertTrue(recordBody.contains("shouldRecordPlannedSkillEvidence("))
             assertTrue(recordBody.contains("scanComplete = sessionPlanningScanComplete == true"))
+        }
+
+        @Test
+        fun `unreadable SP balance aborts as ABORTED_PARSE instead of coercing to zero or approving Finish`() {
+            val abortedEvidence =
+                FinalizeEvidence(
+                    sessionOutcome = SkillSpendOutcome.ABORTED_PARSE,
+                    trigger = SkillCheckTrigger.CAREER_COMPLETE,
+                    planKey = PLAN_CAREER_COMPLETE,
+                    scanComplete = false,
+                    plannerComplete = false,
+                    confirmationComplete = true,
+                    fallbackAttempted = false,
+                    verifiedRemainingSp = null,
+                    eligibleCandidateCount = 0,
+                    affordableEligibleCandidateCount = 0,
+                    cheapestAffordableEligibleName = null,
+                    cheapestAffordableEligiblePrice = null,
+                    cheapestEligiblePrice = null,
+                    excludedByReason = emptyMap(),
+                    timestampMs = 1000L,
+                )
+            val firstPass =
+                evaluateCareerFinalization(
+                    mode = SkillSpendMode.ADAPTIVE,
+                    detailsSp = null,
+                    evidence = abortedEvidence,
+                    retryUsed = false,
+                )
+            assertEquals(FinalizeDecision.RETRY_SPEND, firstPass.decision)
+            val afterRetry =
+                evaluateCareerFinalization(
+                    mode = SkillSpendMode.ADAPTIVE,
+                    detailsSp = null,
+                    evidence = abortedEvidence,
+                    retryUsed = true,
+                )
+            assertEquals(FinalizeDecision.BLOCK, afterRetry.decision)
+
+            var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+            val rel = "android/app/src/main/java/com/steve1316/uma_android_automation/bot/SkillPlan.kt"
+            while (dir != null && !File(dir, rel).isFile) dir = dir.parentFile
+            val src = File(dir ?: throw AssertionError("$rel not found"), rel).readText().replace("\r\n", "\n")
+            val startFnStart = src.indexOf("fun start(skillPlanName: String? = null, trigger: SkillCheckTrigger? = null): Boolean {")
+            val startFnEnd = src.indexOf("private fun confirmedPurchases(", startFnStart)
+            assertTrue(startFnStart >= 0 && startFnEnd > startFnStart)
+            val startBody = src.substring(startFnStart, startFnEnd)
+            assertFalse(startBody.contains("detectSkillPoints(bitmap) ?: 0"))
+            val spGuardStart = startBody.indexOf("skillList.detectSkillPoints(bitmap) ?: run {")
+            assertTrue(spGuardStart >= 0)
+            val spGuardEnd = startBody.indexOf("\n                }", spGuardStart)
+            assertTrue(spGuardEnd > spGuardStart)
+            val spGuardBody = startBody.substring(spGuardStart, spGuardEnd)
+            assertTrue(spGuardBody.contains("SkillSpendOutcome.ABORTED_PARSE"))
+            assertTrue(spGuardBody.contains("spBefore = null"))
+            assertTrue(spGuardBody.contains("spAfter = null"))
+            assertTrue(spGuardBody.contains("skillList.cancelAndExit()"))
+            assertTrue(spGuardBody.contains("return shouldReturnHandledOnAbort(effectiveTrigger)"))
         }
     }
 

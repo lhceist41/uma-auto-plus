@@ -1866,7 +1866,19 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
             if (USE_MOCK_DATA) {
                 MOCK_SKILL_POINTS
             } else {
-                skillList.detectSkillPoints(bitmap) ?: 0
+                skillList.detectSkillPoints(bitmap) ?: run {
+                    MessageLog.e(TAG, "[ERROR] start:: Failed to detect Skill Points. Aborting...")
+                    recordSkillSpend(
+                        SkillSpendOutcome.ABORTED_PARSE,
+                        effectiveTrigger,
+                        resolvedPlanKey,
+                        skillPlanSettings,
+                        spBefore = null,
+                        spAfter = null,
+                    )
+                    skillList.cancelAndExit()
+                    return shouldReturnHandledOnAbort(effectiveTrigger)
+                }
             }
 
         // Mid-career cannot-afford early exit (42 is upstream's approximation, never consumed by the finalization

@@ -300,7 +300,7 @@ internal class PlannedSkillEvidenceStore {
      * Updates observations from one parsed skill screen; failed parses must not call this. Only a complete scan
      * ([scanComplete] = true) replaces prior observations, so a partial scan never erases unseen skills while still
      * recording confirmed purchases and any newly seen prices. An AFFORDABLE session that bought nothing suppresses
-     * the skills it saw until a non-AFFORDABLE complete parse or a buying session clears it.
+     * all currently observed skills until a non-AFFORDABLE complete parse or a buying session clears it.
      */
     fun recordParse(
         availableWithPrices: Map<String, Int>,
@@ -318,7 +318,9 @@ internal class PlannedSkillEvidenceStore {
         }
         for (name in confirmedPurchases) observed.remove(name)
         if (fromAffordableSession && confirmedPurchases.isEmpty()) {
-            suppressed.addAll(if (scanComplete) observed.keys else availableWithPrices.keys)
+            // Suppress all currently observed skills even on a partial scan so an unseen trigger candidate
+            // cannot immediately reopen the Skills screen again; observed itself still keeps unseen entries.
+            suppressed.addAll(observed.keys)
         } else if (scanComplete || confirmedPurchases.isNotEmpty()) {
             suppressed.clear()
         }
