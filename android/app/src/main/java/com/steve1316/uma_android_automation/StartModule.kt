@@ -1761,6 +1761,10 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
     @Volatile
     private var nextRunCareerLaunched = false
 
+    /** Set with [nextRunCareerLaunched] when that navigation also picked the run's scenario at Scenario Select; the next [runSingleGame] consumes it. */
+    @Volatile
+    private var nextRunScenarioPicked = false
+
     /**
      * Runs a single Game instance on a background thread and returns its TaskResult.
      *
@@ -1772,11 +1776,12 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         gameLoadingStalled = false
         val careerInFlight = nextRunCareerInFlight.also { nextRunCareerInFlight = false }
         val careerLaunched = nextRunCareerLaunched.also { nextRunCareerLaunched = false }
+        val scenarioPicked = nextRunScenarioPicked.also { nextRunScenarioPicked = false }
 
         val botThread =
             Thread {
                 try {
-                    val entryPoint = Game(context, selection, careerInFlight, careerLaunched)
+                    val entryPoint = Game(context, selection, careerInFlight, careerLaunched, scenarioPicked)
                     entryPoint.memoryLog.gameStart()
                     try {
                         taskResult = entryPoint.start()
@@ -2395,6 +2400,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 rotationResyncPrevIndex = -1
                 queueCurrentRun = 1
                 nextRunCareerLaunched = false
+                nextRunScenarioPicked = false
                 setRotationSwitchPending(context, false)
 
                 // Reset the log stream mute to ensure logs for the new run are broadcasted.
@@ -2672,6 +2678,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 // Resume re-entered a career already in the slot, so the first run carries it on.
                                 if (navResult.careerResumed) resumeReEntersCareer = true
                                 nextRunCareerLaunched = navResult.careerLaunched
+                                nextRunScenarioPicked = navResult.scenarioPicked
                             }
                         } else if (coldStartNavigator != null) {
                             // Not confirmed on Home: assume a career already exists, as the unconditional
@@ -3126,6 +3133,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             attachCareerEndSparks(ledger, i, runCareerEndSeq)
                             if (navResult.careerResumed) previousRunLeftCareer = true
                             nextRunCareerLaunched = navResult.success && navResult.careerLaunched
+                            nextRunScenarioPicked = navResult.success && navResult.scenarioPicked
 
                             if (skipsTrainee(navResult, rotation) && CareerLaunchNavigator(context).use { it.backOutToHome() }) {
                                 MessageLog.w(TAG, "[QUEUE] Run ${i + 1} cannot start its trainee (${navResult.reasonKey}): ${navResult.failureReason} Back on the home screen; the run's own launch records the skip.")

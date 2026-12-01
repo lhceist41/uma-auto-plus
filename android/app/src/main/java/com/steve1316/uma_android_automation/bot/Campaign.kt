@@ -486,7 +486,7 @@ abstract class Campaign(game: Game) : Task(game) {
      * else leaves it to the next main-screen pass, where a missing button is judged.
      */
     private fun checkRaceDayCareerScenario() {
-        if (bCareerScenarioChecked || game.careerLaunched) return
+        if (bCareerScenarioChecked || game.careerScenarioPicked) return
         val first = scenariosOnScreen()
         val second =
             if (game.scenario in first || first.isEmpty()) {
@@ -3295,7 +3295,7 @@ abstract class Campaign(game: Game) : Task(game) {
 
         if (!bCareerScenarioChecked) {
             bCareerScenarioChecked = true
-            if (!game.careerLaunched && !checkReEnteredCareerScenario()) {
+            if (!game.careerScenarioPicked && !checkReEnteredCareerScenario()) {
                 bCareerScenarioChecked = false
                 return false
             }

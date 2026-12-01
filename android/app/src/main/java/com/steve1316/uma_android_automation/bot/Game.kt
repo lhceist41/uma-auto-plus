@@ -91,10 +91,21 @@ import kotlin.intArrayOf
  *   queue's resumed in-flight career, or a run played again after an error), so its start never
  *   reads a Skip pill as the launch Quick Mode prompt.
  * @property careerLaunched True when the navigation before this run started its career.
+ * @property careerScenarioPicked True when that navigation also picked the run's scenario at Scenario Select.
  */
-class Game(val myContext: Context, val diagnosticSelection: DebugTestGate.Selection? = null, val careerInFlight: Boolean = false, careerLaunched: Boolean = false) {
-    /** False when this run plays a career it did not start (a resume, a retry, or a Start on a career in progress); its scenario is checked at its first career screen. */
+class Game(
+    val myContext: Context,
+    val diagnosticSelection: DebugTestGate.Selection? = null,
+    val careerInFlight: Boolean = false,
+    careerLaunched: Boolean = false,
+    careerScenarioPicked: Boolean = false,
+) {
+    /** False when this run plays a career it did not start (a resume, a retry, or a Start on a career in progress). */
     var careerLaunched: Boolean = careerLaunched
+        private set
+
+    /** False when no navigation of this run picked its career's scenario (a resume, or a launch begun past Scenario Select); its scenario is checked at its first career screen. */
+    var careerScenarioPicked: Boolean = careerScenarioPicked
         private set
 
     /** The current Android notification message to display. */
@@ -1150,6 +1161,7 @@ class Game(val myContext: Context, val diagnosticSelection: DebugTestGate.Select
                     )
                 }
                 if (navResult.careerLaunched) careerLaunched = true
+                if (navResult.scenarioPicked) careerScenarioPicked = true
                 MessageLog.i(TAG, "[INFO] Auto-navigation complete. Bot is now on the training menu.")
                 wait(2.0)
             }

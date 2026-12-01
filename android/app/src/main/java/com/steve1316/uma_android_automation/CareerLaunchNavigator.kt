@@ -244,6 +244,12 @@ internal fun backToTraineeSelect(traineeOwed: Boolean, backsPressed: Int): Boole
 internal fun launchesNewCareer(finalizeToHome: Boolean, homeSeen: Boolean): Boolean = !finalizeToHome && homeSeen
 
 /**
+ * Whether a launch proves its career's scenario: only one that advanced Scenario Select on the run's scenario and then latched. A launch
+ * begun past Scenario Select never read the game's preselected scenario, and a resume's in-career Skip pill latches with no pick at all.
+ */
+internal fun launchPickedScenario(careerLaunchInitiated: Boolean, scenarioSelectAdvanced: Boolean): Boolean = careerLaunchInitiated && scenarioSelectAdvanced
+
+/**
  * Logo checks on Scenario Select for a carousel the bot has [knownCards] logos for: a full cycle with room for two cards a game update
  * added before their logos exist here, plus one re-check for a misread or a chevron tap that did not page.
  */
@@ -303,6 +309,8 @@ data class NavigationResult(
     val careerResumed: Boolean = false,
     /** True when the navigation started a new career itself rather than resuming one. */
     val careerLaunched: Boolean = false,
+    /** True when that career started after this navigation picked the run's scenario at Scenario Select, which proves its scenario. */
+    val scenarioPicked: Boolean = false,
 )
 
 /**
@@ -793,6 +801,9 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
     // verifyRotationTrainee.
     private var careerLaunchInitiated: Boolean = false
 
+    /** True once Scenario Select advanced on the run's scenario in this navigation ([launchPickedScenario]). Reset per navigate(), a start over included. */
+    private var scenarioSelectAdvanced: Boolean = false
+
     // The dialog detectScreenState saw for DIALOG_HANDLED, and the outage it belongs to. A new
     // budget per navigate(); the start time bounds retries by StartModule's navigation deadline.
     private var pendingBetweenRunDialog: BetweenRunDialog? = null
@@ -1072,6 +1083,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         lineageCaptureAttempted = false
         careerLaunchInitiated = false
         newCareerLaunched = false
+        scenarioSelectAdvanced = false
         borrowDuplicateReplacements = 0
         borrowExcludedCharacters.clear()
         lastBorrowPickEntry = null
@@ -1613,7 +1625,12 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
 
             when (transitionResult) {
                 is TransitionResult.Success -> {
-                    return NavigationResult(success = true, lastDetectedState = currentState.name, careerLaunched = careerLaunchInitiated)
+                    return NavigationResult(
+                        success = true,
+                        lastDetectedState = currentState.name,
+                        careerLaunched = careerLaunchInitiated,
+                        scenarioPicked = launchPickedScenario(careerLaunchInitiated, scenarioSelectAdvanced),
+                    )
                 }
                 is TransitionResult.Continue -> {
                     waitSafe(1.5)
@@ -10168,6 +10185,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             }
             if (step == ScenarioCarouselStep.ADVANCE) {
                 MessageLog.i(TAG, "[NAV] Scenario Select shows \"$target\". Advancing to trainee setup.")
+                scenarioSelectAdvanced = true
                 if (ButtonNext.click(iu)) {
                     awaitScenarioSelectLeft()
                     return TransitionResult.Continue
