@@ -15,17 +15,25 @@ New releases start with a one-line summary, then list what you need to do, what 
 - **Rewards and Club:** Buy the Daily Sales selects every item as soon as the list opens instead of scrolling through it first, since Daily Sales items always cost Monies. It still buys nothing if the total cannot be read or is more than the Monies you hold.
 - **Training:** when Speed's failure chance is over every limit, the bot now reads the other trainings before resting, so one within its limit (usually Wit) can still be trained. It rests only when none is, except before a long goal race as described below.
 - **Training:** from the Classic year (in Unity Cup, from the Senior year), a trainee heading for a 3000m or longer goal race who is still short of the Stamina it needs now rests when tiredness puts Stamina training over the failure chance limit, instead of training something else, as long as the race is at least two turns away.
+- **Training:** the 3200m goal Stamina floor now aims for 550 unless the trainee owns a distance- and surface-matching recovery skill (450 with one), ramps from half 20 turns out, and skips Trackblazer.
+- **Skills:** "Track Surface for Skills" now defaults to "Auto (Trainee Surface)", matching the trainee's dominant surface so turf trainees skip Dirt skills during normal and default career-end Rank buying.
+- **Racing:** the Alarm Clock policy text now explains that retries only come from Try Again, using the career budget on lost goal races and at most one retry otherwise.
 - **Team Trials:** with the opponent setting on Bottom or Random, an opponent showing the "With Every Win!" bonus is picked instead. Top and Middle keep their row.
 - **Grand Concert:** when buying a technique, the bot prefers one that keeps the next song affordable, and the "buy nothing before the concert" hold now applies on the concert turn instead of the turn before.
-- **Errors:** a Session Error in a career or a daily mode, a Carat purchase or age check prompt, and a preset whose scenario this version does not play now stop the bot with a reason that says what to do. It taps nothing on the first two.
-- **Errors:** the game's Data Update prompt, shown when new game data is out, now stops the bot with its own reason, during a career and between runs. The bot taps nothing: tap Title Screen in the game, let the download finish, then press Start.
+- **Errors:** Session Errors, Carat purchase or age check prompts (also in Daily Extras and Daily Legend Race), and unplayable scenarios now stop the bot with a clear reason and tap nothing on prompts.
+- **Errors:** the game's Data Update prompt now stops the bot during careers, between runs, and in Daily Extras and Daily Legend Race, tapping nothing so you can tap Title Screen yourself.
 - **Settings:** Export leaves out every bundled reference table, scenario events included.
+- **Settings:** Import preview hides Discord tokens and pairing codes and updates older backups before showing differences, so older files do not show false changes or expose secrets.
 
 ### Fixed
 
 - **Training:** the failure chance is read from the selected training's own bubble, and a training whose failure chance cannot be read is skipped instead of taking another training's value.
 - **Team Trials:** during the weekly tallying period, when Team Race is greyed out on two frames in a row, Team Trials ends for that run and the Legend Race and Daily Extras still follow, instead of the bot tapping the dead button until it stopped with an error.
 - **Grand Concert:** songs are counted for the right concert cycle and Lessons visits get the right turn, also when a step moves the turn before the date is read, and a later date read corrects a no-buy mark that would have skipped the next visit.
+- **Grand Concert:** buying a song mid-visit now updates the current concert cycle right away instead of keeping outdated turn counts.
+- **Trackblazer:** conserving a Good-Luck Charm no longer blocks energy items, and high-failure trainings are rechecked before spending Megaphones or Ankle Weights when no charm is planned or one fails to apply.
+- **Trackblazer:** item confirmation now verifies both taps before updating inventory, rejected training picks no longer wipe failure checks before a fallback training, and Reset Whistle picks also check skipped trainings.
+- **Trackblazer:** duplicate items in the shop priority list no longer distort inventory limits.
 - **Run Queue:** between careers the bot no longer takes the Missions screens for Home, and it taps the Home tab to leave them and other menu screens with the bottom bar, such as Event Missions and the Veteran Roster. On an unrecognised screen it restarts the accessibility service unless it saw its own tap arrive.
 - **Run Queue:** a stop the bot requests while it is still setting up a run is reported as that stop with its reason instead of as an unhandled exception.
 - **Run Queue:** when the game stays on its loading or Connecting screen for 10 minutes with no error, the queue now pauses at that run and says to close the game fully and open it again (or restart the emulator or device if it stays stuck), then press Start. Before, the bot waited another 10 minutes, went on to the next run and tapped the frozen screen until the queue stopped with an unrelated reason.
@@ -34,16 +42,27 @@ New releases start with a one-line summary, then list what you need to do, what 
 - **Rewards and Club:** the Shop button on Home is found on the 2nd Anniversary "Special Shop!" layout, which covers its "Shop" label.
 - **Profiles:** renaming the active profile keeps it selected and active.
 - **Careers:** a game that froze on the main career screen is now restarted (still at most twice per run) instead of the bot looping or stopping with a request to rest in the game. On Android 14 and newer the bot can still only bring it to the front once. When the same turn keeps coming back without progress, the bot stops the queue with a reason that names the turn.
+- **Careers:** Stop before Finals and Stop at Date now fire on mandatory race days (including Turn 72 goal races and the Unity Cup final) instead of racing first, and resuming continues cleanly.
+- **Careers:** scenario mismatch checks now run after resumed launches, launches starting past Scenario Select, and race-day re-entries, catching wrong-scenario careers before playing a turn.
+- **Skills:** Optimize Skills and skill filters now require matching all chosen distance, style and surface preferences together, and skills whose buy tap the game refused are skipped during career-end replanning.
+- **Skills:** unreadable skill points no longer end buying early as zero SP, unreadable skill rows no longer finish skill buying early, and failed critical-race scans no longer loop on one turn.
 - **Racing:** a race planned as mandatory in the Racing Plan is now entered by name even with fan farming off or in the Junior Year, instead of the bot's usual pick (rival first, then prediction, then fans). If the planned race is not on the list, the bot skips racing that turn. Force Racing still comes first, and with fan farming off so does an unmet fan goal near its deadline. Races picked by the usual selection now show their real name and grade in the log instead of no name and OP, so the Alarm Clock options "G1 only" and "G1 + Twinkle Star Climax finale" can now also buy an Alarm Clock to retry such a G1 race when it is lost (default still Never).
+- **Racing:** extra races now respect the G1 trophy gate (including in Grand Concert) and Trackblazer's Finals, Summer and locked-race guards, and Pre-OP or blank race filters no longer drop eligible races.
+- **Racing:** mandatory planned races now verify which race row was actually tapped before recording its grade, fans and log line, preventing a mis-tapped G3 from triggering a G1-only Alarm Clock retry.
+- **Racing:** Extra Race fan counts now reconcile stray digits against the current turn's race catalog, preferring the fewest changes so misread numbers no longer outscore higher-fan races.
 - **Daily Races and Rewards:** Daily Races no longer stops on the login reward screens (such as the Anniversary Countdown and Login Bonus) when the daily reset comes during a run: it skips them and carries on, and so does Daily Extras on its way back to Home. When Collect All in Missions earns an outfit, the bot closes the "Obtain Outfit" popup, counts the tab as collected and goes on to the other tabs. Not yet seen live.
 - **Run Queue:** Home and the "Delay Between Runs" text now say that the wait between two runs normally comes after the next career has started. To stop before the next career starts, use Stop after this career.
 - **Run Queue:** in a trainee rotation queue, the settings list printed at the start of each run's log now shows that run's trainee preset and scenario instead of the settings on the Settings page.
+- **Run Queue:** single-run stops now show their real stop reason (including recovery failures, loading stalls, finals/date stops and post-career Rewards and Club prompts) without showing rotation advice or hiding errors.
+- **Run Queue:** switching between two outfits of the same character in a trainee rotation now updates the expected trainee name, and rotation launches verify the picked scenario matches the slot.
 - **Run Queue:** when starting a career, the trainee search now reads the whole trainee list on large rosters instead of stopping after about 55 trainees, and says so when a list is too long to finish in one launch. If you own the trainee only in an outfit that has its own preset, the stop now says so and names that preset, instead of blaming name matching.
+- **Settings:** partial loads and imports no longer alter default settings, rapid saves stay in order, and active preset labels, numeric profile names and pairing codes survive app restarts.
 
 ### Presets and game data
 
 - **Game data and new presets:** Shinko Windy (Wicked Punk) is in, so the bot knows her events, objectives and Grand Concert fan goals, and she has research-graded presets for all four scenarios (464 presets across 116 trainee cards). She runs as a dirt Mile Pace Chaser: her URA Finale preset races dirt from Junior on for the 3000 fans due at the start of her Classic year and aims at the four dirt Mile G1s her secret event asks for. Unity Cup and Trackblazer show a caution for her turf F aptitude.
-- **URA Finale and Grand Concert presets:** Eishin Flash, Inari One, Air Shakur and Biwa Hayahide (every card) now aim sparks at Speed and Stamina, so they build enough Stamina in time for their 3200m Tenno Sho (Spring) goal. Their URA Finale presets and Biwa Hayahide's Grand Concert presets also train Stamina second, and Inari One's Stamina target rises from 600 to 800.
+- **3200m goal presets:** Eishin Flash, Inari One, Air Shakur and Biwa Hayahide (every card) now aim sparks at Speed and Stamina for Tenno Sho (Spring) in URA Finale, Unity Cup and Grand Concert.
+- **3200m goal presets:** their URA Finale and Unity Cup presets (plus Biwa Hayahide in Grand Concert) also train Stamina second, and Inari One's Stamina target rises to 800.
 
 ## [1.9.0] - 2026-11-17
 
