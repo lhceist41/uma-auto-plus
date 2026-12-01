@@ -31,6 +31,7 @@ import com.steve1316.uma_android_automation.components.ButtonUseTrainingItems
 import com.steve1316.uma_android_automation.components.DialogConfirmUse
 import com.steve1316.uma_android_automation.components.DialogExchangeComplete
 import com.steve1316.uma_android_automation.components.DialogInterface
+import com.steve1316.uma_android_automation.components.DialogTrainingItems
 import com.steve1316.uma_android_automation.components.DialogUtils
 import com.steve1316.uma_android_automation.components.IconGoalRibbon
 import com.steve1316.uma_android_automation.components.IconRaceDayRibbon
@@ -128,6 +129,9 @@ class Trackblazer(game: Game) : Campaign(game) {
 
     /** Whether the Reset Whistle has been used this turn. */
     private var bUsedWhistleToday: Boolean = false
+
+    /** Set when a failed item-confirm cleanup leaves the Training Items / Confirm Use dialog open; stops further item use this turn without confirming. */
+    private var bStopItemUseThisTurn: Boolean = false
 
     /** Whether the Good-Luck Charm has been used this turn. */
     private var bUsedCharmToday: Boolean = false
@@ -375,7 +379,12 @@ class Trackblazer(game: Game) : Campaign(game) {
             }
 
             "confirm_use" -> {
-                result.dialog.ok(game.imageUtils)
+                if (shouldConfirmUseDialog(explicitConfirmUse = (dialog === DialogConfirmUse))) {
+                    result.dialog.ok(game.imageUtils)
+                } else {
+                    MessageLog.w(TAG, "[WARN] handleDialogs:: Unexpected Confirm Use dialog detected; cancelling without spending items.")
+                    result.dialog.close(game.imageUtils)
+                }
             }
 
             "shop" -> {
@@ -680,6 +689,10 @@ class Trackblazer(game: Game) : Campaign(game) {
                 // Skip OP, Pre-debut, and Maiden races as hammers provide no benefit for those grades.
                 if (raceData.grade == RaceGrade.G1 || raceData.grade == RaceGrade.G2 || raceData.grade == RaceGrade.G3) {
                     useRaceItems(raceData.grade, raceData.fans)
+                    if (bStopItemUseThisTurn && isItemDialogStillOpen()) {
+                        MessageLog.w(TAG, "[WARN] handleRaceEvents:: Item dialog remained open after race item cleanup; deferring race tap.")
+                        return false
+                    }
                 } else {
                     MessageLog.i(TAG, "[TRACKBLAZER] Non-G1/G2/G3 race detected (${raceData.grade}). Skipping race item usage.")
                 }
@@ -730,6 +743,7 @@ class Trackblazer(game: Game) : Campaign(game) {
         bUsedWhistleToday = false
         bUsedCharmToday = false
         bUsedHammerToday = false
+        bStopItemUseThisTurn = false
         bIsIrregularTraining = false
         bHasCheckedIrregularTrainingThisTurn = false
         bCompletedTrainingThisTurn = false
@@ -806,6 +820,11 @@ class Trackblazer(game: Game) : Campaign(game) {
     }
 
     override fun decideNextAction(): MainScreenAction {
+        if (bStopItemUseThisTurn && isItemDialogStillOpen()) {
+            MessageLog.w(TAG, "[WARN] decideNextAction:: Item dialog is still open after failed cleanup; deferring to dialog dismissal.")
+            return MainScreenAction.NONE
+        }
+
         // Summer Training: Train during July and August in Classic/Senior.
         if (date.isSummer() && !(racing.skipSummerTrainingForAgenda && racing.enableUserInGameRaceAgenda)) {
             if (bCompletedTrainingThisTurn) {
@@ -853,7 +872,7 @@ class Trackblazer(game: Game) : Campaign(game) {
         // -30 stat penalty. Energy items were already attempted in onMainScreenEntry().
         // However, if a Good-Luck Charm is available, allow training analysis since the charm
         // can bypass high failure chances that come with low energy.
-        val hasCharmAvailable = !bUsedCharmToday && (currentInventory["Good-Luck Charm"] ?: 0) > 0
+        val hasCharmAvailable = !bUsedCharmToday && !bStopItemUseThisTurn && (currentInventory["Good-Luck Charm"] ?: 0) > 0
         if (trainee.energy <= 10 && consecutiveRaceCount >= 3 && !hasCharmAvailable) {
             // A skipped agenda race costs more than the -30 low-energy penalty.
             if (isRaceCommitmentTurn()) {
@@ -863,7 +882,7 @@ class Trackblazer(game: Game) : Campaign(game) {
             }
             // Before resting, attempt to use a conserved energy item for emergency race recovery.
             val conserveItem = energyItemConservationOrder.firstOrNull { (currentInventory[it] ?: 0) > 0 }
-            if (conserveItem != null) {
+            if (conserveItem != null && !bStopItemUseThisTurn) {
                 MessageLog.i(
                     TAG,
                     "[TRACKBLAZER] Energy is low (${trainee.energy}%) with $consecutiveRaceCount consecutive races. Using conserved $conserveItem for emergency recovery.",
@@ -873,8 +892,7 @@ class Trackblazer(game: Game) : Campaign(game) {
                     val itemsUsed = shopList.useSpecificItems(listOf(conserveItem), reason = "Emergency race recovery to avoid -30 stat penalty.")
                     bForceUseReservedItem = false
                     if (itemsUsed.isEmpty()) {
-                        ButtonClose.click(game.imageUtils)
-                        game.wait(game.dialogWaitDelay)
+                        closeItemDialogOrStopTurn()
                     } else if (confirmAndCloseItemDialog(itemsUsed.size)) {
                         itemsUsed.forEach { (name, _) ->
                             val gain = energyGains[name] ?: 0
@@ -885,6 +903,10 @@ class Trackblazer(game: Game) : Campaign(game) {
                         }
                         traceItemsUsed(itemsUsed)
                     }
+                }
+                if (bStopItemUseThisTurn && isItemDialogStillOpen()) {
+                    MessageLog.w(TAG, "[WARN] decideNextAction:: Item dialog remained open after emergency recovery cleanup; deferring to dialog dismissal.")
+                    return MainScreenAction.NONE
                 }
 
                 if (trainee.energy > 10) {
@@ -922,7 +944,7 @@ class Trackblazer(game: Game) : Campaign(game) {
                     game.wait(game.dialogWaitDelay)
 
                     val isIrregularEvaluation = true
-                    val hasCharm = !bUsedCharmToday && (currentInventory["Good-Luck Charm"] ?: 0) > 0
+                    val hasCharm = !bUsedCharmToday && !bStopItemUseThisTurn && (currentInventory["Good-Luck Charm"] ?: 0) > 0
                     training.analyzeTrainings(mapOf("ignoreFailureChance" to hasCharm, "isIrregularEvaluation" to isIrregularEvaluation))
 
                     val bestTraining = training.recommendTraining(isIrregularEvaluation = isIrregularEvaluation)
@@ -1374,27 +1396,49 @@ class Trackblazer(game: Game) : Campaign(game) {
         }
     }
 
+    /** Re-checks the current screen to see whether the Confirm Use or Training Items dialog is still open. */
+    private fun isItemDialogStillOpen(): Boolean {
+        val bitmap = game.imageUtils.getSourceBitmap()
+        if (ButtonUseTrainingItems.check(game.imageUtils, sourceBitmap = bitmap) ||
+            ButtonConfirmUse.check(game.imageUtils, sourceBitmap = bitmap)
+        ) {
+            return true
+        }
+        val name = DialogUtils.getDialog(game.imageUtils, bitmap = bitmap)?.name
+        return name == DialogConfirmUse.name || name == DialogTrainingItems.name
+    }
+
+    /** Closes the Training Items dialog, or stops item use for this turn if the dialog stays open after a failed close. */
+    private fun closeItemDialogOrStopTurn(tries: Int = 5) {
+        if (ButtonClose.click(game.imageUtils, tries = tries)) {
+            game.wait(game.dialogWaitDelay)
+        } else if (isItemDialogStillOpen()) {
+            bStopItemUseThisTurn = true
+            MessageLog.w(TAG, "[WARN] closeItemDialogOrStopTurn:: Training Items dialog remained open after failed close; stopping item use for this turn without confirming.")
+        }
+    }
+
     /**
      * Confirms the usage of items and closes the Training Items dialog.
      *
      * @param itemsUsedCount The number of items used during this pass to determine the animation delay.
-     * @return False if Confirm Use was greyed out or either confirmation click failed and the dialog was closed without applying items.
+     * @return False if Confirm Use was greyed out or either confirmation click failed without applying items.
      */
     private fun confirmAndCloseItemDialog(itemsUsedCount: Int = 1): Boolean {
         if (ButtonConfirmUse.checkDisabled(game.imageUtils) == true) {
             MessageLog.w(TAG, "[WARN] confirmAndCloseItemDialog:: Confirm Use is greyed out, so no item was queued. Closing the dialog without confirming.")
-            ButtonClose.click(game.imageUtils)
-            game.wait(game.dialogWaitDelay)
+            closeItemDialogOrStopTurn()
             return false
         }
         MessageLog.i(TAG, "[TRACKBLAZER] Confirming usage of $itemsUsedCount items.")
-        val confirmed =
+        val outcome =
             confirmItemDialogClicks(
                 clickConfirmUse = { ButtonConfirmUse.click(game.imageUtils, tries = 5) },
                 clickUseItems = { ButtonUseTrainingItems.click(game.imageUtils, tries = 5) },
                 waitDialog = { game.wait(game.dialogWaitDelay) },
                 clickCancel = { ButtonCancel.click(game.imageUtils, tries = 5) },
                 clickClose = { ButtonClose.click(game.imageUtils, tries = 5) },
+                isItemDialogOpen = { isItemDialogStillOpen() },
                 onConfirmUseFailed = {
                     MessageLog.w(TAG, "[WARN] confirmAndCloseItemDialog:: Failed to click Confirm Use. Closing the dialog without confirming.")
                 },
@@ -1402,7 +1446,15 @@ class Trackblazer(game: Game) : Campaign(game) {
                     MessageLog.w(TAG, "[WARN] confirmAndCloseItemDialog:: Failed to click Use Training Items. Cancelling confirmation and closing dialog.")
                 },
             )
-        if (!confirmed) return false
+        when (outcome) {
+            ItemDialogConfirmOutcome.CONFIRMED -> Unit
+            ItemDialogConfirmOutcome.CLOSED_WITHOUT_CONFIRMING -> return false
+            ItemDialogConfirmOutcome.DIALOG_STILL_OPEN -> {
+                bStopItemUseThisTurn = true
+                MessageLog.w(TAG, "[WARN] confirmAndCloseItemDialog:: Item dialog is still open after failed cleanup; stopping item use for this turn without confirming.")
+                return false
+            }
+        }
 
         // Lengthy delay here for the animation to finish.
         // We increase the delay by a second for each additional item to be used after 3 items.
@@ -1520,7 +1572,7 @@ class Trackblazer(game: Game) : Campaign(game) {
                     usedCharmToday = bUsedCharmToday,
                     day = date.day,
                     failureChance = failChance,
-                    charmCount = currentInventory["Good-Luck Charm"] ?: 0,
+                    charmCount = if (bStopItemUseThisTurn) 0 else currentInventory["Good-Luck Charm"] ?: 0,
                     conserveTrainingEffectItems = shouldConserveTrainingEffectItems(trainingSelected, trainee),
                 )
             if (!charmPlanned) {
@@ -1557,9 +1609,17 @@ class Trackblazer(game: Game) : Campaign(game) {
             if (date.day >= 13 && trainingSelected != null) {
                 useItems(trainee, trainingSelected, requireCharmForTraining = irregularRequireCharm)
             }
+            if (bStopItemUseThisTurn && isItemDialogStillOpen()) {
+                bIsIrregularTraining = false
+                return false
+            }
             trainingSelected = revalidateIfUncharmed(trainingSelected, irregularExceededLimit, irregularFail, isIrregularEvaluation = true)
             if (date.day >= 13 && irregularRequireCharm && !bUsedCharmToday && trainingSelected != null) {
                 useItems(trainee, trainingSelected)
+            }
+            if (bStopItemUseThisTurn && isItemDialogStillOpen()) {
+                bIsIrregularTraining = false
+                return false
             }
 
             if (trainingSelected != null) {
@@ -1585,7 +1645,7 @@ class Trackblazer(game: Game) : Campaign(game) {
         game.wait(0.5)
 
         // Initial Training Analysis.
-        val hasCharm = date.day >= 13 && !bUsedCharmToday && (currentInventory["Good-Luck Charm"] ?: 0) > 0
+        val hasCharm = date.day >= 13 && !bUsedCharmToday && !bStopItemUseThisTurn && (currentInventory["Good-Luck Charm"] ?: 0) > 0
         training.analyzeTrainings(mapOf("ignoreFailureChance" to hasCharm))
         var trainingSelected: StatName? = training.recommendTraining()
         if (trainingSelected != null && training.lastSelectionSource != SelectionSource.ANALYSIS) {
@@ -1600,15 +1660,17 @@ class Trackblazer(game: Game) : Campaign(game) {
         if (date.day >= 13 && trainingSelected != null) {
             useItems(trainee, trainingSelected, requireCharmForTraining = initialRequireCharm)
         }
+        if (bStopItemUseThisTurn && isItemDialogStillOpen()) return false
         trainingSelected = revalidateIfUncharmed(trainingSelected, initialExceededLimit, initialFail)
         if (date.day >= 13 && initialRequireCharm && !bUsedCharmToday && trainingSelected != null) {
             useItems(trainee, trainingSelected)
         }
+        if (bStopItemUseThisTurn && isItemDialogStillOpen()) return false
 
         // Reset Whistle Check: Use if recommendations are poor.
         // We define "poor" as no training being selected or certain other conditions.
         // Block whistling during irregular training evaluations, and after a read that stopped early: no selection then says nothing about the trainings.
-        if (date.day >= 13 && !bUsedWhistleToday && trainingSelected == null && !bIsIrregularTraining && !training.needsEnergyRecovery && training.analysisCompleted) {
+        if (date.day >= 13 && !bUsedWhistleToday && trainingSelected == null && !bIsIrregularTraining && !training.needsEnergyRecovery && training.analysisCompleted && !bStopItemUseThisTurn) {
             val hasWhistle = (currentInventory["Reset Whistle"] ?: 0) > 0
 
             // Below NORMAL mood a reshuffle won't recover the capped gains, so refuse the Whistle if enough non-blacklisted trainings are already low-gain (0 -> 3-of-5, 1 -> 2-of-4, 2+ -> 1).
@@ -1643,7 +1705,7 @@ class Trackblazer(game: Game) : Campaign(game) {
                         bUsedWhistleToday = true
 
                         // Re-analyze after shuffle using live charm stock (the initial item pass may have cleared a phantom charm).
-                        val hasCharmForWhistle = date.day >= 13 && !bUsedCharmToday && (currentInventory["Good-Luck Charm"] ?: 0) > 0
+                        val hasCharmForWhistle = date.day >= 13 && !bUsedCharmToday && !bStopItemUseThisTurn && (currentInventory["Good-Luck Charm"] ?: 0) > 0
                         MessageLog.i(TAG, "[TRACKBLAZER] Re-analyzing trainings after Reset Whistle.")
                         training.analyzeTrainings(mapOf("ignoreFailureChance" to hasCharmForWhistle))
                         trainingSelected = training.recommendTraining(forceSelection = whistleForcesTraining)
@@ -1703,6 +1765,7 @@ class Trackblazer(game: Game) : Campaign(game) {
                         if (trainingSelected != null) {
                             useItems(trainee, trainingSelected, requireCharmForTraining = whistleRequireCharm)
                         }
+                        if (bStopItemUseThisTurn && isItemDialogStillOpen()) return false
                         if (trainingSelected != null && whistleWasForced && !bUsedCharmToday) {
                             if (forcedFailBeforeItems >= 50) {
                                 MessageLog.w(
@@ -1716,14 +1779,16 @@ class Trackblazer(game: Game) : Campaign(game) {
                             if (whistleRequireCharm && !bUsedCharmToday && trainingSelected != null) {
                                 useItems(trainee, trainingSelected)
                             }
+                            if (bStopItemUseThisTurn && isItemDialogStillOpen()) return false
                         }
                     } else if (bWhistleQueued) {
                         MessageLog.w(TAG, "[WARN] handleTrackblazerTraining:: The Reset Whistle was not used because item confirmation did not complete.")
+                        if (bStopItemUseThisTurn && isItemDialogStillOpen()) return false
                     } else {
                         MessageLog.i(TAG, "[TRACKBLAZER] No Reset Whistles found in inventory.")
                         decisionTracer?.recordWhistleOutcome(DecisionTracer.WhistleVerdict.NOT_IN_INVENTORY, "None found in the items dialog.")
-                        ButtonClose.click(game.imageUtils)
-                        game.wait(game.dialogWaitDelay, skipWaitingForLoading = true)
+                        closeItemDialogOrStopTurn()
+                        if (bStopItemUseThisTurn && isItemDialogStillOpen()) return false
                     }
                 }
             } else {
@@ -1844,9 +1909,11 @@ class Trackblazer(game: Game) : Campaign(game) {
      * @param fans The number of fans awarded by the race.
      */
     private fun useRaceItems(grade: RaceGrade, fans: Int) {
-        if (date.day < 13 || bUsedHammerToday) {
+        if (date.day < 13 || bUsedHammerToday || bStopItemUseThisTurn) {
             if (bUsedHammerToday) {
                 MessageLog.i(TAG, "[TRACKBLAZER] Already used a race item today.")
+            } else if (bStopItemUseThisTurn) {
+                MessageLog.w(TAG, "[WARN] useRaceItems:: Item use is stopped for this turn after an unclosed item dialog.")
             }
             return
         }
@@ -1925,9 +1992,7 @@ class Trackblazer(game: Game) : Campaign(game) {
                         bUsedHammerToday = true
                     }
                 } else {
-                    if (ButtonClose.click(game.imageUtils)) {
-                        game.wait(game.dialogWaitDelay)
-                    }
+                    closeItemDialogOrStopTurn()
                 }
             }
         } else {
@@ -1960,7 +2025,7 @@ class Trackblazer(game: Game) : Campaign(game) {
         bDryRun: Boolean = false,
         requireCharmForTraining: Boolean = false,
     ) {
-        if (date.day < 13 && !bDryRun) return
+        if ((date.day < 13 || bStopItemUseThisTurn) && !bDryRun) return
 
         MessageLog.i(TAG, "[TRACKBLAZER] Starting inventory management pass.")
         bKaleJuiceQueuedThisPass = false
@@ -2175,6 +2240,9 @@ class Trackblazer(game: Game) : Campaign(game) {
             )
             if (ButtonClose.click(game.imageUtils, tries = 30)) {
                 game.wait(game.dialogWaitDelay)
+            } else if (isItemDialogStillOpen()) {
+                bStopItemUseThisTurn = true
+                MessageLog.w(TAG, "[WARN] manageInventoryItems:: Training Items dialog remained open after abort close failed; stopping item use for this turn without confirming.")
             }
             // Discard staged inventory and state edits without clearing training analysis cache.
             currentInventory = TrackblazerShopList.returnItemsToInventory(currentInventory, itemsUsedWithReasons.map { it.first })
@@ -2194,9 +2262,7 @@ class Trackblazer(game: Game) : Campaign(game) {
                 bUsedCharmToday = initialUsedCharmToday
             }
         } else if (!bDryRun) {
-            if (ButtonClose.click(game.imageUtils, tries = 30)) {
-                game.wait(game.dialogWaitDelay)
-            }
+            closeItemDialogOrStopTurn(tries = 30)
         }
     }
 
@@ -2470,7 +2536,7 @@ class Trackblazer(game: Game) : Campaign(game) {
     }
 
     private fun useItems(trainee: Trainee, trainingSelected: StatName? = null, requireCharmForTraining: Boolean = false) {
-        if (date.day < 13) return
+        if (date.day < 13 || bStopItemUseThisTurn) return
 
         val needSync = !bInventorySynced
         val conservedEnergyItem = getConservedEnergyItem(currentInventory)
@@ -2736,9 +2802,23 @@ internal fun shouldAbortUncharmedItemPass(
     itemsUsedCount: Int,
 ): Boolean = requireCharmForTraining && !usedCharmToday && itemsUsedCount > 0
 
+/** Result of the two-step Training Items confirmation (Confirm Use -> Use Training Items). */
+internal enum class ItemDialogConfirmOutcome {
+    CONFIRMED,
+    CLOSED_WITHOUT_CONFIRMING,
+    DIALOG_STILL_OPEN,
+}
+
+/**
+ * Only an explicit [DialogConfirmUse] call (from Exchange Complete quick-use) may confirm items
+ * via [Trackblazer.handleDialogs]; generic dialog sweeps always cancel instead of spending items.
+ */
+internal fun shouldConfirmUseDialog(explicitConfirmUse: Boolean): Boolean = explicitConfirmUse
+
 /**
  * Runs the two-step Training Items confirmation (Confirm Use -> Use Training Items) and closes
- * open modals if either click fails, returning true only when both clicks succeeded.
+ * open modals if either click fails. When cleanup clicks fail, re-checks whether the dialog is
+ * still open so the caller can stop item use for this turn without confirming.
  */
 internal fun confirmItemDialogClicks(
     clickConfirmUse: () -> Boolean,
@@ -2746,20 +2826,32 @@ internal fun confirmItemDialogClicks(
     waitDialog: () -> Unit,
     clickCancel: () -> Boolean,
     clickClose: () -> Boolean,
+    isItemDialogOpen: () -> Boolean = { false },
     onConfirmUseFailed: () -> Unit = {},
     onUseItemsFailed: () -> Unit = {},
-): Boolean {
+): ItemDialogConfirmOutcome {
     if (!clickConfirmUse()) {
         onConfirmUseFailed()
-        if (clickClose()) waitDialog()
-        return false
+        val closed = clickClose()
+        if (closed) waitDialog()
+        return if (!closed && isItemDialogOpen()) {
+            ItemDialogConfirmOutcome.DIALOG_STILL_OPEN
+        } else {
+            ItemDialogConfirmOutcome.CLOSED_WITHOUT_CONFIRMING
+        }
     }
     waitDialog()
     if (!clickUseItems()) {
         onUseItemsFailed()
-        if (clickCancel()) waitDialog()
-        if (clickClose()) waitDialog()
-        return false
+        val cancelled = clickCancel()
+        if (cancelled) waitDialog()
+        val closed = clickClose()
+        if (closed) waitDialog()
+        return if ((!cancelled || !closed) && isItemDialogOpen()) {
+            ItemDialogConfirmOutcome.DIALOG_STILL_OPEN
+        } else {
+            ItemDialogConfirmOutcome.CLOSED_WITHOUT_CONFIRMING
+        }
     }
-    return true
+    return ItemDialogConfirmOutcome.CONFIRMED
 }

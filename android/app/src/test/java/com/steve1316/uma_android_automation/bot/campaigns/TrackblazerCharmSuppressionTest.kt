@@ -154,39 +154,45 @@ class TrackblazerCharmSuppressionTest {
 
         // Confirm Use failure closes dialog without calling Use Training Items or Cancel.
         val steps1 = mutableListOf<String>()
-        assertFalse(
+        assertEquals(
+            ItemDialogConfirmOutcome.CLOSED_WITHOUT_CONFIRMING,
             confirmItemDialogClicks(
                 clickConfirmUse = { steps1.add("confirmUse:fail"); false },
                 clickUseItems = { steps1.add("useItems"); true },
                 waitDialog = { steps1.add("wait") },
                 clickCancel = { steps1.add("cancel"); true },
                 clickClose = { steps1.add("close"); true },
+                isItemDialogOpen = { steps1.add("recheck"); true },
             ),
         )
         assertEquals(listOf("confirmUse:fail", "close", "wait"), steps1)
 
         // Use Training Items failure cancels the confirmation modal and closes the items dialog.
         val steps2 = mutableListOf<String>()
-        assertFalse(
+        assertEquals(
+            ItemDialogConfirmOutcome.CLOSED_WITHOUT_CONFIRMING,
             confirmItemDialogClicks(
                 clickConfirmUse = { steps2.add("confirmUse:ok"); true },
                 clickUseItems = { steps2.add("useItems:fail"); false },
                 waitDialog = { steps2.add("wait") },
                 clickCancel = { steps2.add("cancel"); true },
                 clickClose = { steps2.add("close"); true },
+                isItemDialogOpen = { steps2.add("recheck"); true },
             ),
         )
         assertEquals(listOf("confirmUse:ok", "wait", "useItems:fail", "cancel", "wait", "close", "wait"), steps2)
 
-        // Both clicks succeeding returns true without cancelling or closing prematurely.
+        // Both clicks succeeding returns CONFIRMED without cancelling or closing prematurely.
         val steps3 = mutableListOf<String>()
-        assertTrue(
+        assertEquals(
+            ItemDialogConfirmOutcome.CONFIRMED,
             confirmItemDialogClicks(
                 clickConfirmUse = { steps3.add("confirmUse:ok"); true },
                 clickUseItems = { steps3.add("useItems:ok"); true },
                 waitDialog = { steps3.add("wait") },
                 clickCancel = { steps3.add("cancel"); true },
                 clickClose = { steps3.add("close"); true },
+                isItemDialogOpen = { steps3.add("recheck"); true },
             ),
         )
         assertEquals(listOf("confirmUse:ok", "wait", "useItems:ok"), steps3)
@@ -196,11 +202,122 @@ class TrackblazerCharmSuppressionTest {
         val confirmEnd = source.indexOf("private fun clickItemPlusButton(", confirmStart)
         val confirmBody = source.substring(confirmStart, confirmEnd)
         assertTrue(confirmBody.contains("confirmItemDialogClicks("))
-        assertTrue(confirmBody.contains("if (!confirmed) return false"))
+        assertTrue(confirmBody.contains("ItemDialogConfirmOutcome.DIALOG_STILL_OPEN ->"))
+        assertTrue(confirmBody.contains("bStopItemUseThisTurn = true"))
         val manageStart = source.indexOf("fun manageInventoryItems(")
         val manageEnd = source.indexOf("private fun getStatusEffectName(", manageStart)
         val manageBody = source.substring(manageStart, manageEnd)
         assertTrue(manageBody.contains("shouldAbortUncharmedItemPass(requireCharmForTraining, bUsedCharmToday, itemsUsedCount)"))
+    }
+
+    @Test
+    fun `failed cleanup after failed Use Training Items re-checks screen and stops item use without confirming`() {
+        // Every cleanup click fails and the dialog is still open -> DIALOG_STILL_OPEN.
+        val stepsStillOpen = mutableListOf<String>()
+        assertEquals(
+            ItemDialogConfirmOutcome.DIALOG_STILL_OPEN,
+            confirmItemDialogClicks(
+                clickConfirmUse = { stepsStillOpen.add("confirmUse:ok"); true },
+                clickUseItems = { stepsStillOpen.add("useItems:fail"); false },
+                waitDialog = { stepsStillOpen.add("wait") },
+                clickCancel = { stepsStillOpen.add("cancel:fail"); false },
+                clickClose = { stepsStillOpen.add("close:fail"); false },
+                isItemDialogOpen = { stepsStillOpen.add("recheck:open"); true },
+            ),
+        )
+        assertEquals(listOf("confirmUse:ok", "wait", "useItems:fail", "cancel:fail", "close:fail", "recheck:open"), stepsStillOpen)
+
+        // Cleanup clicks fail but the dialog already closed on its own -> CLOSED_WITHOUT_CONFIRMING.
+        val stepsClosed = mutableListOf<String>()
+        assertEquals(
+            ItemDialogConfirmOutcome.CLOSED_WITHOUT_CONFIRMING,
+            confirmItemDialogClicks(
+                clickConfirmUse = { stepsClosed.add("confirmUse:ok"); true },
+                clickUseItems = { stepsClosed.add("useItems:fail"); false },
+                waitDialog = { stepsClosed.add("wait") },
+                clickCancel = { stepsClosed.add("cancel:fail"); false },
+                clickClose = { stepsClosed.add("close:fail"); false },
+                isItemDialogOpen = { stepsClosed.add("recheck:closed"); false },
+            ),
+        )
+        assertEquals(listOf("confirmUse:ok", "wait", "useItems:fail", "cancel:fail", "close:fail", "recheck:closed"), stepsClosed)
+
+        // Partial cleanup (Cancel succeeds, Close fails, dialog still open) -> DIALOG_STILL_OPEN.
+        val stepsPartial = mutableListOf<String>()
+        assertEquals(
+            ItemDialogConfirmOutcome.DIALOG_STILL_OPEN,
+            confirmItemDialogClicks(
+                clickConfirmUse = { stepsPartial.add("confirmUse:ok"); true },
+                clickUseItems = { stepsPartial.add("useItems:fail"); false },
+                waitDialog = { stepsPartial.add("wait") },
+                clickCancel = { stepsPartial.add("cancel:ok"); true },
+                clickClose = { stepsPartial.add("close:fail"); false },
+                isItemDialogOpen = { stepsPartial.add("recheck:open"); true },
+            ),
+        )
+        assertEquals(listOf("confirmUse:ok", "wait", "useItems:fail", "cancel:ok", "wait", "close:fail", "recheck:open"), stepsPartial)
+
+        // Confirm Use fails and Close fails while dialog remains open -> DIALOG_STILL_OPEN.
+        val stepsConfirmFail = mutableListOf<String>()
+        assertEquals(
+            ItemDialogConfirmOutcome.DIALOG_STILL_OPEN,
+            confirmItemDialogClicks(
+                clickConfirmUse = { stepsConfirmFail.add("confirmUse:fail"); false },
+                clickUseItems = { stepsConfirmFail.add("useItems"); true },
+                waitDialog = { stepsConfirmFail.add("wait") },
+                clickCancel = { stepsConfirmFail.add("cancel"); true },
+                clickClose = { stepsConfirmFail.add("close:fail"); false },
+                isItemDialogOpen = { stepsConfirmFail.add("recheck:open"); true },
+            ),
+        )
+        assertEquals(listOf("confirmUse:fail", "close:fail", "recheck:open"), stepsConfirmFail)
+
+        // Generic handleDialogs() must never confirm an unexpected Confirm Use modal; only explicit Exchange Complete quick-use may.
+        assertTrue(shouldConfirmUseDialog(explicitConfirmUse = true))
+        assertFalse(shouldConfirmUseDialog(explicitConfirmUse = false))
+
+        // Verify wiring in Trackblazer.kt across dialog handler, turn reset, item entrypoints, race flow, and training flow.
+        val source = source("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Trackblazer.kt")
+        val confirmDialogBranchStart = source.indexOf("\"confirm_use\" -> {")
+        val confirmDialogBranchEnd = source.indexOf("\"shop\" -> {", confirmDialogBranchStart)
+        assertTrue(confirmDialogBranchStart > 0 && confirmDialogBranchEnd > confirmDialogBranchStart)
+        val confirmDialogBranch = source.substring(confirmDialogBranchStart, confirmDialogBranchEnd)
+        assertTrue(confirmDialogBranch.contains("shouldConfirmUseDialog(explicitConfirmUse = (dialog === DialogConfirmUse))"))
+        assertTrue(confirmDialogBranch.contains("result.dialog.close(game.imageUtils)"))
+
+        val resetStart = source.indexOf("override fun resetDailyFlags()")
+        val resetEnd = source.indexOf("override fun scenarioStateSnapshot()", resetStart)
+        assertTrue(source.substring(resetStart, resetEnd).contains("bStopItemUseThisTurn = false"))
+
+        val raceStart = source.indexOf("override fun handleRaceEvents(")
+        val raceEnd = source.indexOf("override fun resetDailyFlags()", raceStart)
+        val raceBody = source.substring(raceStart, raceEnd)
+        val useRaceCallIdx = raceBody.indexOf("useRaceItems(raceData.grade, raceData.fans)")
+        val raceDialogCheckIdx = raceBody.indexOf("if (bStopItemUseThisTurn && isItemDialogStillOpen())", useRaceCallIdx.coerceAtLeast(0))
+        val raceTapIdx = raceBody.indexOf("game.tap(suitableRaceLocation.x", useRaceCallIdx.coerceAtLeast(0))
+        assertTrue(useRaceCallIdx > 0 && raceDialogCheckIdx > useRaceCallIdx && raceTapIdx > raceDialogCheckIdx)
+
+        val decideStart = source.indexOf("override fun decideNextAction(): MainScreenAction {")
+        val decideEnd = source.indexOf("override fun executeAction(", decideStart)
+        val decideBody = source.substring(decideStart, decideEnd)
+        assertTrue(decideBody.contains("if (bStopItemUseThisTurn && isItemDialogStillOpen())"))
+        assertTrue(decideBody.contains("if (conserveItem != null && !bStopItemUseThisTurn)"))
+        assertTrue(decideBody.contains("val hasCharmAvailable = !bUsedCharmToday && !bStopItemUseThisTurn &&"))
+
+        val useRaceStart = source.indexOf("private fun useRaceItems(")
+        assertTrue(source.substring(useRaceStart, useRaceStart + 250).contains("bStopItemUseThisTurn"))
+        val manageStart = source.indexOf("fun manageInventoryItems(")
+        val manageEnd = source.indexOf("private fun getStatusEffectName(", manageStart)
+        val manageBody = source.substring(manageStart, manageEnd)
+        assertTrue(manageBody.substring(0, 300).contains("bStopItemUseThisTurn"))
+        assertTrue(manageBody.contains("else if (isItemDialogStillOpen())"))
+        val useItemsStart = source.indexOf("private fun useItems(")
+        assertTrue(source.substring(useItemsStart, useItemsStart + 200).contains("bStopItemUseThisTurn"))
+        val trainStart = source.indexOf("private fun handleTrackblazerTraining(): Boolean {")
+        val trainEnd = source.indexOf("override fun onScheduledRacePrepScreen()", trainStart)
+        val trainBody = source.substring(trainStart, trainEnd)
+        assertFalse(trainBody.contains("if (bStopItemUseThisTurn) return false"), "must check isItemDialogStillOpen() to avoid a same-turn livelock once the dialog is dismissed")
+        assertTrue(Regex("if \\(bStopItemUseThisTurn && isItemDialogStillOpen\\(\\)\\)").findAll(trainBody).count() >= 7)
     }
 
     @Test
