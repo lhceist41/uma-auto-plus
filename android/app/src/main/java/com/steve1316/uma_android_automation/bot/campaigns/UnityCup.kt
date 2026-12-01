@@ -223,9 +223,10 @@ class UnityCup(game: Game) : Campaign(game) {
             return false
         }
 
+        bHasCheckedDateThisTurn = false
         if ((enableStopBeforeFinals || enableStopAtDate) && !date.bIsFinaleSeason && (hasUnityCupRace || hasUnityCupFinal)) {
             updateDate(isOnMainScreen = false)
-            checkConfiguredTurnStops()
+            checkConfiguredTurnStops(dateReadFresh = date.lastUpdateSucceeded)
         }
 
         // Exit-loop guard: a full showdown runs ~30s on the See-All skip path and longer when watched; a 30s cap once

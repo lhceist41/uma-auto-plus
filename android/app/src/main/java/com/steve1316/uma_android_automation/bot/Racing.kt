@@ -3594,15 +3594,17 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         // A goal race day opens straight from training without the Main screen's date read, so the stored date is still the previous turn. Read it
         // from the race list so the lookup, its grade and the recorded race belong to the race run. Finale days are dated on the Main screen and the
         // race list does not name the finale round, so a read there could only move the date back.
+        var raceListDateRead = false
         if (!campaign.date.bIsFinaleSeason) {
             val lastMainScreenTurn = campaign.date.day
             if (campaign.date.update(game.imageUtils, scenario = game.scenario, isOnMainScreen = false)) {
+                raceListDateRead = true
                 if (campaign.date.day != lastMainScreenTurn) MessageLog.v(TAG, "[DATE] New date: ${campaign.date}")
             } else {
                 MessageLog.w(TAG, "[RACE] The race list date was not read. Using turn $lastMainScreenTurn from the last Main screen.")
             }
         }
-        campaign.checkConfiguredTurnStops()
+        campaign.checkConfiguredTurnStops(dateReadFresh = raceListDateRead)
 
         // For Finale races, manually set the grade and fans.
         if (campaign.date.bIsFinaleSeason && (campaign.date.day == 73 || campaign.date.day == 74 || campaign.date.day == 75)) {

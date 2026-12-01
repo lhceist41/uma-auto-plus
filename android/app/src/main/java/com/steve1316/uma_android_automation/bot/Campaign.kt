@@ -294,11 +294,16 @@ internal fun selectUnhandledCriticalRace(
 internal fun seedStopInitialTurn(initialTurn: Int, currentDay: Int, dayObserved: Boolean): Int =
     if (initialTurn == -1 && dayObserved) currentDay else initialTurn
 
-/** Stops before the finals only when the run reached turn 72 from an earlier turn, so resuming on turn 72 continues cleanly. */
-internal fun shouldStopBeforeFinals(currentDay: Int, initialTurn: Int): Boolean = currentDay == 72 && initialTurn in 0 until 72
+/**
+ * Stops before the finals when a fresh date read shows the run reached turn 72 (or reached a Finale
+ * screen after unread turn-72 race-day reads) from an earlier turn, so resuming on turn 72+ continues cleanly.
+ */
+internal fun shouldStopBeforeFinals(currentDay: Int, initialTurn: Int, dateReadFresh: Boolean = true): Boolean =
+    dateReadFresh && currentDay >= 72 && initialTurn in 0 until 72
 
-/** Stops at a configured date only when the run crossed into [targetDay] from an earlier turn, so resuming on [targetDay] continues cleanly. */
-internal fun shouldStopAtDate(currentDay: Int, targetDay: Int, initialTurn: Int): Boolean = currentDay >= targetDay && initialTurn in 0 until targetDay
+/** Stops at a configured date only when a fresh date read shows the run crossed into [targetDay] from an earlier turn, so resuming on [targetDay] continues cleanly. */
+internal fun shouldStopAtDate(currentDay: Int, targetDay: Int, initialTurn: Int, dateReadFresh: Boolean = true): Boolean =
+    dateReadFresh && currentDay >= targetDay && initialTurn in 0 until targetDay
 
 /**
  * Defines the base campaign class that contains all shared logic for campaign automation.
@@ -2216,28 +2221,30 @@ abstract class Campaign(game: Game) : Task(game) {
      *
      * @return True if the bot should stop, false otherwise.
      */
-    open fun checkFinalsStop(): Boolean {
+    open fun checkFinalsStop(dateReadFresh: Boolean = date.lastUpdateSucceeded): Boolean {
         if (!enableStopBeforeFinals) {
             Log.d(TAG, "\n[DEBUG] checkFinalsStop:: Flag is false so skipping Finals check.")
             return false
-        } else if (!date.dayObserved) {
-            Log.d(TAG, "\n[DEBUG] checkFinalsStop:: Date not yet observed this run; skipping Finals check.")
+        } else if (!date.dayObserved || !dateReadFresh) {
+            Log.d(TAG, "\n[DEBUG] checkFinalsStop:: Date not freshly read for this turn; skipping Finals check.")
             return false
-        } else if (date.day > 72) {
-            // If already past turn 72, skip the check to prevent re-checking.
-            Log.d(TAG, "\n[DEBUG] checkFinalsStop:: Turn is greater than 72 so skipping Finals check.")
+        }
+
+        // Track initial turn number on first fresh observed turn so resuming on turn 72+ continues instead of re-stopping.
+        stopBeforeFinalsInitialTurnNumber = seedStopInitialTurn(stopBeforeFinalsInitialTurnNumber, date.day, date.dayObserved && dateReadFresh)
+
+        if (date.day > 72 && stopBeforeFinalsInitialTurnNumber >= 72) {
+            // If resumed on or past turn 72, skip the check to prevent re-checking on Finale turns.
+            Log.d(TAG, "\n[DEBUG] checkFinalsStop:: Turn is greater than 72 and run started on turn $stopBeforeFinalsInitialTurnNumber so skipping Finals check.")
             return false
         }
 
         MessageLog.i(TAG, "\n[FINALS] Checking if bot should stop before the finals.")
 
-        // Track initial turn number on first observed turn so resuming on turn 72 continues instead of re-stopping.
-        stopBeforeFinalsInitialTurnNumber = seedStopInitialTurn(stopBeforeFinalsInitialTurnNumber, date.day, date.dayObserved)
-
-        // Check if turn is 72, but only stop if we progressed to turn 72 from an earlier turn during this run.
-        if (shouldStopBeforeFinals(date.day, stopBeforeFinalsInitialTurnNumber)) {
-            MessageLog.v(TAG, "\n[END] Detected turn 72. Stopping bot before the finals.")
-            game.notificationMessage = "Stopping bot before the finals on turn 72."
+        // Stop on turn 72 (or on turn 73 Main screen if turn-72 race-day reads failed) only when the run progressed from before turn 72.
+        if (shouldStopBeforeFinals(date.day, stopBeforeFinalsInitialTurnNumber, dateReadFresh)) {
+            MessageLog.v(TAG, "\n[END] Detected turn ${date.day}. Stopping bot before the finals.")
+            game.notificationMessage = "Stopping bot before the finals on turn ${date.day}."
             return true
         }
 
@@ -2249,19 +2256,19 @@ abstract class Campaign(game: Game) : Task(game) {
      *
      * @return True if the bot should stop, false otherwise.
      */
-    open fun checkStopAtDate(): Boolean {
+    open fun checkStopAtDate(dateReadFresh: Boolean = date.lastUpdateSucceeded): Boolean {
         if (!enableStopAtDate) {
             Log.d(TAG, "\n[DEBUG] checkStopAtDate:: Flag is false so skipping Stop at Date check.")
             return false
-        } else if (!date.dayObserved) {
-            Log.d(TAG, "\n[DEBUG] checkStopAtDate:: Date not yet observed this run; skipping Stop at Date check.")
+        } else if (!date.dayObserved || !dateReadFresh) {
+            Log.d(TAG, "\n[DEBUG] checkStopAtDate:: Date not freshly read for this turn; skipping Stop at Date check.")
             return false
         }
 
         MessageLog.i(TAG, "\n[DATE] Checking if bot should stop at any specified date. Current date: $date.")
 
-        // Track initial turn number on first observed turn to avoid stopping immediately if bot starts on or after the target date.
-        stopAtDateInitialTurnNumber = seedStopInitialTurn(stopAtDateInitialTurnNumber, date.day, date.dayObserved)
+        // Track initial turn number on first fresh observed turn to avoid stopping immediately if bot starts on or after the target date.
+        stopAtDateInitialTurnNumber = seedStopInitialTurn(stopAtDateInitialTurnNumber, date.day, date.dayObserved && dateReadFresh)
 
         for (stopAtDate in stopAtDates) {
             val parts = stopAtDate.split(" ")
@@ -2296,7 +2303,7 @@ abstract class Campaign(game: Game) : Task(game) {
 
             val targetDay = GameDate.toDay(targetYear, targetMonth, targetPhase)
 
-            if (shouldStopAtDate(date.day, targetDay, stopAtDateInitialTurnNumber)) {
+            if (shouldStopAtDate(date.day, targetDay, stopAtDateInitialTurnNumber, dateReadFresh)) {
                 MessageLog.v(TAG, "\n[END] Reached target date: $stopAtDate (Turn $targetDay). Stopping bot.")
                 game.notificationMessage = "Stopping bot at the specified date: $stopAtDate (Turn $targetDay)."
                 return true
@@ -3850,21 +3857,23 @@ abstract class Campaign(game: Game) : Task(game) {
             }
         }
 
-        checkConfiguredTurnStops()
+        checkConfiguredTurnStops(dateReadFresh = date.lastUpdateSucceeded)
 
         return false
     }
 
-    /** Enforces Stop before Finals and Stop at Date from both the Main screen and mandatory race days. */
-    internal fun checkConfiguredTurnStops() {
-        if (checkFinalsStop()) {
+    /** Enforces Stop before Finals and Stop at Date from both the Main screen and mandatory race days, requiring a fresh date read. */
+    internal fun checkConfiguredTurnStops(dateReadFresh: Boolean = date.lastUpdateSucceeded) {
+        if (!dateReadFresh) return
+
+        if (checkFinalsStop(dateReadFresh)) {
             StartModule.queueStopKey = "STOP_BEFORE_FINALS"
             StartModule.queueStopReason = game.notificationMessage
             StartModule.queueStopRequested = true
             throw InterruptedException(game.notificationMessage)
         }
 
-        if (checkStopAtDate()) {
+        if (checkStopAtDate(dateReadFresh)) {
             StartModule.queueStopKey = "STOP_AT_DATE"
             StartModule.queueStopReason = game.notificationMessage
             StartModule.queueStopRequested = true
@@ -4419,11 +4428,12 @@ abstract class Campaign(game: Game) : Task(game) {
                 // re-entry or the game-restart net, both gated on this flag.
                 careerScreenObservedThisTask = true
                 // Reached without a decision, and a race day can skip the Main-screen turn start: drop the previous turn's fan
-                // deferral. A deferring decision races only through its extra-race path; this screen follows in that turn only if its fallback fails.
+                // deferral and ensure the next Main screen always performs a fresh date read.
                 racing.fanRequirementDeferred = false
-                if (enableStopBeforeFinals || enableStopAtDate) {
-                    if (!date.bIsFinaleSeason) updateDate(isOnMainScreen = false)
-                    checkConfiguredTurnStops()
+                bHasCheckedDateThisTurn = false
+                if ((enableStopBeforeFinals || enableStopAtDate) && !date.bIsFinaleSeason) {
+                    updateDate(isOnMainScreen = false)
+                    checkConfiguredTurnStops(dateReadFresh = date.lastUpdateSucceeded)
                 }
                 if (!handleRaceEvents() && racing.detectedMandatoryRaceCheck) {
                     return TaskResult.Success(

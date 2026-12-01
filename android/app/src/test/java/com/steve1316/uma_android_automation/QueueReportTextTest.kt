@@ -332,39 +332,67 @@ class QueueReportTextTest {
             }
 
             // Resuming on turn 72 or on a Stop-at-Date turn continues instead of immediately re-stopping,
-            // and an unread default day=1 before the first real date read never poisons initialTurn.
+            // an unread default day=1 never poisons initialTurn, and unread dates never trigger a stop.
             val unreadInitial = seedStopInitialTurn(initialTurn = -1, currentDay = 1, dayObserved = false)
             assertEquals(-1, unreadInitial)
             val resumedFinalsInitial = seedStopInitialTurn(initialTurn = unreadInitial, currentDay = 72, dayObserved = true)
             assertEquals(72, resumedFinalsInitial)
-            assertFalse(shouldStopBeforeFinals(currentDay = 72, initialTurn = resumedFinalsInitial))
-            assertTrue(shouldStopBeforeFinals(currentDay = 72, initialTurn = 71))
-            assertFalse(shouldStopBeforeFinals(currentDay = 72, initialTurn = 72))
-            assertFalse(shouldStopBeforeFinals(currentDay = 71, initialTurn = 70))
+            assertFalse(shouldStopBeforeFinals(currentDay = 72, initialTurn = resumedFinalsInitial, dateReadFresh = true))
+            assertFalse(shouldStopBeforeFinals(currentDay = 73, initialTurn = resumedFinalsInitial, dateReadFresh = true))
+            assertFalse(shouldStopBeforeFinals(currentDay = 73, initialTurn = 73, dateReadFresh = true))
+            assertTrue(shouldStopBeforeFinals(currentDay = 72, initialTurn = 71, dateReadFresh = true))
+            assertFalse(shouldStopBeforeFinals(currentDay = 72, initialTurn = 72, dateReadFresh = true))
+            assertFalse(shouldStopBeforeFinals(currentDay = 71, initialTurn = 70, dateReadFresh = true))
+            // Unread race-day dates (stale day 71 or even stale day 72) never stop; once the next Main screen
+            // reads turn 73 freshly, both Stop before Finals and Stop at Date recover and stop before the Qualifier.
+            assertFalse(shouldStopBeforeFinals(currentDay = 71, initialTurn = 71, dateReadFresh = false))
+            assertFalse(shouldStopBeforeFinals(currentDay = 72, initialTurn = 71, dateReadFresh = false))
+            assertTrue(shouldStopBeforeFinals(currentDay = 73, initialTurn = 71, dateReadFresh = true))
+            assertFalse(shouldStopBeforeFinals(currentDay = 73, initialTurn = 71, dateReadFresh = false))
+
             val resumedDateInitial = seedStopInitialTurn(initialTurn = unreadInitial, currentDay = 49, dayObserved = true)
             assertEquals(49, resumedDateInitial)
-            assertFalse(shouldStopAtDate(currentDay = 49, targetDay = 49, initialTurn = resumedDateInitial))
-            assertTrue(shouldStopAtDate(currentDay = 49, targetDay = 49, initialTurn = 48))
-            assertTrue(shouldStopAtDate(currentDay = 50, targetDay = 49, initialTurn = 48))
-            assertFalse(shouldStopAtDate(currentDay = 49, targetDay = 49, initialTurn = 49))
-            assertFalse(shouldStopAtDate(currentDay = 50, targetDay = 49, initialTurn = 50))
+            assertFalse(shouldStopAtDate(currentDay = 49, targetDay = 49, initialTurn = resumedDateInitial, dateReadFresh = true))
+            assertTrue(shouldStopAtDate(currentDay = 49, targetDay = 49, initialTurn = 48, dateReadFresh = true))
+            assertTrue(shouldStopAtDate(currentDay = 50, targetDay = 49, initialTurn = 48, dateReadFresh = true))
+            assertFalse(shouldStopAtDate(currentDay = 49, targetDay = 49, initialTurn = 48, dateReadFresh = false))
+            assertFalse(shouldStopAtDate(currentDay = 72, targetDay = 72, initialTurn = 71, dateReadFresh = false))
+            assertTrue(shouldStopAtDate(currentDay = 73, targetDay = 72, initialTurn = 71, dateReadFresh = true))
+            assertFalse(shouldStopAtDate(currentDay = 49, targetDay = 49, initialTurn = 49, dateReadFresh = true))
+            assertFalse(shouldStopAtDate(currentDay = 50, targetDay = 49, initialTurn = 50, dateReadFresh = true))
 
-            // Finals and Stop-at-Date checks run off the main screen on mandatory race days (career screen, race list, and Unity Cup showdown/final).
+            // Finals and Stop-at-Date checks run off the main screen on mandatory race days (career screen, race list, and Unity Cup showdown/final),
+            // requiring a fresh date read for the current turn and resetting bHasCheckedDateThisTurn so the next Main screen always re-reads.
             val campaignSrc = source("$main/bot/Campaign.kt")
+            val stopHelperFn = campaignSrc.substringAfter("internal fun checkConfiguredTurnStops(").substringBefore("/** At most once per")
+            assertTrue(stopHelperFn.contains("if (!dateReadFresh) return"))
+            val finalsFn = campaignSrc.substringAfter("open fun checkFinalsStop(").substringBefore("open fun checkStopAtDate(")
+            assertTrue(finalsFn.contains("else if (!date.dayObserved || !dateReadFresh)"))
+            assertTrue(finalsFn.contains("if (date.day > 72 && stopBeforeFinalsInitialTurnNumber >= 72)"))
+            val stopAtDateFn = campaignSrc.substringAfter("open fun checkStopAtDate(").substringBefore("private var turnsWithPersistentNegativeStatus")
+            assertTrue(stopAtDateFn.contains("else if (!date.dayObserved || !dateReadFresh)"))
+
             val racePrepBranch = campaignSrc.substringAfter("} else if (checkMandatoryRacePrepScreen()) {").substringBefore("} else if (checkRacingScreen()) {")
-            val stopCheckIdx = racePrepBranch.indexOf("checkConfiguredTurnStops()")
+            val stopCheckIdx = racePrepBranch.indexOf("checkConfiguredTurnStops(dateReadFresh = date.lastUpdateSucceeded)")
             val handleRaceIdx = racePrepBranch.indexOf("if (!handleRaceEvents() && racing.detectedMandatoryRaceCheck)")
             assertTrue(stopCheckIdx in 0 until handleRaceIdx, "race-day turn stops must run before entering handleRaceEvents")
+            assertTrue(racePrepBranch.substring(0, stopCheckIdx).contains("bHasCheckedDateThisTurn = false"))
             assertTrue(racePrepBranch.substring(0, stopCheckIdx).contains("updateDate(isOnMainScreen = false)"))
             val racingSrc = source("$main/bot/Racing.kt")
             val mandatoryFn = racingSrc.substringAfter("private fun handleMandatoryRace(): Boolean {").substringBefore("private fun handleExtraRace(")
             val dateUpdateIdx = mandatoryFn.indexOf("campaign.date.update(game.imageUtils, scenario = game.scenario, isOnMainScreen = false)")
-            val racingStopIdx = mandatoryFn.indexOf("campaign.checkConfiguredTurnStops()")
+            val racingStopIdx = mandatoryFn.indexOf("campaign.checkConfiguredTurnStops(dateReadFresh = raceListDateRead)")
             val prepIdx = mandatoryFn.indexOf("campaign.onScheduledRacePrepScreen()")
             assertTrue(dateUpdateIdx in 0 until racingStopIdx && racingStopIdx < prepIdx, "race list stop check sits after date read and before race items/start")
+            assertTrue(mandatoryFn.substring(0, racingStopIdx).contains("var raceListDateRead = false"))
+            assertTrue(mandatoryFn.substring(dateUpdateIdx, racingStopIdx).contains("raceListDateRead = true"))
             val unitySrc = source("$main/bot/campaigns/UnityCup.kt")
             val unityFn = unitySrc.substringAfter("private fun handleRaceEventsUnityCup(): Boolean {").substringBefore("while (true) {")
-            assertTrue(unityFn.contains("updateDate(isOnMainScreen = false)") && unityFn.contains("checkConfiguredTurnStops()"))
+            assertTrue(unityFn.contains("bHasCheckedDateThisTurn = false"))
+            assertTrue(unityFn.contains("updateDate(isOnMainScreen = false)") && unityFn.contains("checkConfiguredTurnStops(dateReadFresh = date.lastUpdateSucceeded)"))
+            val gameDateSrc = source("$main/types/GameDate.kt")
+            val updateFn = gameDateSrc.substringAfter("fun update(imageUtils: CustomImageUtils")
+            assertTrue(updateFn.contains("if (!applyParsedDay(parsedDay))"))
 
             // A genuine crash without a reason key still reads as an unexpected error.
             val unkeyed = queueReportText(single("TASK_RESULT_UNHANDLED_EXCEPTION", ""))

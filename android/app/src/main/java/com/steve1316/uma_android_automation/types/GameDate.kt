@@ -41,6 +41,9 @@ class GameDate {
      */
     var dayObserved: Boolean = false
 
+    /** Whether the most recent [update] (or [updateDay]) call produced a fresh date read, rather than leaving [day] at a prior turn's value. */
+    var lastUpdateSucceeded: Boolean = false
+
     /** Whether the game is in the Pre-Debut phase (Turns 1-11). */
     var bIsPreDebut: Boolean = false
 
@@ -474,6 +477,7 @@ class GameDate {
         // Every real date advance funnels through here (both branches of update()), so this is the
         // one place that can distinguish a read turn from the constructed default.
         this.dayObserved = true
+        this.lastUpdateSucceeded = true
 
         // Recalculate season flags.
         bIsPreDebut = this.day < 12
@@ -512,6 +516,16 @@ class GameDate {
     // //////////////////////////////////////////////////////////////////////////////////////////////////
     // //////////////////////////////////////////////////////////////////////////////////////////////////
 
+    /** Applies an OCR-parsed day, clearing [lastUpdateSucceeded] without disturbing [day] or [dayObserved] when the read failed. */
+    internal fun applyParsedDay(parsedDay: Int?): Boolean {
+        if (parsedDay == null) {
+            this.lastUpdateSucceeded = false
+            return false
+        }
+        updateDay(parsedDay)
+        return true
+    }
+
     /**
      * Updates the current date by detecting it from the screen.
      *
@@ -526,17 +540,11 @@ class GameDate {
         val dayBefore = day
         // First try to detect if we're in the Finale season.
         val (finalsDay, cachedDayString) = getFinalsDay(imageUtils, isOnMainScreen = isOnMainScreen, scenario = scenario)
-        if (finalsDay != null) {
-            updateDay(finalsDay)
-        } else {
-            // If not in finals, pass the cached day string to avoid doing expensive OCR operations again.
-            val tmpDate: GameDate? = fromDateString(s = cachedDayString, imageUtils = imageUtils, scenario = scenario)
-            if (tmpDate == null) {
-                MessageLog.e(TAG, "[ERROR] GameDate.update:: fromDateString returned null.")
-                return false
-            }
-            // Update our internal turn number and derived components.
-            updateDay(tmpDate.day)
+        val parsedDay: Int? =
+            finalsDay ?: fromDateString(s = cachedDayString, imageUtils = imageUtils, scenario = scenario)?.day
+        if (!applyParsedDay(parsedDay)) {
+            MessageLog.e(TAG, "[ERROR] GameDate.update:: fromDateString returned null.")
+            return false
         }
         if (day != dayBefore) ProgressTracker.noteProgress(ProgressEvent.DATE_CHANGE)
         return true

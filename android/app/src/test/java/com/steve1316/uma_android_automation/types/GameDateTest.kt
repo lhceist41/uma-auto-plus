@@ -527,10 +527,12 @@ class GameDateTest {
             val fresh = GameDate(day = 1)
             assertEquals(1, fresh.day)
             assertFalse(fresh.dayObserved)
+            assertFalse(fresh.lastUpdateSucceeded)
 
             fresh.updateDay(37)
             assertEquals(37, fresh.day)
             assertTrue(fresh.dayObserved)
+            assertTrue(fresh.lastUpdateSucceeded)
         }
 
         @Test
@@ -539,6 +541,26 @@ class GameDateTest {
             read.updateDay(1)
             assertEquals(1, read.day)
             assertTrue(read.dayObserved)
+            assertTrue(read.lastUpdateSucceeded)
+        }
+
+        @Test
+        fun `failed applyParsedDay clears lastUpdateSucceeded while preserving day and dayObserved`() {
+            val date = GameDate(day = 1)
+            assertTrue(date.applyParsedDay(71))
+            assertEquals(71, date.day)
+            assertTrue(date.dayObserved)
+            assertTrue(date.lastUpdateSucceeded)
+
+            assertFalse(date.applyParsedDay(null))
+            assertEquals(71, date.day)
+            assertTrue(date.dayObserved)
+            assertFalse(date.lastUpdateSucceeded)
+
+            assertTrue(date.applyParsedDay(73))
+            assertEquals(73, date.day)
+            assertTrue(date.dayObserved)
+            assertTrue(date.lastUpdateSucceeded)
         }
     }
 }
