@@ -106,6 +106,7 @@ describe("reconcileRoster tiering", () => {
         const result = reconcileRoster(library(career()), snapshot([entryLine(0)]))
         expect(result.entries[0].status).toBe("PROBABLE_HISTORICAL_MATCH")
         expect(result.entries[0].veteranId).not.toBeNull()
+        expect(result.entries[0].reason).toBe("unique match on trainee and stats; no corroborating field was read")
         expect(result.counts).toMatchObject({ probable: 1, exact: 0, rosterOnly: 0, ambiguous: 0, unresolved: 0 })
     })
 
@@ -149,6 +150,80 @@ describe("reconcileRoster tiering", () => {
         const result = reconcileRoster(library(career({ ts: Date.UTC(2026, 7, 10, 12, 0, 0) }), career({ ts: Date.UTC(2026, 7, 11, 12, 0, 0), skillPts: 120 })), snapshot([entry]))
         expect(result.entries[0].status).toBe("EXACT_HISTORICAL_MATCH")
         expect(result.entries[0].corroboration.dateAcquired).toBe(true)
+    })
+
+    it("treats a missing veteran completion date as absent rather than a contradiction", () => {
+        const lib = library(career({ ts: undefined }))
+        expect(lib.veterans[0].completedAt).toBeNull()
+
+        const dateOnly = entryLine(0, { careerInfo: { races: null, wins: null, fans: null, scenario: null, rating: null, dateAcquired: "2026-08-10" } })
+        const probable = reconcileRoster(lib, snapshot([dateOnly]))
+        expect(probable.entries[0].status).toBe("PROBABLE_HISTORICAL_MATCH")
+        expect(probable.entries[0].corroboration).toEqual({ scenario: null, fans: null, dateAcquired: null })
+        expect(probable.entries[0].contradictedCandidates).toBe(0)
+        expect(probable.entries[0].reason).toBe("unique match on trainee and stats; no corroborating field could be compared")
+
+        const withFans = entryLine(0, { careerInfo: { races: null, wins: null, fans: 191730, scenario: null, rating: null, dateAcquired: "2026-08-10" } })
+        const exact = reconcileRoster(lib, snapshot([withFans]))
+        expect(exact.entries[0].status).toBe("EXACT_HISTORICAL_MATCH")
+        expect(exact.entries[0].corroboration).toEqual({ scenario: null, fans: true, dateAcquired: null })
+        expect(exact.entries[0].contradictedCandidates).toBe(0)
+    })
+
+    it("keeps a candidate with a missing completion date ambiguous against one whose date agrees", () => {
+        const lib = library(career({ ts: undefined }), career({ ts: Date.UTC(2026, 7, 11, 12, 0, 0), skillPts: 120 }))
+        expect(lib.veterans.some((v) => v.completedAt === null)).toBe(true)
+        const entry = entryLine(0, { careerInfo: { races: null, wins: null, fans: 191730, scenario: null, rating: null, dateAcquired: "2026-08-11" } })
+        const result = reconcileRoster(lib, snapshot([entry]))
+        expect(result.entries[0].status).toBe("AMBIGUOUS")
+        expect(result.entries[0].candidateVeteranIds).toHaveLength(2)
+        expect(result.entries[0].contradictedCandidates).toBe(0)
+    })
+
+    it("treats out-of-range completion timestamps, unread historical fans, and unknown or blank scenarios as absent", () => {
+        const baseLib = library(career({ fans: -1, scenario: undefined }))
+        const corruptedLib = {
+            ...baseLib,
+            veterans: [{ ...baseLib.veterans[0], completedAt: 1e20 }],
+        }
+        const entry = entryLine(0, {
+            careerInfo: { races: null, wins: null, fans: 191730, scenario: "The Beginning: URA Finale", rating: null, dateAcquired: "2026-08-10" },
+        })
+        const result = reconcileRoster(corruptedLib, snapshot([entry]))
+        expect(result.entries[0].status).toBe("PROBABLE_HISTORICAL_MATCH")
+        expect(result.entries[0].corroboration).toEqual({ scenario: null, fans: null, dateAcquired: null })
+        expect(result.entries[0].contradictedCandidates).toBe(0)
+
+        const blankScenarioEntry = entryLine(0, {
+            careerInfo: { races: null, wins: null, fans: null, scenario: "   ", rating: null, dateAcquired: null },
+        })
+        const blankResult = reconcileRoster(library(career()), snapshot([blankScenarioEntry]))
+        expect(blankResult.entries[0].status).toBe("PROBABLE_HISTORICAL_MATCH")
+        expect(blankResult.entries[0].corroboration.scenario).toBeNull()
+
+        const emptyVeteranScenario = reconcileRoster(library(career({ scenario: "" })), snapshot([entry]))
+        expect(emptyVeteranScenario.entries[0].status).toBe("EXACT_HISTORICAL_MATCH")
+        expect(emptyVeteranScenario.entries[0].corroboration.scenario).toBeNull()
+        expect(emptyVeteranScenario.entries[0].corroboration.fans).toBe(true)
+
+        const rosterUnknowns = entryLine(0, {
+            careerInfo: { races: null, wins: null, fans: -1, scenario: "unknown", rating: null, dateAcquired: "   " },
+        })
+        const againstValid = reconcileRoster(library(career()), snapshot([rosterUnknowns]))
+        expect(againstValid.entries[0].status).toBe("PROBABLE_HISTORICAL_MATCH")
+        expect(againstValid.entries[0].corroboration).toEqual({ scenario: null, fans: null, dateAcquired: null })
+        expect(againstValid.entries[0].contradictedCandidates).toBe(0)
+
+        const bothUnreadFans = reconcileRoster(library(career({ fans: -1 })), snapshot([rosterUnknowns]))
+        expect(bothUnreadFans.entries[0].status).toBe("PROBABLE_HISTORICAL_MATCH")
+        expect(bothUnreadFans.entries[0].corroboration.fans).toBeNull()
+
+        const paddedDate = entryLine(0, {
+            careerInfo: { races: null, wins: null, fans: null, scenario: null, rating: null, dateAcquired: " 2026-08-10 " },
+        })
+        const paddedResult = reconcileRoster(library(career()), snapshot([paddedDate]))
+        expect(paddedResult.entries[0].status).toBe("EXACT_HISTORICAL_MATCH")
+        expect(paddedResult.entries[0].corroboration.dateAcquired).toBe(true)
     })
 
     it("reports ROSTER_ONLY when no historical record carries the trainee and stats", () => {

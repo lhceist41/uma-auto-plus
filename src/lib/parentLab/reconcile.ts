@@ -136,19 +136,28 @@ function joinKeyForVeteran(veteran: Veteran): string {
 }
 
 /** The day a Veteran's career completed, as "YYYY-MM-DD" in the local zone the game displays in.
- * Null when the record carries no completion timestamp. */
+ * Null when the record carries no valid completion timestamp. */
 function completedDay(veteran: Veteran): string | null {
-    if (veteran.completedAt === null) return null
+    if (veteran.completedAt === null || !Number.isFinite(veteran.completedAt)) return null
     const d = new Date(veteran.completedAt)
+    if (!Number.isFinite(d.getTime())) return null
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+}
+
+function knownScenario(raw: string | null | undefined): string | null {
+    if (!raw) return null
+    const normalized = normalizeJoinName(raw)
+    return normalized === "" || normalized === "UNKNOWN" ? null : normalized
 }
 
 /** Scenario comparison is name-shaped, not exact: the roster shows the full in-game title ("The
  * Beginning: URA Finale") while the corpus stores the short arm name ("URA Finale"). Containment
- * either way is agreement; neither containing the other is a contradiction. */
-function scenarioAgrees(rosterScenario: string, veteranScenario: string): boolean {
-    const a = normalizeJoinName(rosterScenario)
-    const b = normalizeJoinName(veteranScenario)
+ * either way is agreement; neither containing the other is a contradiction. Missing or "unknown"
+ * values on either side are absent rather than a match or contradiction. */
+function compareScenario(rosterScenario: string | null | undefined, veteranScenario: string): boolean | null {
+    const a = knownScenario(rosterScenario)
+    const b = knownScenario(veteranScenario)
+    if (a === null || b === null) return null
     return a === b || a.includes(b) || b.includes(a)
 }
 
@@ -161,10 +170,21 @@ interface Corroborated {
 /** Compares whatever Career Info fields the entry carries against one candidate. */
 function corroborate(entry: RosterEntryRecord, veteran: Veteran): Corroborated {
     const info = entry.careerInfo
+    const day = completedDay(veteran)
+    const rosterDate = info?.dateAcquired?.trim() || null
+    const rosterFans = info?.fans
+    const veteranFans = veteran.result.fans
+    const fansComparable =
+        rosterFans !== undefined &&
+        rosterFans !== null &&
+        Number.isFinite(rosterFans) &&
+        rosterFans >= 0 &&
+        Number.isFinite(veteranFans) &&
+        veteranFans >= 0
     const corroboration: RosterCorroboration = {
-        scenario: info?.scenario ? scenarioAgrees(info.scenario, veteran.result.scenario) : null,
-        fans: info?.fans !== undefined && info?.fans !== null ? info.fans === veteran.result.fans : null,
-        dateAcquired: info?.dateAcquired ? completedDay(veteran) === info.dateAcquired : null,
+        scenario: compareScenario(info?.scenario, veteran.result.scenario),
+        fans: fansComparable ? rosterFans === veteranFans : null,
+        dateAcquired: rosterDate !== null && day !== null ? day === rosterDate : null,
     }
     const compared = [corroboration.scenario, corroboration.fans, corroboration.dateAcquired].filter((v): v is boolean => v !== null)
     return { veteran, corroboration, contradicted: compared.some((agreed) => !agreed) }
@@ -233,7 +253,12 @@ function resolveEntry(entry: RosterEntryRecord, byKey: ReadonlyMap<string, reado
         candidateVeteranIds,
         corroboration: only.corroboration,
         contradictedCandidates,
-        reason: agreedFields > 0 ? `unique match corroborated on ${agreedFields} independent field(s)` : "unique match on trainee and stats; no corroborating field was read",
+        reason:
+            agreedFields > 0
+                ? `unique match corroborated on ${agreedFields} independent field(s)`
+                : entry.careerInfo !== null
+                  ? "unique match on trainee and stats; no corroborating field could be compared"
+                  : "unique match on trainee and stats; no corroborating field was read",
     }
 }
 
