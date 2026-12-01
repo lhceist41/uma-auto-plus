@@ -1746,11 +1746,11 @@
                         "resultCode": "TASK_RESULT_COMPLETE"
                     }
                 ],
-                "finalizeStopKey": "PURCHASE_PROMPT"
+                "dailyExtrasStopKey": "PURCHASE_PROMPT"
             },
             "text": {
                 "title": "Career finished",
-                "reason": "The career finished. The bot then stopped before the game was back on its home screen: the game opened a Carat purchase or age check, which the bot never touches.",
+                "reason": "The career finished. The Rewards and Club step then stopped: the game opened a Carat purchase or age check, which the bot never touches.",
                 "nextAction": "Close it in the game."
             }
         },

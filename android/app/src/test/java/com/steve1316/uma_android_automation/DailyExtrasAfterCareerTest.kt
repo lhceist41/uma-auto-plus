@@ -95,13 +95,13 @@ class DailyExtrasAfterCareerTest {
     }
 
     @Test
-    fun `a single-run stop inside post-career Daily Extras surfaces in the session report`() {
+    fun `a single-run stop inside post-career Daily Extras surfaces under its own report key`() {
         assertTrue(start.contains("dailyExtrasStopKey = null"), "reset at session start")
         val helper = body(start, "private fun runDailyExtrasAfterCareer(")
         assertTrue(helper.contains("if (queueStopReason != null) dailyExtrasStopKey = queueStopKey?.takeIf { it.isNotEmpty() }"))
         val writer = body(start, "private fun writeSessionReport(ledger: SessionLedger): QueueReport? {")
         assertTrue(
-            writer.contains("if (verdict.end == SessionEnd.SINGLE_RUN_ENDED && ledger.finalizeStopKey == null && dailyExtrasStopKey != null) ledger.finalizeStopKey = dailyExtrasStopKey"),
+            writer.contains("if (verdict.end == SessionEnd.SINGLE_RUN_ENDED && dailyExtrasStopKey != null) ledger.dailyExtrasStopKey = dailyExtrasStopKey"),
         )
         val ledger =
             SessionLedger("extras-stop", 1_000L, "9.9.9", 1).apply {
@@ -110,12 +110,20 @@ class DailyExtrasAfterCareerTest {
                 completedRuns = 1
                 addRun(RunRecord(1, 0L, 0L, "TASK_RESULT_COMPLETE", null, null, "COMPLETED", 75))
                 reasonKey = "PURCHASE_PROMPT"
-                finalizeStopKey = "PURCHASE_PROMPT"
+                dailyExtrasStopKey = "PURCHASE_PROMPT"
             }
         val verdict = classifySessionEnd(ledger.facts(stopRequested = true, stopByBot = true, serviceRunning = true, queueStateActive = false))
-        val text = queueReportText(ledger.report(verdict, 2_000L).toJson())
+        val json = ledger.report(verdict, 2_000L).toJson()
+        assertEquals("PURCHASE_PROMPT", json.optString("dailyExtrasStopKey"))
+        assertFalse(json.has("finalizeStopKey"), "Home was already reached before Daily Extras ran")
+        val text = queueReportText(json)
         assertEquals("Career finished", text.title)
+        assertTrue(text.reason.contains("The Rewards and Club step then stopped:"), text.reason)
         assertTrue(text.reason.contains("Carat purchase or age check"), text.reason)
+        assertFalse(text.reason.contains("before the game was back on its home screen"), text.reason)
         assertEquals("Close it in the game.", text.nextAction)
+
+        val stoppedJson = ledger.report(SessionEndVerdict(SessionEnd.STOPPED_BY_USER, resumable = false, careerInFlight = false), 2_000L).toJson()
+        assertFalse(stoppedJson.has("dailyExtrasStopKey"), "only a finished queue or run carries dailyExtrasStopKey")
     }
 }

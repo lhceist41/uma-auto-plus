@@ -358,6 +358,8 @@ internal data class QueueReport(
     val earlier: JSONObject? = null,
     /** The reason key of a career-end finalize that stopped before Home after the last career finished; written only then. */
     val finalizeStopKey: String? = null,
+    /** The reason key of a post-career Rewards and Club step that stopped after Home was reached; written only then. */
+    val dailyExtrasStopKey: String? = null,
 ) {
     fun toJson(): JSONObject =
         JSONObject()
@@ -387,6 +389,7 @@ internal data class QueueReport(
             .apply { if (reasonRotation) put("reasonRotation", true) }
             .apply { earlier?.let { put("earlier", it) } }
             .apply { finalizeStopKey?.let { put("finalizeStopKey", it) } }
+            .apply { dailyExtrasStopKey?.let { put("dailyExtrasStopKey", it) } }
 
     /** The history line appended to the ledger file. */
     fun ledgerLine(): String = toJson().toString()
@@ -457,6 +460,9 @@ internal class SessionLedger(val sessionId: String, val startedAt: Long, val app
 
     /** Set when the last career's finalize stopped before Home: the navigation's reason key. */
     @Volatile var finalizeStopKey: String? = null
+
+    /** Set when the post-career Rewards and Club step stopped after Home was reached: the stop's reason key. */
+    @Volatile var dailyExtrasStopKey: String? = null
 
     private val runs = mutableListOf<RunRecord>()
 
@@ -576,6 +582,7 @@ internal class SessionLedger(val sessionId: String, val startedAt: Long, val app
             reasonRotation = reasonRotation && verdict.end in ENDINGS_WITH_REASON_KEY && reasonKey.isNotEmpty() && reasonTrainee.isNotEmpty() && reasonOutfit.isNotEmpty(),
             earlier = earlier,
             finalizeStopKey = finalizeStopKey.takeIf { verdict.end == SessionEnd.COMPLETED || verdict.end == SessionEnd.SINGLE_RUN_ENDED },
+            dailyExtrasStopKey = dailyExtrasStopKey.takeIf { verdict.end == SessionEnd.COMPLETED || verdict.end == SessionEnd.SINGLE_RUN_ENDED },
         )
 }
 

@@ -74,6 +74,11 @@ describe("finishedCareersInReport", () => {
         expect(finishedCareersInReport(report([run({ run: 1 })], { finalizeStopKey: "CAREER_NOT_FINISHED" }))?.finished).toBe(0)
     })
 
+    it("still counts a finished career when post-career Daily Extras stopped after reaching Home", () => {
+        const payload = report([run({ run: 1 })], { kind: "SINGLE_RUN_ENDED", dailyExtrasStopKey: "PURCHASE_PROMPT" })
+        expect(finishedCareersInReport(payload)?.finished).toBe(1)
+    })
+
     it("does not count the last run of a session whose process ended", () => {
         const payload = report([run({ run: 1 }), run({ run: 2 })], { kind: "PROCESS_ENDED" })
         expect(finishedCareersInReport(payload)?.finished).toBe(1)

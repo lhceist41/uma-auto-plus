@@ -2249,7 +2249,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             val verdict = classifySessionEnd(facts)
             if (verdict.end == SessionEnd.STOPPED_BY_BOT) ledger.reasonKey = queueStopKey.orEmpty()
             if (verdict.end == SessionEnd.SINGLE_RUN_ENDED && facts.stopByBot && ledger.reasonKey.isEmpty()) ledger.reasonKey = queueStopKey.orEmpty()
-            if (verdict.end == SessionEnd.SINGLE_RUN_ENDED && ledger.finalizeStopKey == null && dailyExtrasStopKey != null) ledger.finalizeStopKey = dailyExtrasStopKey
+            if (verdict.end == SessionEnd.SINGLE_RUN_ENDED && dailyExtrasStopKey != null) ledger.dailyExtrasStopKey = dailyExtrasStopKey
             ledger.report(verdict, System.currentTimeMillis()).also { QueueLedger.finishSession(context, it) }.also { StatusBoard.sessionEnded(it) }
         } catch (e: Throwable) {
             Log.w(TAG, "Failed to write the queue report: ${e.message}")

@@ -293,12 +293,16 @@ private fun resumedSentence(r: JSONObject): String {
     }
 }
 
-/** The careers finished, but the career-end steps after the last one stopped before the game's home screen. */
+/** The careers finished, but either the career-end steps stopped before Home or the post-career Rewards and Club step stopped after reaching Home. */
 private fun withFinalizeStop(text: ReportText, r: JSONObject): ReportText {
-    if (!r.has("finalizeStopKey")) return text
-    val why = keyText(r.optString("finalizeStopKey"), JSONObject())
-    if (r.optString("finalizeStopKey") == CAREER_NOT_FINISHED) return ReportText("Career not finished", "The career was played to its end, but ${why.reason}", "Press Start in UMA Auto+.")
-    return ReportText(text.title, "${text.reason} The bot then stopped before the game was back on its home screen: ${why.reason}", why.fix?.let { "$it." } ?: text.nextAction)
+    if (r.has("finalizeStopKey")) {
+        val why = keyText(r.optString("finalizeStopKey"), JSONObject())
+        if (r.optString("finalizeStopKey") == CAREER_NOT_FINISHED) return ReportText("Career not finished", "The career was played to its end, but ${why.reason}", "Press Start in UMA Auto+.")
+        return ReportText(text.title, "${text.reason} The bot then stopped before the game was back on its home screen: ${why.reason}", why.fix?.let { "$it." } ?: text.nextAction)
+    }
+    val extrasKey = r.optString("dailyExtrasStopKey").takeUnless { r.isNull("dailyExtrasStopKey") || it.isEmpty() } ?: return text
+    val why = keyText(extrasKey, JSONObject())
+    return ReportText(text.title, "${text.reason} The Rewards and Club step then stopped: ${why.reason}", why.fix?.let { "$it." } ?: text.nextAction)
 }
 
 /** Only a rotation skips, so the fix names the rotation. */
