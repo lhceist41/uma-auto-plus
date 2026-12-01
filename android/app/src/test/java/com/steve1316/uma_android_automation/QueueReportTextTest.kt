@@ -272,6 +272,47 @@ class QueueReportTextTest {
             assertEquals(StartModule.SETTINGS_NOT_DELIVERED_MESSAGE, "$LAUNCH_IDENTITY_REASON $LAUNCH_IDENTITY_NEXT")
             assertEquals(StartModule.DATABASE_UNHEALTHY_MESSAGE, "$DATABASE_UNHEALTHY_REASON $DATABASE_UNHEALTHY_NEXT")
         }
+
+        @Test
+        fun `a single run with a bot stop reason shows that reason even when the run code is an error, but never overrides a completed or breakpoint run`() {
+            fun single(code: String?, key: String, outcome: String? = null, finalizeStopKey: String? = null, breakpointDetail: String? = null) =
+                JSONObject()
+                    .put("kind", "SINGLE_RUN_ENDED")
+                    .put("queueEnabled", false)
+                    .put("totalRuns", 1)
+                    .put("reasonKey", key)
+                    .also { obj ->
+                        if (finalizeStopKey != null) obj.put("finalizeStopKey", finalizeStopKey)
+                        if (breakpointDetail != null) obj.put("breakpointDetail", breakpointDetail)
+                    }
+                    .put(
+                        "runs",
+                        JSONArray().also { arr ->
+                            if (code != null) {
+                                arr.put(JSONObject().put("run", 1).put("resultCode", code).also { r -> if (outcome != null) r.put("outcome", outcome) })
+                            }
+                        },
+                    )
+
+            for (code in listOf("TASK_RESULT_MANUALLY_STOPPED", "TASK_RESULT_UNHANDLED_EXCEPTION", "TASK_RESULT_QUEUE_NAVIGATION_FAILED", "TASK_RESULT_CONNECTION_ERROR", "TASK_RESULT_TIMED_OUT", null)) {
+                val text = queueReportText(single(code, "GAME_UPDATE_REQUIRED"))
+                assertEquals("Run stopped", text.title, "code=$code")
+                assertEquals("The bot stopped the run: ${REPORT_REASON_KEYS.getValue("GAME_UPDATE_REQUIRED").reason}", text.reason, "code=$code")
+            }
+
+            // A genuine crash without a reason key still reads as an unexpected error.
+            val unkeyed = queueReportText(single("TASK_RESULT_UNHANDLED_EXCEPTION", ""))
+            assertEquals("Run ended with an error", unkeyed.title)
+            assertEquals("The run ended with an unexpected error.", unkeyed.reason)
+
+            // A finished career (normal, force-ended, or with a finalize stop) or breakpoint keeps its own outcome even with a reason key.
+            assertEquals("Career finished", queueReportText(single("TASK_RESULT_COMPLETE", "GAME_UPDATE_REQUIRED")).title)
+            assertEquals("Career ended early", queueReportText(single("TASK_RESULT_COMPLETE", "NAVIGATION_UNRESPONSIVE", outcome = "FORCE_END")).title)
+            assertEquals("Career not finished", queueReportText(single("TASK_RESULT_COMPLETE", "NAVIGATION_UNRESPONSIVE", finalizeStopKey = "CAREER_NOT_FINISHED")).title)
+            val paused = queueReportText(single("TASK_RESULT_BREAKPOINT_REACHED", "GAME_UPDATE_REQUIRED", breakpointDetail = "Paused at turn 30."))
+            assertEquals("Run paused", paused.title)
+            assertTrue(paused.reason.contains("Paused at turn 30."), paused.reason)
+        }
     }
 
     @Nested

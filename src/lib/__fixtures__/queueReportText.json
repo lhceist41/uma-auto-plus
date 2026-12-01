@@ -370,6 +370,63 @@
             }
         },
         {
+            "name": "single run: the bot stopped on a purchase prompt thrown inside the run",
+            "report": {
+                "kind": "SINGLE_RUN_ENDED",
+                "totalRuns": 1,
+                "reasonKey": "PURCHASE_PROMPT",
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_UNHANDLED_EXCEPTION"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Run stopped",
+                "reason": "The bot stopped the run: the game opened a Carat purchase or age check, which the bot never touches.",
+                "nextAction": "Close it in the game, then press Start in UMA Auto+."
+            }
+        },
+        {
+            "name": "single run: launch navigation stopped with a reason key",
+            "report": {
+                "kind": "SINGLE_RUN_ENDED",
+                "totalRuns": 1,
+                "reasonKey": "VETERAN_ROSTER_FULL",
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_QUEUE_NAVIGATION_FAILED"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Run stopped",
+                "reason": "The bot stopped the run: your Veteran list is full.",
+                "nextAction": "Transfer or release Veterans in the game, then press Start in UMA Auto+."
+            }
+        },
+        {
+            "name": "single run: accessibility halt with a reason key",
+            "report": {
+                "kind": "SINGLE_RUN_ENDED",
+                "totalRuns": 1,
+                "reasonKey": "A11Y_GRANT_MISSING",
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_UNHANDLED_EXCEPTION"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Run stopped",
+                "reason": "The bot stopped the run: its accessibility service needed a repair, and UMA Auto+ does not have the permission to repair it.",
+                "nextAction": "Turn UMA Auto+ off and on again in Settings > Accessibility, then press Start in UMA Auto+."
+            }
+        },
+        {
             "name": "single run: breakpoint",
             "report": {
                 "kind": "SINGLE_RUN_ENDED",

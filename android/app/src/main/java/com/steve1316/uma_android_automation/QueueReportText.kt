@@ -79,7 +79,8 @@ private fun endingText(end: SessionEnd, r: JSONObject): ReportText {
         SessionEnd.SINGLE_RUN_ENDED ->
             when {
                 key == ONLY_OTHER_OUTFIT -> singleRunOutfitText(r)
-                key.isNotEmpty() && lastCode == "TASK_RESULT_MANUALLY_STOPPED" -> keyText(key, r).let { ReportText("Run stopped", "The bot stopped the run: ${it.reason}", it.next(false)) }
+                key.isNotEmpty() && lastCode != "TASK_RESULT_COMPLETE" && lastCode != "TASK_RESULT_BREAKPOINT_REACHED" ->
+                    keyText(key, r).let { ReportText("Run stopped", "The bot stopped the run: ${it.reason}", it.next(false)) }
                 lastForceEnded -> withFinalizeStop(ReportText("Career ended early", "The game ended the career early: a goal was missed.", null), r)
                 lastCode == "TASK_RESULT_BREAKPOINT_REACHED" && breakpointDetail(r) != null ->
                     withFinalizeStop(ReportText("Run paused", "The run stopped at a breakpoint: ${breakpointDetail(r)}", "Finish that screen in the game, then press Start in UMA Auto+."), r)
