@@ -4,9 +4,10 @@ import com.steve1316.uma_android_automation.bot.MAX_INCONCLUSIVE_SCENARIO_CHECKS
 import com.steve1316.uma_android_automation.bot.STEADY_SCENARIO_BUTTONS
 import com.steve1316.uma_android_automation.bot.ScenarioCheckStep
 import com.steve1316.uma_android_automation.bot.careerScenarioUnproven
-import com.steve1316.uma_android_automation.bot.scenarioCheckStep
 import com.steve1316.uma_android_automation.bot.foreignCareerScenario
+import com.steve1316.uma_android_automation.bot.pickedScenarioMatchesRun
 import com.steve1316.uma_android_automation.bot.scenarioButtonConfidence
+import com.steve1316.uma_android_automation.bot.scenarioCheckStep
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -170,10 +171,11 @@ class ResumedCareerScenarioTest {
         }
 
         @Test
-        fun `the bar is 0_8 at most player settings and follows a stricter one`() {
+        fun `the bar stays fixed at 0_8 regardless of lower or stricter player settings`() {
             assertEquals(0.8, scenarioButtonConfidence(0.5))
             assertEquals(0.8, scenarioButtonConfidence(0.8))
-            assertEquals(0.9, scenarioButtonConfidence(0.9))
+            assertEquals(0.8, scenarioButtonConfidence(0.9))
+            assertEquals(0.8, scenarioButtonConfidence(0.95))
         }
 
         @Test
@@ -182,6 +184,7 @@ class ResumedCareerScenarioTest {
             val body = source("$main/bot/Campaign.kt").let { it.substring(it.indexOf("private fun scenariosOnScreen()"), it.indexOf("private fun checkReEnteredCareerScenario()")) }
             assertTrue(body.contains("val confidence = scenarioButtonConfidence(game.imageUtils.confidence)"))
             assertTrue(body.contains("it.check(game.imageUtils, sourceBitmap = bitmap, confidence = confidence)"))
+            assertTrue(body.contains("button.check(game.imageUtils, sourceBitmap = bitmap, confidence = confidence)"))
         }
     }
 
@@ -218,17 +221,39 @@ class ResumedCareerScenarioTest {
         @Test
         fun `only the Scenario Select advance on the run's scenario marks the pick`() {
             assertEquals(2, Regex("scenarioSelectAdvanced = ").findAll(navigator).count(), "the reset and the advance only")
+            assertEquals(2, Regex("scenarioSelectPickedName = ").findAll(navigator).count(), "the reset and the advance only")
             val handler = navigator.substring(navigator.indexOf("private fun handleScenarioSelect(): TransitionResult {"), navigator.indexOf("private fun awaitScenarioSelectLeft()"))
             val advance = handler.indexOf("if (step == ScenarioCarouselStep.ADVANCE) {")
             val mark = handler.indexOf("scenarioSelectAdvanced = true")
+            val markName = handler.indexOf("scenarioSelectPickedName = GrandConcertScenario.normalizeScenarioKey(target)")
             assertTrue(advance > 0 && mark > advance, "inside the branch reached only with the target logo matched")
-            assertTrue(mark < handler.indexOf("if (ButtonNext.click(iu)) {"), "before either Next tap")
+            assertTrue(markName > mark && markName < handler.indexOf("if (ButtonNext.click(iu)) {"), "recorded with the advance before either Next tap")
             assertTrue(handler.indexOf("val onTarget = header && targetLogo.check(iu, sourceBitmap = bitmap)") in 0 until advance)
         }
 
         @Test
+        fun `pickedScenarioMatchesRun accepts matching canonical names and rejects blank or mismatched scenarios`() {
+            assertTrue(pickedScenarioMatchesRun(gc, gc))
+            assertTrue(pickedScenarioMatchesRun("Grand Live", gc))
+            assertTrue(pickedScenarioMatchesRun(tb, tb))
+            assertFalse(pickedScenarioMatchesRun(gc, ura))
+            assertFalse(pickedScenarioMatchesRun(uc, ura))
+            assertFalse(pickedScenarioMatchesRun("", gc))
+            assertFalse(pickedScenarioMatchesRun("   ", gc))
+        }
+
+        @Test
+        fun `launchPickedScenarioName exports canonical scenario only when Scenario Select advanced and launch latched`() {
+            assertEquals(gc, launchPickedScenarioName(careerLaunchInitiated = true, scenarioSelectAdvanced = true, pickedScenario = "Grand Live"))
+            assertEquals(uc, launchPickedScenarioName(careerLaunchInitiated = true, scenarioSelectAdvanced = true, pickedScenario = uc))
+            assertEquals("", launchPickedScenarioName(careerLaunchInitiated = true, scenarioSelectAdvanced = false, pickedScenario = uc))
+            assertEquals("", launchPickedScenarioName(careerLaunchInitiated = false, scenarioSelectAdvanced = true, pickedScenario = uc))
+            assertEquals("", launchPickedScenarioName(careerLaunchInitiated = true, scenarioSelectAdvanced = true, pickedScenario = ""))
+        }
+
+        @Test
         fun `every navigation starts unpicked, a start over from the title screen included`() {
-            val reset = navigator.indexOf("        careerLaunchInitiated = false\n        newCareerLaunched = false\n        scenarioSelectAdvanced = false\n")
+            val reset = navigator.indexOf("        careerLaunchInitiated = false\n        newCareerLaunched = false\n        scenarioSelectAdvanced = false\n        scenarioSelectPickedName = \"\"\n")
             assertTrue(reset > 0, "reset with the latch")
             val restartBranch = navigator.indexOf("if (restartingLaunch) {\n            restartingLaunch = false\n        } else {")
             assertTrue(restartBranch in 0 until reset, "after the branch a start over skips")
@@ -237,14 +262,26 @@ class ResumedCareerScenarioTest {
 
         @Test
         fun `the navigation exports the pick and the run's scenario checks read it`() {
-            assertTrue(navigator.contains("careerLaunched = careerLaunchInitiated,\n                        scenarioPicked = launchPickedScenario(careerLaunchInitiated, scenarioSelectAdvanced),\n"))
+            assertTrue(
+                navigator.contains(
+                    "careerLaunched = careerLaunchInitiated,\n" +
+                        "                        scenarioPicked = launchPickedScenario(careerLaunchInitiated, scenarioSelectAdvanced),\n" +
+                        "                        pickedScenario = launchPickedScenarioName(careerLaunchInitiated, scenarioSelectAdvanced, scenarioSelectPickedName),\n",
+                ),
+            )
             assertEquals(1, Regex("scenarioPicked = ").findAll(navigator).count(), "no other result claims a pick")
-            assertTrue(game.contains("if (navResult.scenarioPicked) careerScenarioPicked = true"), "the run's own launch")
+            assertEquals(1, Regex("pickedScenario = ").findAll(navigator).count(), "no other result exports a picked scenario name")
+            assertTrue(game.contains("if (navResult.scenarioPicked && pickedScenarioMatchesRun(navResult.pickedScenario, scenario)) careerScenarioPicked = true"), "the run's own launch verifies the picked scenario matches")
             assertTrue(startModule.contains("nextRunScenarioPicked = navResult.scenarioPicked"), "the cold-start launch")
+            assertTrue(startModule.contains("nextRunPickedScenario = navResult.pickedScenario"), "the cold-start picked scenario name")
             assertTrue(startModule.contains("nextRunScenarioPicked = navResult.success && navResult.scenarioPicked"), "the launch between runs")
-            assertTrue(startModule.contains("val scenarioPicked = nextRunScenarioPicked.also { nextRunScenarioPicked = false }"), "one run consumes it")
+            assertTrue(startModule.contains("nextRunPickedScenario = if (navResult.success) navResult.pickedScenario else \"\""), "the between-run picked scenario name")
+            assertTrue(
+                startModule.contains("val scenarioPicked = nextRunScenarioPicked.also { nextRunScenarioPicked = false } && pickedScenarioMatchesRun(pickedScenario, runScenario)"),
+                "one run consumes it only when it matches the run's scenario",
+            )
             assertFalse(campaign.contains("|| game.careerLaunched)") || campaign.contains("!game.careerLaunched &&"), "no scenario check reads the launch alone")
-            assertEquals(2, Regex("game\\.careerScenarioPicked").findAll(campaign).count(), "the main-screen and race-day checks")
+            assertEquals(3, Regex("game\\.careerScenarioPicked").findAll(campaign).count(), "the main-screen, race-day, and foreign race-prep checks")
         }
     }
 
@@ -329,17 +366,23 @@ class ResumedCareerScenarioTest {
         }
 
         @Test
-        fun `the race-day check acts only on a proof and leaves every miss to the main-screen pass`() {
+        fun `the race-day check acts only on a proof and stays active until the scenario is positively confirmed`() {
             val body = campaign.substring(campaign.indexOf("private fun checkRaceDayCareerScenario() {"), campaign.indexOf("private fun stopOnForeignCareerScenario("))
-            assertTrue(body.contains("if (bCareerScenarioChecked || game.careerScenarioPicked) return"), "once, and only for a career whose scenario no navigation picked")
-            val own = body.indexOf("if (game.scenario in first || game.scenario in second) {\n            bCareerScenarioChecked = true")
-            assertTrue(own > 0, "its own button ends the check")
+            assertTrue(body.contains("if (bCareerScenarioConfirmed || game.careerScenarioPicked) return"), "active until own button confirmed or picked")
+            val own = body.indexOf("if (game.scenario in first || game.scenario in second) {\n            bCareerScenarioChecked = true\n            bCareerScenarioConfirmed = true")
+            assertTrue(own > 0, "its own button confirms and ends the check")
             assertTrue(body.indexOf("foreignCareerScenario(game.scenario, first, second)?.let { stopOnForeignCareerScenario(it) }") > own, "another scenario on two looks stops")
             assertEquals(1, Regex("bCareerScenarioChecked = true").findAll(body).count(), "nothing else marks it checked")
+            assertEquals(1, Regex("bCareerScenarioConfirmed = true").findAll(body).count(), "nothing else marks it confirmed")
             assertFalse(body.contains("inconclusiveScenarioChecks"), "a miss here is not an inconclusive main-screen pass")
             assertFalse(body.contains("checkMainScreen()"), "a race day never shows the main screen")
             assertFalse(body.contains("CAREER_SCENARIO_UNPROVEN"), "an unproven career is judged on the main screen only")
             assertFalse(Regex("\\.tap|click\\(", RegexOption.IGNORE_CASE).containsMatchIn(body), "no tap or click")
+            val mainCheck = campaign.substring(campaign.indexOf("private fun checkReEnteredCareerScenario(): Boolean {"), campaign.indexOf("private fun checkRaceDayCareerScenario() {"))
+            assertTrue(mainCheck.contains("if (game.scenario in first || game.scenario in second) bCareerScenarioConfirmed = true"), "main screen confirms only on own button")
+            val racePrep = campaign.substring(campaign.indexOf("open fun checkMandatoryRacePrepScreen(): Boolean {"), campaign.indexOf("open fun checkRacingScreen(): Boolean {"))
+            assertTrue(racePrep.contains("ButtonUnityCupRaceFinal.check(") && racePrep.contains("checkRaceDayCareerScenario()"), "non-Unity-Cup unconfirmed runs catch Unity Cup showdown and finals buttons")
+            assertTrue(racePrep.indexOf("checkRaceDayCareerScenario()") < racePrep.indexOf("IconGoalRibbon.check("), "ahead of IconGoalRibbon so active-goal career screens do not shadow it")
         }
 
         @Test
@@ -354,12 +397,20 @@ class ResumedCareerScenarioTest {
         }
 
         @Test
-        fun `URA Finale has no button, so only the three others can be proven`() {
+        fun `URA Finale has no button, so only the three others can be proven including Unity Cup Finals`() {
             val map = campaign.substring(campaign.indexOf("private val scenarioButtons"), campaign.indexOf("private fun scenariosOnScreen()"))
             assertTrue(map.contains("GrandConcertScenario.KEY to ButtonRacesGrandConcert"))
             assertTrue(map.contains("\"Trackblazer\" to ButtonShopTrackblazer"))
             assertTrue(map.contains("\"Unity Cup\" to ButtonUnityCupRace"))
+            assertTrue(map.contains("\"Unity Cup\" to ButtonUnityCupRaceFinal"))
             assertFalse(map.contains("URA"))
+        }
+
+        @Test
+        fun `scenario check logs say the run did not pick the career scenario`() {
+            val checks = campaign.substring(campaign.indexOf("private fun checkReEnteredCareerScenario(): Boolean {"), campaign.indexOf("private fun stopOnForeignCareerScenario("))
+            assertFalse(checks.contains("did not start"), "covers launches begun past Scenario Select too")
+            assertTrue(checks.contains("whose scenario this run did not pick"))
         }
 
         @Test
@@ -381,9 +432,11 @@ class ResumedCareerScenarioTest {
             val retry = startModule.substring(startModule.indexOf("if (retried) {"), startModule.indexOf("if (isOverlayStop("))
             assertFalse(retry.contains("nextRunCareerLaunched"), "the retry's second Game finds the flag already consumed")
             assertFalse(retry.contains("nextRunScenarioPicked"), "the same for the picked scenario")
+            assertFalse(retry.contains("nextRunPickedScenario"), "the same for the picked scenario name")
             val reset = startModule.substring(startModule.indexOf("rotationResyncPrevIndex = -1\n                queueCurrentRun = 1"))
             assertTrue(reset.substring(0, 200).contains("nextRunCareerLaunched = false"))
             assertTrue(reset.substring(0, 240).contains("nextRunScenarioPicked = false"))
+            assertTrue(reset.substring(0, 280).contains("nextRunPickedScenario = \"\""))
         }
     }
 

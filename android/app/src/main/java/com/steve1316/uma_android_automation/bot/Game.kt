@@ -83,6 +83,12 @@ import org.opencv.core.Point
 import java.text.DecimalFormat
 import kotlin.intArrayOf
 
+/** True only when Scenario Select picked a scenario and it matches this run's own scenario. */
+internal fun pickedScenarioMatchesRun(pickedScenario: String, runScenario: String): Boolean {
+    if (pickedScenario.isBlank()) return false
+    return GrandConcertScenario.normalizeScenarioKey(pickedScenario) == GrandConcertScenario.normalizeScenarioKey(runScenario)
+}
+
 /**
  * Main driver for bot activity and navigation.
  *
@@ -1161,7 +1167,7 @@ class Game(
                     )
                 }
                 if (navResult.careerLaunched) careerLaunched = true
-                if (navResult.scenarioPicked) careerScenarioPicked = true
+                if (navResult.scenarioPicked && pickedScenarioMatchesRun(navResult.pickedScenario, scenario)) careerScenarioPicked = true
                 MessageLog.i(TAG, "[INFO] Auto-navigation complete. Bot is now on the training menu.")
                 wait(2.0)
             }

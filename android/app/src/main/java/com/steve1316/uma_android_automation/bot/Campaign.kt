@@ -61,6 +61,7 @@ import com.steve1316.uma_android_automation.components.ButtonSkipOn
 import com.steve1316.uma_android_automation.components.ButtonTraining
 import com.steve1316.uma_android_automation.components.ButtonTryAgain
 import com.steve1316.uma_android_automation.components.ButtonUnityCupRace
+import com.steve1316.uma_android_automation.components.ButtonUnityCupRaceFinal
 import com.steve1316.uma_android_automation.components.DialogInterface
 import com.steve1316.uma_android_automation.components.DialogUtils
 import com.steve1316.uma_android_automation.components.IconGoalRibbon
@@ -244,12 +245,13 @@ internal fun scenarioCheckStep(unproven: Boolean, screenHeld: Boolean, inconclus
         else -> ScenarioCheckStep.RETRY
     }
 
-// The stock Races button on every other scenario's career screen scores about 0.70 against the Grand Concert one, so a lowered template
-// confidence setting would read every URA Finale career as Grand Concert.
-private const val SCENARIO_BUTTON_MIN_CONFIDENCE = 0.8
+// The stock Races button on every other scenario's career screen scores about 0.70 against the Grand Concert one,
+// while a raised template confidence above 0.80 can miss a genuine Grand Concert Races button and trigger a false
+// CAREER_SCENARIO_UNPROVEN stop. Keep a fixed bar between the ~0.70 cross-match score and real matches.
+private const val SCENARIO_BUTTON_CONFIDENCE = 0.8
 
-/** The match bar for the scenario buttons: the player's template confidence, never below [SCENARIO_BUTTON_MIN_CONFIDENCE]. */
-internal fun scenarioButtonConfidence(playerConfidence: Double): Double = maxOf(playerConfidence, SCENARIO_BUTTON_MIN_CONFIDENCE)
+/** The fixed match bar for the scenario buttons, independent of player template confidence overrides. */
+internal fun scenarioButtonConfidence(playerConfidence: Double): Double = SCENARIO_BUTTON_CONFIDENCE
 
 // Position of the "Group Event Progress X/Y" text relative to the right edge of the matched "Group Event Progress" pill ([LabelEventProgress]), for OCR. Tune if the "GroupEventProgress" debug crop misses the digits.
 private const val GROUP_PROGRESS_GAP_X = 15
@@ -430,14 +432,26 @@ abstract class Campaign(game: Game) : Task(game) {
             "Unity Cup" to ButtonUnityCupRace,
         )
 
+    /** Additional scenario-only buttons (such as Unity Cup's Finals showdown button) checked alongside [scenarioButtons]. */
+    private val extraScenarioButtons: List<Pair<String, ButtonInterface>> =
+        listOf(
+            "Unity Cup" to ButtonUnityCupRaceFinal,
+        )
+
     private fun scenariosOnScreen(): Set<String> {
         val bitmap = game.imageUtils.getSourceBitmap()
         val confidence = scenarioButtonConfidence(game.imageUtils.confidence)
-        return scenarioButtons.filterValues { it.check(game.imageUtils, sourceBitmap = bitmap, confidence = confidence) }.keys
+        val matched = scenarioButtons.filterValues { it.check(game.imageUtils, sourceBitmap = bitmap, confidence = confidence) }.keys.toMutableSet()
+        for ((scenario, button) in extraScenarioButtons) {
+            if (scenario !in matched && button.check(game.imageUtils, sourceBitmap = bitmap, confidence = confidence)) {
+                matched.add(scenario)
+            }
+        }
+        return matched
     }
 
     /**
-     * A career this run did not start can belong to another scenario, and the campaign is fixed when Game is built: stop before its first turn.
+     * A career whose scenario this run did not pick can belong to another scenario, and the campaign is fixed when Game is built: stop before its first turn.
      * False means the check was inconclusive and this pass must play no turn.
      */
     private fun checkReEnteredCareerScenario(): Boolean {
@@ -474,19 +488,20 @@ abstract class Campaign(game: Game) : Task(game) {
         }
         val foreign = foreignCareerScenario(game.scenario, first, second)
         if (foreign == null) {
-            MessageLog.i(TAG, "[CONFIG_DRIFT] Career screen of a career this run did not start shows ${first.ifEmpty { setOf("no scenario button") }.joinToString()}; playing it as ${game.scenario}.")
+            if (game.scenario in first || game.scenario in second) bCareerScenarioConfirmed = true
+            MessageLog.i(TAG, "[CONFIG_DRIFT] Career screen of a career whose scenario this run did not pick shows ${first.ifEmpty { setOf("no scenario button") }.joinToString()}; playing it as ${game.scenario}.")
             return true
         }
         stopOnForeignCareerScenario(foreign)
     }
 
     /**
-     * A race day hides the career screen's Training button, so a career the run did not start races before [handleMainScreen] can check it.
+     * A race day hides the career screen's Training button, so a career whose scenario this run did not pick races before [handleMainScreen] can check it.
      * Only a proof acts here: another scenario's button on two looks stops, the configured one's own button ends the check, and anything
-     * else leaves it to the next main-screen pass, where a missing button is judged.
+     * else leaves it to the next main-screen or race-day pass.
      */
     private fun checkRaceDayCareerScenario() {
-        if (bCareerScenarioChecked || game.careerScenarioPicked) return
+        if (bCareerScenarioConfirmed || game.careerScenarioPicked) return
         val first = scenariosOnScreen()
         val second =
             if (game.scenario in first || first.isEmpty()) {
@@ -497,7 +512,8 @@ abstract class Campaign(game: Game) : Task(game) {
             }
         if (game.scenario in first || game.scenario in second) {
             bCareerScenarioChecked = true
-            MessageLog.i(TAG, "[CONFIG_DRIFT] Race-day screen of a career this run did not start shows the ${game.scenario} button; playing it.")
+            bCareerScenarioConfirmed = true
+            MessageLog.i(TAG, "[CONFIG_DRIFT] Race-day screen of a career whose scenario this run did not pick shows the ${game.scenario} button; playing it.")
             return
         }
         foreignCareerScenario(game.scenario, first, second)?.let { stopOnForeignCareerScenario(it) }
@@ -727,6 +743,9 @@ abstract class Campaign(game: Game) : Task(game) {
 
     /** Once per run, at the first career screen. */
     private var bCareerScenarioChecked: Boolean = false
+
+    /** True only after this run's own scenario button matched on screen; keeps race-day checks active until confirmed. */
+    private var bCareerScenarioConfirmed: Boolean = false
     private var inconclusiveScenarioChecks: Int = 0
 
     /** Jaro-Winkler floor for the rotation trainee verify; slightly lenient versus the navigator's 0.86 select threshold because a STOP halts the
@@ -2071,6 +2090,18 @@ abstract class Campaign(game: Game) : Task(game) {
             MessageLog.v(TAG, "[INFO] Bot is at the preparation screen with a mandatory race ready to be completed.")
             if (game.scenario == "Unity Cup") game.wait(1.0)
             true
+        } else if (game.scenario != "Unity Cup" &&
+            !bCareerScenarioConfirmed &&
+            !game.careerScenarioPicked &&
+            (
+                ButtonUnityCupRace.check(game.imageUtils, sourceBitmap = sourceBitmap, confidence = scenarioButtonConfidence(game.imageUtils.confidence)) ||
+                    ButtonUnityCupRaceFinal.check(game.imageUtils, sourceBitmap = sourceBitmap, confidence = scenarioButtonConfidence(game.imageUtils.confidence))
+            )
+        ) {
+            // Checked ahead of IconGoalRibbon (which also appears on career screens with active goals) so a non-Unity-Cup run
+            // that passed an earlier turn with no scenario button still catches Unity Cup showdown or finals days.
+            checkRaceDayCareerScenario()
+            false
         } else if (IconGoalRibbon.check(game.imageUtils, sourceBitmap = sourceBitmap)) {
             // Most likely the user started the bot here so a delay will need to be placed to allow the start banner of the Service to disappear.
             game.wait(2.0)

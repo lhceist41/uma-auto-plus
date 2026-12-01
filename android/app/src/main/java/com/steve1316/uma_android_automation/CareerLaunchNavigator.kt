@@ -249,6 +249,18 @@ internal fun launchesNewCareer(finalizeToHome: Boolean, homeSeen: Boolean): Bool
  */
 internal fun launchPickedScenario(careerLaunchInitiated: Boolean, scenarioSelectAdvanced: Boolean): Boolean = careerLaunchInitiated && scenarioSelectAdvanced
 
+/** The canonical scenario name picked by this launch, or empty when Scenario Select did not advance or the launch did not latch. */
+internal fun launchPickedScenarioName(
+    careerLaunchInitiated: Boolean,
+    scenarioSelectAdvanced: Boolean,
+    pickedScenario: String,
+): String =
+    if (launchPickedScenario(careerLaunchInitiated, scenarioSelectAdvanced) && pickedScenario.isNotBlank()) {
+        GrandConcertScenario.normalizeScenarioKey(pickedScenario)
+    } else {
+        ""
+    }
+
 /**
  * Logo checks on Scenario Select for a carousel the bot has [knownCards] logos for: a full cycle with room for two cards a game update
  * added before their logos exist here, plus one re-check for a misread or a chevron tap that did not page.
@@ -311,6 +323,8 @@ data class NavigationResult(
     val careerLaunched: Boolean = false,
     /** True when that career started after this navigation picked the run's scenario at Scenario Select, which proves its scenario. */
     val scenarioPicked: Boolean = false,
+    /** Canonical scenario name picked at Scenario Select when [scenarioPicked] is true, or empty otherwise. */
+    val pickedScenario: String = "",
 )
 
 /**
@@ -804,6 +818,9 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
     /** True once Scenario Select advanced on the run's scenario in this navigation ([launchPickedScenario]). Reset per navigate(), a start over included. */
     private var scenarioSelectAdvanced: Boolean = false
 
+    /** Canonical scenario name advanced at Scenario Select in this navigation ([launchPickedScenarioName]). Reset alongside [scenarioSelectAdvanced]. */
+    private var scenarioSelectPickedName: String = ""
+
     // The dialog detectScreenState saw for DIALOG_HANDLED, and the outage it belongs to. A new
     // budget per navigate(); the start time bounds retries by StartModule's navigation deadline.
     private var pendingBetweenRunDialog: BetweenRunDialog? = null
@@ -1084,6 +1101,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         careerLaunchInitiated = false
         newCareerLaunched = false
         scenarioSelectAdvanced = false
+        scenarioSelectPickedName = ""
         borrowDuplicateReplacements = 0
         borrowExcludedCharacters.clear()
         lastBorrowPickEntry = null
@@ -1630,6 +1648,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                         lastDetectedState = currentState.name,
                         careerLaunched = careerLaunchInitiated,
                         scenarioPicked = launchPickedScenario(careerLaunchInitiated, scenarioSelectAdvanced),
+                        pickedScenario = launchPickedScenarioName(careerLaunchInitiated, scenarioSelectAdvanced, scenarioSelectPickedName),
                     )
                 }
                 is TransitionResult.Continue -> {
@@ -10186,6 +10205,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             if (step == ScenarioCarouselStep.ADVANCE) {
                 MessageLog.i(TAG, "[NAV] Scenario Select shows \"$target\". Advancing to trainee setup.")
                 scenarioSelectAdvanced = true
+                scenarioSelectPickedName = GrandConcertScenario.normalizeScenarioKey(target)
                 if (ButtonNext.click(iu)) {
                     awaitScenarioSelectLeft()
                     return TransitionResult.Continue

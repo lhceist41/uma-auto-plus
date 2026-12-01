@@ -48,6 +48,7 @@ import com.steve1316.uma_android_automation.bot.SparkRerollGate
 import com.steve1316.uma_android_automation.bot.TaskResult
 import com.steve1316.uma_android_automation.bot.TaskResultCode
 import com.steve1316.uma_android_automation.bot.hasSecureSettingsGrant as secureSettingsGranted
+import com.steve1316.uma_android_automation.bot.pickedScenarioMatchesRun
 import com.steve1316.uma_android_automation.bot.shouldClearSparkTransactionForRunResult
 import com.steve1316.uma_android_automation.bot.shouldClearVerdictForRunResult
 import com.steve1316.uma_android_automation.utils.BugReport
@@ -1765,6 +1766,10 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
     @Volatile
     private var nextRunScenarioPicked = false
 
+    /** Canonical scenario name picked at Scenario Select when [nextRunScenarioPicked] is true; consumed with it. */
+    @Volatile
+    private var nextRunPickedScenario = ""
+
     /**
      * Runs a single Game instance on a background thread and returns its TaskResult.
      *
@@ -1776,7 +1781,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         gameLoadingStalled = false
         val careerInFlight = nextRunCareerInFlight.also { nextRunCareerInFlight = false }
         val careerLaunched = nextRunCareerLaunched.also { nextRunCareerLaunched = false }
-        val scenarioPicked = nextRunScenarioPicked.also { nextRunScenarioPicked = false }
+        val pickedScenario = nextRunPickedScenario.also { nextRunPickedScenario = "" }
+        val runScenario = selection?.scenario ?: SettingsHelper.getStringSetting("general", "scenario")
+        val scenarioPicked = nextRunScenarioPicked.also { nextRunScenarioPicked = false } && pickedScenarioMatchesRun(pickedScenario, runScenario)
 
         val botThread =
             Thread {
@@ -2401,6 +2408,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 queueCurrentRun = 1
                 nextRunCareerLaunched = false
                 nextRunScenarioPicked = false
+                nextRunPickedScenario = ""
                 setRotationSwitchPending(context, false)
 
                 // Reset the log stream mute to ensure logs for the new run are broadcasted.
@@ -2679,6 +2687,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 if (navResult.careerResumed) resumeReEntersCareer = true
                                 nextRunCareerLaunched = navResult.careerLaunched
                                 nextRunScenarioPicked = navResult.scenarioPicked
+                                nextRunPickedScenario = navResult.pickedScenario
                             }
                         } else if (coldStartNavigator != null) {
                             // Not confirmed on Home: assume a career already exists, as the unconditional
@@ -3134,6 +3143,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             if (navResult.careerResumed) previousRunLeftCareer = true
                             nextRunCareerLaunched = navResult.success && navResult.careerLaunched
                             nextRunScenarioPicked = navResult.success && navResult.scenarioPicked
+                            nextRunPickedScenario = if (navResult.success) navResult.pickedScenario else ""
 
                             if (skipsTrainee(navResult, rotation) && CareerLaunchNavigator(context).use { it.backOutToHome() }) {
                                 MessageLog.w(TAG, "[QUEUE] Run ${i + 1} cannot start its trainee (${navResult.reasonKey}): ${navResult.failureReason} Back on the home screen; the run's own launch records the skip.")
