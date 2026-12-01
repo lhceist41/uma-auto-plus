@@ -27,6 +27,8 @@ import com.steve1316.uma_android_automation.types.GameDate
 import com.steve1316.uma_android_automation.types.RunningStyle
 import com.steve1316.uma_android_automation.types.SkillData
 import com.steve1316.uma_android_automation.types.StatName
+import com.steve1316.uma_android_automation.types.TrackDistance
+import com.steve1316.uma_android_automation.types.TrackSurface
 import com.steve1316.uma_android_automation.utils.CanonicalScreen
 import com.steve1316.uma_android_automation.utils.CustomImageUtils
 import com.steve1316.uma_android_automation.utils.StatusBoard
@@ -937,15 +939,33 @@ class Training(private val game: Game, private val campaign: Campaign) {
             return score
         }
 
-        /** Whether [ownedSkillNames] holds a recovery skill that fits the running style the trainee races with. */
+        /** Whether [ownedSkillNames] holds a recovery skill that matches the 3000m+ goal race's distance, surface, and running style. */
         internal fun hasUsableRecoveryForGoalFloor(
             ownedSkillNames: Iterable<String>,
             racingStrategySetting: String,
             traineeRunningStyle: RunningStyle,
             skillDataOf: (String) -> SkillData?,
+            distance: TrackDistance = TrackDistance.LONG,
+            surface: TrackSurface = TrackSurface.TURF,
         ): Boolean {
             val style = RunningStyle.fromShortName(racingStrategySetting.trim()) ?: traineeRunningStyle
-            return SkillPlan.ownedUsableRecovery(ownedSkillNames, style, skillDataOf) != null
+            return SkillPlan.ownedUsableRecovery(ownedSkillNames, style, skillDataOf, distance = distance, surface = surface) != null
+        }
+
+        /**
+         * Resolves the active 3000m+ mandatory-goal Stamina floor for [scenario] and [traineeName] on [currentTurn].
+         * Trackblazer replaces character goal races with point thresholds, so it never applies a character goal floor.
+         */
+        internal fun resolveLongGoalStaminaFloor(
+            scenario: String,
+            goalChainFacts: GrandConcertFanFacts?,
+            traineeName: String,
+            currentTurn: Int,
+            hasUsableRecovery: Boolean,
+        ): LongGoalStaminaFloor? {
+            if (scenario == "Trackblazer") return null
+            val match = goalChainFacts?.match(traineeName) as? GrandConcertFanFacts.Match.Matched ?: return null
+            return match.facts.longGoalStaminaFloor(currentTurn, hasUsableRecovery = hasUsableRecovery)
         }
 
         /** Smallest STAMINA main gain the goal floor will take; below it a Rest or another stat serves the goal better. */
@@ -963,6 +983,7 @@ class Training(private val game: Game, private val campaign: Campaign) {
          * on Stamina ends the career.
          */
         fun goalFloorOverride(config: TrainingConfig, trainingScores: Map<TrainingOption, Double>, best: TrainingOption?): TrainingOption? {
+            if (config.scenario == "Trackblazer") return null
             val floor = config.longGoalStaminaFloor ?: return null
             if (!usesStatEfficiencyScoring(config.scenario, config.currentDate)) return null
             if (best?.name == StatName.STAMINA) return null
@@ -976,16 +997,18 @@ class Training(private val game: Game, private val campaign: Campaign) {
         const val GOAL_FLOOR_REST_MIN_TURNS: Int = 2
 
         /**
-         * True when the turn should rest instead of [best]: a long-goal floor the trainee is under, Year-2+ scoring, the goal at
-         * least [GOAL_FLOOR_REST_MIN_TURNS] turns away, and [skippedStamina] left out only by the failure-chance limit with a main
-         * gain of at least [GOAL_FLOOR_MIN_GAIN] while [energy] is low enough for a rest to lower that chance. Without it the
-         * low-failure Wit (about +5 Energy) passes the gate turn after turn and Energy never climbs back to where Stamina trains.
+         * True when the turn should rest instead of [best]: a long-goal floor the trainee is under, Year-2+ scoring, the nearest
+         * long goal at least [GOAL_FLOOR_REST_MIN_TURNS] turns away, and [skippedStamina] left out only by the failure-chance
+         * limit with a main gain of at least [GOAL_FLOOR_MIN_GAIN] while [energy] is low enough for a rest to lower that chance.
+         * Without it the low-failure Wit (about +5 Energy) passes the gate turn after turn and Energy never climbs back to where
+         * Stamina trains.
          */
         fun goalFloorRest(config: TrainingConfig, skippedStamina: TrainingOption?, best: TrainingOption?, energy: Int): Boolean {
+            if (config.scenario == "Trackblazer") return false
             val floor = config.longGoalStaminaFloor ?: return false
             if (best == null || best.name == StatName.STAMINA) return false
             if (!usesStatEfficiencyScoring(config.scenario, config.currentDate)) return false
-            if (floor.goalTurn - config.currentDate.day < GOAL_FLOOR_REST_MIN_TURNS) return false
+            if (floor.nearestGoalTurn - config.currentDate.day < GOAL_FLOOR_REST_MIN_TURNS) return false
             if ((config.currentStats[StatName.STAMINA] ?: 0) >= floor.floor) return false
             if (StatName.STAMINA in config.blacklist) return false
             val stamina = skippedStamina?.takeIf { it.name == StatName.STAMINA } ?: return false
@@ -2439,7 +2462,7 @@ class Training(private val game: Game, private val campaign: Campaign) {
         applyContextualStatGainBoost(result, game.scenario, campaign.trainee.stats.asMap(), { getCurrentStatCap(it) })
 
     private fun resolveLongGoalStaminaFloor(): LongGoalStaminaFloor? {
-        val match = goalChainFacts?.match(campaign.trainee.name) as? GrandConcertFanFacts.Match.Matched ?: return null
+        if (game.scenario == "Trackblazer") return null
         val hasRecovery =
             hasUsableRecoveryForGoalFloor(
                 ownedSkillNames = campaign.trainee.ownedSkillNames,
@@ -2447,7 +2470,13 @@ class Training(private val game: Game, private val campaign: Campaign) {
                 traineeRunningStyle = campaign.trainee.runningStyle,
                 skillDataOf = { game.skillDatabase.getSkillData(it) },
             )
-        return match.facts.longGoalStaminaFloor(campaign.date.day, hasUsableRecovery = hasRecovery)
+        return resolveLongGoalStaminaFloor(
+            scenario = game.scenario,
+            goalChainFacts = goalChainFacts,
+            traineeName = campaign.trainee.name,
+            currentTurn = campaign.date.day,
+            hasUsableRecovery = hasRecovery,
+        )
     }
 
     /**

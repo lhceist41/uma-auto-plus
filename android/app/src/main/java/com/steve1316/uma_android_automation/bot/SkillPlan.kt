@@ -314,18 +314,43 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
                 compareBy({ it.recoveryClass != RecoveryClass.WHITE }, { it.price }, { it.skillId }),
             )
 
-        /** A white or gold recovery the running [style] can activate (explicit or inferred style); a null style accepts every recovery. */
-        internal fun isUsableRecovery(skillData: SkillData, style: RunningStyle?): Boolean =
+        /** A white or gold recovery that matches the target [distance], [style], and [surface]; a null axis imposes no restriction on that axis. */
+        internal fun isUsableRecovery(
+            skillData: SkillData,
+            style: RunningStyle?,
+            distance: TrackDistance? = null,
+            surface: TrackSurface? = null,
+        ): Boolean =
             recoveryClassOf(skillData.iconId) != RecoveryClass.NONE &&
-                matchesPreference(null, skillData.runningStyle, skillData.inferredRunningStyles, null, null, style, null)
+                matchesPreference(
+                    skillData.trackDistance,
+                    skillData.runningStyle,
+                    skillData.inferredRunningStyles,
+                    skillData.trackSurface,
+                    distance,
+                    style,
+                    surface,
+                )
 
         /** The first of [names] that is a usable recovery, or null. Inherited-unique recoveries count, though no recovery path buys them. */
-        internal fun ownedUsableRecovery(names: Iterable<String>, style: RunningStyle?, dataOf: (String) -> SkillData?): String? =
-            names.firstOrNull { name -> dataOf(name)?.let { isUsableRecovery(it, style) } == true }
+        internal fun ownedUsableRecovery(
+            names: Iterable<String>,
+            style: RunningStyle?,
+            dataOf: (String) -> SkillData?,
+            distance: TrackDistance? = null,
+            surface: TrackSurface? = null,
+        ): String? =
+            names.firstOrNull { name -> dataOf(name)?.let { isUsableRecovery(it, style, distance, surface) } == true }
 
         /** The plan's usable recoveries in plan order, never inherited uniques. */
-        internal fun plannedRecoveryNames(planNames: List<String>, style: RunningStyle?, dataOf: (String) -> SkillData?): List<String> =
-            planNames.filter { name -> dataOf(name)?.let { !it.bIsInheritedUnique && isUsableRecovery(it, style) } == true }
+        internal fun plannedRecoveryNames(
+            planNames: List<String>,
+            style: RunningStyle?,
+            dataOf: (String) -> SkillData?,
+            distance: TrackDistance? = null,
+            surface: TrackSurface? = null,
+        ): List<String> =
+            planNames.filter { name -> dataOf(name)?.let { !it.bIsInheritedUnique && isUsableRecovery(it, style, distance, surface) } == true }
 
         /**
          * The long-goal session's one recovery: nothing when [ownedRecovery] is set, else the first planned recovery [pickPlanned] can buy
@@ -1003,17 +1028,21 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
      */
     private fun getRecoveryInjectionSkills(skillList: SkillList, skillsToBuy: List<String>, availableSkillPoints: Int, longGoalSession: Boolean = false): Map<String, Int> {
         val preferred = resolvePreferredAxes()
-        // The long-goal session buys for a 3000m+ race whatever distance the trainee prefers.
-        val axes = if (longGoalSession) preferred.copy(trackDistance = TrackDistance.LONG) else preferred
+        // Every 3000m+ mandatory goal race is a Long Turf race, so the long-goal session targets both axes.
+        val axes = if (longGoalSession) preferred.copy(trackDistance = TrackDistance.LONG, trackSurface = TrackSurface.TURF) else preferred
         if (!longGoalSession && !allowsRecoveryInjection(campaign.resolvedSkillThreshold.mode, campaign.skillSpendObjective, axes.trackDistance)) {
             return emptyMap()
         }
         sessionRecoveryRuleActive = true
 
         val satisfiedBy: String? =
-            ownedUsableRecovery(skillList.getObtainedSkills().keys + campaign.trainee.ownedSkillNames + skillsToBuy, axes.runningStyle) {
-                game.skillDatabase.getSkillData(it)
-            }
+            ownedUsableRecovery(
+                names = skillList.getObtainedSkills().keys + campaign.trainee.ownedSkillNames + skillsToBuy,
+                style = axes.runningStyle,
+                dataOf = { game.skillDatabase.getSkillData(it) },
+                distance = axes.trackDistance,
+                surface = axes.trackSurface,
+            )
         if (satisfiedBy != null) {
             sessionRecoveryRequired = false
             MessageLog.i(TAG, "[SKILLS] Recovery protection satisfied by '$satisfiedBy'.")
@@ -1052,22 +1081,35 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         return mapOf(choice.name to choice.price)
     }
 
-    /** Whether [names] hold a recovery the trainee's resolved running style can use; lets the long-goal trigger skip opening the screen. */
+    /** Whether [names] hold a recovery usable on a 3000m+ Long Turf goal race; lets the long-goal trigger skip opening the screen. */
     internal fun ownsUsableRecovery(names: Collection<String>): Boolean =
-        ownedUsableRecovery(names, resolvePreferredAxes().runningStyle) { game.skillDatabase.getSkillData(it) } != null
+        ownedUsableRecovery(
+            names = names,
+            style = resolvePreferredAxes().runningStyle,
+            dataOf = { game.skillDatabase.getSkillData(it) },
+            distance = TrackDistance.LONG,
+            surface = TrackSurface.TURF,
+        ) != null
 
     /** Recovery only for a 3000m+ goal race, so the threshold keeps governing every other purchase: no golds, uniques, negatives or strategy tail. */
     private fun getLongGoalRecoverySkills(skillPlanSettings: SkillPlanSettings, skillList: SkillList, availableSkillPoints: Int): Map<String, Int> {
         val style: RunningStyle? = resolvePreferredAxes().runningStyle
         val dataOf: (String) -> SkillData? = { game.skillDatabase.getSkillData(it) }
-        val ownedRecovery: String? = ownedUsableRecovery(skillList.getObtainedSkills().keys + campaign.trainee.ownedSkillNames, style, dataOf)
+        val ownedRecovery: String? =
+            ownedUsableRecovery(
+                names = skillList.getObtainedSkills().keys + campaign.trainee.ownedSkillNames,
+                style = style,
+                dataOf = dataOf,
+                distance = TrackDistance.LONG,
+                surface = TrackSurface.TURF,
+            )
         if (ownedRecovery != null) {
             MessageLog.i(TAG, "[SKILLS] Long-goal recovery already owned: '$ownedRecovery'. Buying nothing.")
         }
         val picked: Map<String, Int> =
             selectLongGoalRecovery(
                 ownedRecovery = ownedRecovery,
-                plannedRecoveries = plannedRecoveryNames(skillPlanSettings.skillNames, style, dataOf),
+                plannedRecoveries = plannedRecoveryNames(skillPlanSettings.skillNames, style, dataOf, distance = TrackDistance.LONG, surface = TrackSurface.TURF),
                 pickPlanned = { name -> getUserPlannedSkills(skillPlanSettings.copy(skillNames = listOf(name)), skillList, emptyList(), availableSkillPoints) },
                 pickInjection = { getRecoveryInjectionSkills(skillList, emptyList(), availableSkillPoints, longGoalSession = true) },
             )

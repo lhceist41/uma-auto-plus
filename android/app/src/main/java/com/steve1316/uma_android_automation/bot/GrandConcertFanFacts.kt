@@ -14,8 +14,19 @@ data class GrandConcertFanGoal(val deadlineTurn: Int, val targetFans: Int)
 /** One enterable race at a mandatory-race turn, the [fansNeeded] before it may be entered and its course length (0 when the asset predates it). */
 data class GrandConcertGateOption(val raceName: String, val fansNeeded: Int, val distanceMeters: Int = 0)
 
-/** The Stamina a trainee should hold this turn for the mandatory goal race [raceName] of [distanceMeters] at [goalTurn], ramped toward [fullFloor]. */
-data class LongGoalStaminaFloor(val raceName: String, val distanceMeters: Int, val goalTurn: Int, val floor: Int, val fullFloor: Int) {
+/**
+ * The Stamina a trainee should hold this turn for the mandatory goal race [raceName] of [distanceMeters] at [goalTurn],
+ * ramped toward [fullFloor]. [nearestGoalTurn] tracks the earliest 3000m+ goal still in range so a farther 3200m goal
+ * taking over the floor does not hide an imminent 3000m goal race from the pre-race rest guard.
+ */
+data class LongGoalStaminaFloor(
+    val raceName: String,
+    val distanceMeters: Int,
+    val goalTurn: Int,
+    val floor: Int,
+    val fullFloor: Int,
+    val nearestGoalTurn: Int = goalTurn,
+) {
     companion object {
         /** Turns before a goal over which the floor ramps up from half its value. */
         const val LOOKAHEAD_TURNS: Int = 20
@@ -85,8 +96,8 @@ data class GrandConcertCharacterFanFacts(
      */
     fun longGoalStaminaFloor(currentTurn: Int, hasUsableRecovery: Boolean = false): LongGoalStaminaFloor? {
         val lookahead = LongGoalStaminaFloor.LOOKAHEAD_TURNS
-        return mandatoryGates
-            .mapNotNull { gate ->
+        val inRange =
+            mandatoryGates.mapNotNull { gate ->
                 val turnsUntil = gate.turn - currentTurn
                 if (turnsUntil !in 1..lookahead) return@mapNotNull null
                 val option = gate.options.maxByOrNull { it.distanceMeters } ?: return@mapNotNull null
@@ -95,7 +106,9 @@ data class GrandConcertCharacterFanFacts(
                 val ramped = LongGoalStaminaFloor.rampedFloor(full, turnsUntil)
                 LongGoalStaminaFloor(option.raceName, option.distanceMeters, gate.turn, ramped, full)
             }
-            .maxByOrNull { it.floor }
+        val best = inRange.maxByOrNull { it.floor } ?: return null
+        val nearestTurn = inRange.minOf { it.goalTurn }
+        return if (nearestTurn < best.goalTurn) best.copy(nearestGoalTurn = nearestTurn) else best
     }
 
     /** The nearest 3000m+ goal race [CRITICAL_RACE_MIN_TURNS] to [CRITICAL_RACE_MAX_TURNS] turns after [currentTurn]. A choice turn counts its longest option. Pure. */
@@ -117,7 +130,7 @@ data class GrandConcertCharacterFanFacts(
  * Read-only, deterministic parse of the generated `gc_fan_runtime.json` asset (see
  * `scripts/generate-gc-fan-runtime-data.mjs`): fan targets and deadlines, mandatory-race entry gates with course
  * lengths, and the completed-race payout floor. Makes no defer/force decision. The goal chain is the character's,
- * not the scenario's, so every campaign reads the gates for the training Stamina floor.
+ * not the scenario's, so every campaign with character goal races (not Trackblazer) reads the gates for the training Stamina floor.
  * Trainee identity is matched conservatively: an exact canonical-name hit, then a normalization that accepts only a
  * UNIQUE canonical match, otherwise UNKNOWN. No fuzzy best guess is used for fan safety, so the caller keeps its
  * fail-safe behaviour.

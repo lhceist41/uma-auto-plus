@@ -563,7 +563,44 @@ class TrainingScoringTest {
     }
 
     @Test
-    @DisplayName("3200m goal floor recognizes axis-free and style-matching recoveries and rejects wrong-style or non-recovery skills")
+    @DisplayName("Trackblazer disables character long-goal Stamina floor, override, and rest")
+    fun testGoalFloorDisabledInTrackblazer() {
+        val stayerFacts =
+            GrandConcertFanFacts.parse(
+                """{ "schemaVersion": 1, "universalCompletedRaceFanFloor": 7, "characters": {
+                    "Eishin Flash": { "fanGoals": [], "mandatoryRaces": [
+                        { "turn": 56, "isChoice": false, "options": [{ "raceName": "Tenno Sho (Spring)", "fansNeeded": 20000, "distanceMeters": 3200 }] }
+                    ] } } }""",
+            )!!
+        assertNull(Training.resolveLongGoalStaminaFloor("Trackblazer", stayerFacts, "Eishin Flash", 50, hasUsableRecovery = false))
+        assertEquals(
+            LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 477, 550),
+            Training.resolveLongGoalStaminaFloor("URA Finale", stayerFacts, "Eishin Flash", 50, hasUsableRecovery = false),
+        )
+        val speed = goalFloorSpeed()
+        val stamina = goalFloorStamina()
+        val tbConfig = goalFloorConfig(listOf(speed, stamina), scenario = "Trackblazer", stamina = 200)
+        assertNull(goalFloorOverride(tbConfig, scoresOf(tbConfig), speed))
+        assertFalse(goalFloorRest(restConfig(scenario = "Trackblazer", stamina = 200), restStamina(), restWit(), energy = 29))
+    }
+
+    @Test
+    @DisplayName("Turn before Kikuka Sho never rests even when a farther 3200m goal drives the active floor")
+    fun testGoalFloorRestRespectsNearestImminentGoalBeforeKikuka() {
+        val turnBeforeKikuka = GameDate(year = DateYear.CLASSIC, month = DateMonth.OCTOBER, phase = DatePhase.EARLY)
+        assertEquals(43, turnBeforeKikuka.day)
+        val floorWithImminentKikuka = LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 376, 550, nearestGoalTurn = 44)
+        val config = restConfig(stamina = 260, floor = floorWithImminentKikuka, date = turnBeforeKikuka)
+        assertFalse(goalFloorRest(config, restStamina(), restWit(), energy = 29))
+        // When STAMINA passes the failure gate on that same turn, goalFloorOverride still trains STAMINA.
+        val speed = goalFloorSpeed()
+        val stamina = goalFloorStamina()
+        val trainConfig = goalFloorConfig(listOf(speed, stamina), stamina = 260, floor = floorWithImminentKikuka, date = turnBeforeKikuka)
+        assertSame(stamina, goalFloorOverride(trainConfig, scoresOf(trainConfig), speed))
+    }
+
+    @Test
+    @DisplayName("3200m goal floor recognizes axis-free and matching Long Turf recoveries and rejects wrong-distance, wrong-surface, wrong-style, or non-recovery skills")
     fun testHasUsableRecoveryForGoalFloor() {
         fun skill(name: String, iconId: Int, condition: String = "", description: String = "", inheritedUnique: Boolean = false) =
             SkillData(
@@ -587,6 +624,12 @@ class TrainingScoringTest {
                 "Corner Recovery" to skill("Corner Recovery", iconId = 20021),
                 "Pace Recovery" to skill("Pace Recovery", iconId = 20021, condition = "running_style==2"),
                 "Late Recovery" to skill("Late Recovery", iconId = 20021, condition = "running_style==3"),
+                "Long Recovery" to skill("Long Recovery", iconId = 20021, condition = "distance_type==4"),
+                "Mile Recovery" to skill("Mile Recovery", iconId = 20021, condition = "distance_type==2"),
+                "Medium Recovery" to skill("Medium Recovery", iconId = 20021, condition = "distance_type==3"),
+                "Sprint Recovery" to skill("Sprint Recovery", iconId = 20021, condition = "distance_type==1"),
+                "Turf Recovery" to skill("Turf Recovery", iconId = 20021, condition = "ground_type==1"),
+                "Dirt Recovery" to skill("Dirt Recovery", iconId = 20021, condition = "ground_type==2"),
                 "Pure Heart" to skill("Pure Heart", iconId = 20021, description = "Recover endurance when well-positioned mid-race.", inheritedUnique = true),
                 "Stamina Debuff" to skill("Stamina Debuff", iconId = 20024),
                 "Speed Skill" to skill("Speed Skill", iconId = 20011),
@@ -599,6 +642,13 @@ class TrainingScoringTest {
         assertTrue(hasUsableRecoveryForGoalFloor(listOf("Corner Recovery"), "Default", RunningStyle.LATE_SURGER, db::get))
         assertTrue(hasUsableRecoveryForGoalFloor(listOf("Late Recovery"), "Auto", RunningStyle.LATE_SURGER, db::get))
         assertFalse(hasUsableRecoveryForGoalFloor(listOf("Pace Recovery"), "Auto", RunningStyle.LATE_SURGER, db::get))
+        // 3000m+ mandatory goals are all Long Turf: matching Long/Turf recoveries count, Mile/Medium/Sprint/Dirt do not.
+        assertTrue(hasUsableRecoveryForGoalFloor(listOf("Long Recovery"), "Auto", RunningStyle.LATE_SURGER, db::get))
+        assertTrue(hasUsableRecoveryForGoalFloor(listOf("Turf Recovery"), "Auto", RunningStyle.LATE_SURGER, db::get))
+        assertFalse(hasUsableRecoveryForGoalFloor(listOf("Mile Recovery"), "Auto", RunningStyle.LATE_SURGER, db::get))
+        assertFalse(hasUsableRecoveryForGoalFloor(listOf("Medium Recovery"), "Auto", RunningStyle.LATE_SURGER, db::get))
+        assertFalse(hasUsableRecoveryForGoalFloor(listOf("Sprint Recovery"), "Auto", RunningStyle.LATE_SURGER, db::get))
+        assertFalse(hasUsableRecoveryForGoalFloor(listOf("Dirt Recovery"), "Auto", RunningStyle.LATE_SURGER, db::get))
         // Inherited-unique and inferred-style recoveries count only when the trainee's style matches.
         assertTrue(hasUsableRecoveryForGoalFloor(listOf("Pure Heart"), "Auto", RunningStyle.LATE_SURGER, db::get))
         assertFalse(hasUsableRecoveryForGoalFloor(listOf("Pure Heart"), "Auto", RunningStyle.FRONT_RUNNER, db::get))

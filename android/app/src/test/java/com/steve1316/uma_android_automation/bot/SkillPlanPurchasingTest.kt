@@ -1281,38 +1281,46 @@ class SkillPlanPurchasingTest {
             )
 
         private val deepBreaths = data(200742, "Deep Breaths", 20021, "distance_type==4&phase_random==1")
+        private val mileRecovery = data(200991, "Mile Breath", 20021, "distance_type==2&phase_random==1")
+        private val dirtRecovery = data(200992, "Sand Breath", 20021, "ground_type==2&phase_random==1")
         private val hydrate = data(201352, "Hydrate", 20021, "running_style==2&phase_random==1")
         private val beStill = data(201692, "Be Still", 20021, "running_style==3&phase_laterhalf_random==0&order_rate>=40")
         private val cornerRecovery = data(200352, "Corner Recovery ○", 20021, "corner_random==1@corner_random==2@corner_random==3@corner_random==4")
         private val clearHeart = data(10451, "Clear Heart", 20021, "phase_random==1&order>=2&order_rate<=40", inherited = true)
         private val cornerRecoveryX = data(200353, "Corner Recovery ×", 20024, "corner_random==1@corner_random==2")
         private val paceChaserSavvy = data(201532, "Pace Chaser Savvy ○", 20011, "distance_rate>=50&order_rate<=60")
-        private val byName = listOf(deepBreaths, hydrate, beStill, cornerRecovery, clearHeart, cornerRecoveryX, paceChaserSavvy).associateBy { it.name }
+        private val byName = listOf(deepBreaths, mileRecovery, dirtRecovery, hydrate, beStill, cornerRecovery, clearHeart, cornerRecoveryX, paceChaserSavvy).associateBy { it.name }
         private val dataOf: (String) -> SkillData? = { byName[it] }
 
         @Test
-        fun `a recovery counts only when the running style can activate it`() {
+        fun `a recovery counts only when the running style, distance, and surface can activate it`() {
             assertFalse(isUsableRecovery(beStill, RunningStyle.PACE_CHASER), "a Late Surger recovery is useless to a Pace Chaser")
             assertTrue(isUsableRecovery(beStill, RunningStyle.LATE_SURGER))
             assertTrue(isUsableRecovery(beStill, null), "no resolved style keeps the old icon-only rule")
             assertTrue(isUsableRecovery(cornerRecovery, RunningStyle.PACE_CHASER))
             assertFalse(isUsableRecovery(cornerRecoveryX, null), "debuff family")
             assertFalse(isUsableRecovery(paceChaserSavvy, RunningStyle.PACE_CHASER), "non-recovery icon")
+            assertTrue(isUsableRecovery(deepBreaths, RunningStyle.PACE_CHASER, TrackDistance.LONG, TrackSurface.TURF))
+            assertFalse(isUsableRecovery(mileRecovery, RunningStyle.PACE_CHASER, TrackDistance.LONG, TrackSurface.TURF))
+            assertFalse(isUsableRecovery(dirtRecovery, RunningStyle.PACE_CHASER, TrackDistance.LONG, TrackSurface.TURF))
+            assertTrue(isUsableRecovery(cornerRecovery, RunningStyle.PACE_CHASER, TrackDistance.LONG, TrackSurface.TURF))
         }
 
         @Test
-        fun `a style-incompatible owned recovery does not satisfy, a compatible one does`() {
+        fun `a style-, distance-, or surface-incompatible owned recovery does not satisfy, a compatible one does`() {
             assertNull(ownedUsableRecovery(listOf("Be Still", "Pace Chaser Savvy ○"), RunningStyle.PACE_CHASER, dataOf))
+            assertNull(ownedUsableRecovery(listOf("Mile Breath", "Sand Breath"), RunningStyle.PACE_CHASER, dataOf, TrackDistance.LONG, TrackSurface.TURF))
+            assertEquals("Deep Breaths", ownedUsableRecovery(listOf("Mile Breath", "Sand Breath", "Deep Breaths"), RunningStyle.PACE_CHASER, dataOf, TrackDistance.LONG, TrackSurface.TURF))
             assertEquals("Hydrate", ownedUsableRecovery(listOf("Be Still", "Hydrate"), RunningStyle.PACE_CHASER, dataOf))
             assertEquals("Clear Heart", ownedUsableRecovery(listOf("Clear Heart"), null, dataOf), "an owned inherited-unique recovery still counts")
             assertNull(ownedUsableRecovery(listOf("Unknown Skill"), null, dataOf))
         }
 
         @Test
-        fun `planned recoveries keep plan order and never include uniques, debuffs or other skills`() {
-            val plan = listOf("Pace Chaser Savvy ○", "Clear Heart", "Be Still", "Hydrate", "Corner Recovery ×", "Corner Recovery ○", "Unknown Skill")
-            assertEquals(listOf("Hydrate", "Corner Recovery ○"), plannedRecoveryNames(plan, RunningStyle.PACE_CHASER, dataOf))
-            assertEquals(listOf("Be Still", "Hydrate", "Corner Recovery ○"), plannedRecoveryNames(plan, null, dataOf))
+        fun `planned recoveries keep plan order and never include uniques, debuffs, wrong-axis or other skills`() {
+            val plan = listOf("Pace Chaser Savvy ○", "Clear Heart", "Be Still", "Mile Breath", "Sand Breath", "Hydrate", "Corner Recovery ×", "Corner Recovery ○", "Unknown Skill")
+            assertEquals(listOf("Hydrate", "Corner Recovery ○"), plannedRecoveryNames(plan, RunningStyle.PACE_CHASER, dataOf, TrackDistance.LONG, TrackSurface.TURF))
+            assertEquals(listOf("Be Still", "Mile Breath", "Sand Breath", "Hydrate", "Corner Recovery ○"), plannedRecoveryNames(plan, null, dataOf))
         }
 
         @Test

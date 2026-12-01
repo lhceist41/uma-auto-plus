@@ -161,9 +161,10 @@ class GrandConcertFanFactsTest {
         assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 300, 300), kikukaOnly.longGoalStaminaFloor(43))
         // 3000m (Kikuka Sho / Hanshin) stays 300 whether or not a recovery skill is owned.
         assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 300, 300), kikukaOnly.longGoalStaminaFloor(43, hasUsableRecovery = true))
-        // When a 3200m goal follows 13 turns later, its higher ramped floor takes over even before Kikuka Sho runs.
-        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 376, 550), stayer().longGoalStaminaFloor(43, hasUsableRecovery = false))
-        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 307, 450), stayer().longGoalStaminaFloor(43, hasUsableRecovery = true))
+        // When a 3200m goal follows 13 turns later, its higher ramped floor takes over even before Kikuka Sho runs,
+        // while nearestGoalTurn preserves the imminent turn-44 goal so pre-race rest suppression still sees Kikuka Sho.
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 376, 550, nearestGoalTurn = 44), stayer().longGoalStaminaFloor(43, hasUsableRecovery = false))
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 307, 450, nearestGoalTurn = 44), stayer().longGoalStaminaFloor(43, hasUsableRecovery = true))
     }
 
     @Test
@@ -190,10 +191,10 @@ class GrandConcertFanFactsTest {
     fun floorOverlapAndNone() {
         // At turn 40: Kikuka Sho (3000m at 44) is 276; Tenno Sho (3200m at 56) is 272 with recovery and 332 without.
         assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 276, 300), stayer().longGoalStaminaFloor(40, hasUsableRecovery = true))
-        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 332, 550), stayer().longGoalStaminaFloor(40, hasUsableRecovery = false))
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 332, 550, nearestGoalTurn = 44), stayer().longGoalStaminaFloor(40, hasUsableRecovery = false))
         // At turn 36 (20 turns before Tenno Sho): Tenno Sho starts at exact half (225 with recovery, 275 without), beating Kikuka Sho (244) only without recovery.
         assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 244, 300), stayer().longGoalStaminaFloor(36, hasUsableRecovery = true))
-        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 275, 550), stayer().longGoalStaminaFloor(36, hasUsableRecovery = false))
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 275, 550, nearestGoalTurn = 44), stayer().longGoalStaminaFloor(36, hasUsableRecovery = false))
         val nearAndFar = (facts().match("Near And Far") as GrandConcertFanFacts.Match.Matched).facts
         assertNull(nearAndFar.longGoalStaminaFloor(20))
     }
