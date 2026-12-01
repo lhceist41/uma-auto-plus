@@ -89,7 +89,7 @@ class Training(private val game: Game, private val campaign: Campaign) {
         private set
 
     /** List of training names that are restricted or unavailable. */
-    private var restrictedTrainingNames: MutableSet<StatName> = mutableSetOf()
+    internal var restrictedTrainingNames: MutableSet<StatName> = mutableSetOf()
 
     /** Set by [recommendTraining] when [goalFloorRest] fires, so [handleTrainingWithOutcome] rests although trainings passed the gate. */
     private var goalFloorRestPending: Boolean = false

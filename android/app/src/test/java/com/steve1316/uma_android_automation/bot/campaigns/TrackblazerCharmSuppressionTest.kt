@@ -125,6 +125,84 @@ class TrackblazerCharmSuppressionTest {
         assertTrue(trainingSrc.contains("val option = trainingMap[statName] ?: skippedTrainingMap[statName] ?: return false"))
     }
 
+    @Test
+    fun `null picks skip useItems and force training refuses missing analysis or restricted facilities`() {
+        assertEquals(null, forceTrainingRefusalReason(null, isBlacklisted = false, isRestricted = false, analysisCompleted = true, hasCachedAnalysis = true))
+        assertEquals("failure 18% > 15%", forceTrainingRefusalReason("failure 18% > 15%", isBlacklisted = false, isRestricted = false, analysisCompleted = true, hasCachedAnalysis = true))
+        assertEquals("blacklisted", forceTrainingRefusalReason(null, isBlacklisted = true, isRestricted = false, analysisCompleted = true, hasCachedAnalysis = true))
+        assertEquals("restricted", forceTrainingRefusalReason(null, isBlacklisted = false, isRestricted = true, analysisCompleted = true, hasCachedAnalysis = true))
+        assertEquals("no current analysis", forceTrainingRefusalReason(null, isBlacklisted = false, isRestricted = false, analysisCompleted = false, hasCachedAnalysis = true))
+        assertEquals("no current analysis", forceTrainingRefusalReason(null, isBlacklisted = false, isRestricted = false, analysisCompleted = true, hasCachedAnalysis = false))
+
+        val source = source("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Trackblazer.kt")
+        val start = source.indexOf("private fun handleTrackblazerTraining(): Boolean {")
+        val end = source.indexOf("override fun onScheduledRacePrepScreen()", start)
+        val body = source.substring(start, end)
+        // Every useItems call in handleTrackblazerTraining must sit behind trainingSelected != null so a rejected null pick never clears skippedTrainingMap.
+        assertTrue(body.contains("if (date.day >= 13 && trainingSelected != null) {\n                useItems(trainee, trainingSelected, requireCharmForTraining = irregularRequireCharm)"))
+        assertTrue(body.contains("if (date.day >= 13 && trainingSelected != null) {\n            useItems(trainee, trainingSelected, requireCharmForTraining = initialRequireCharm)"))
+        assertTrue(body.contains("if (trainingSelected != null) {\n                            useItems(trainee, trainingSelected, requireCharmForTraining = whistleRequireCharm)"))
+        assertTrue(body.contains("forceTrainingRefusalReason("))
+    }
+
+    @Test
+    fun `missing required charm aborts staged item spend before confirm and failed confirm clicks return false`() {
+        assertTrue(shouldAbortUncharmedItemPass(requireCharmForTraining = true, usedCharmToday = false, itemsUsedCount = 2))
+        assertFalse(shouldAbortUncharmedItemPass(requireCharmForTraining = true, usedCharmToday = true, itemsUsedCount = 2))
+        assertFalse(shouldAbortUncharmedItemPass(requireCharmForTraining = false, usedCharmToday = false, itemsUsedCount = 2))
+        assertFalse(shouldAbortUncharmedItemPass(requireCharmForTraining = true, usedCharmToday = false, itemsUsedCount = 0))
+
+        // Confirm Use failure closes dialog without calling Use Training Items or Cancel.
+        val steps1 = mutableListOf<String>()
+        assertFalse(
+            confirmItemDialogClicks(
+                clickConfirmUse = { steps1.add("confirmUse:fail"); false },
+                clickUseItems = { steps1.add("useItems"); true },
+                waitDialog = { steps1.add("wait") },
+                clickCancel = { steps1.add("cancel"); true },
+                clickClose = { steps1.add("close"); true },
+            ),
+        )
+        assertEquals(listOf("confirmUse:fail", "close", "wait"), steps1)
+
+        // Use Training Items failure cancels the confirmation modal and closes the items dialog.
+        val steps2 = mutableListOf<String>()
+        assertFalse(
+            confirmItemDialogClicks(
+                clickConfirmUse = { steps2.add("confirmUse:ok"); true },
+                clickUseItems = { steps2.add("useItems:fail"); false },
+                waitDialog = { steps2.add("wait") },
+                clickCancel = { steps2.add("cancel"); true },
+                clickClose = { steps2.add("close"); true },
+            ),
+        )
+        assertEquals(listOf("confirmUse:ok", "wait", "useItems:fail", "cancel", "wait", "close", "wait"), steps2)
+
+        // Both clicks succeeding returns true without cancelling or closing prematurely.
+        val steps3 = mutableListOf<String>()
+        assertTrue(
+            confirmItemDialogClicks(
+                clickConfirmUse = { steps3.add("confirmUse:ok"); true },
+                clickUseItems = { steps3.add("useItems:ok"); true },
+                waitDialog = { steps3.add("wait") },
+                clickCancel = { steps3.add("cancel"); true },
+                clickClose = { steps3.add("close"); true },
+            ),
+        )
+        assertEquals(listOf("confirmUse:ok", "wait", "useItems:ok"), steps3)
+
+        val source = source("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Trackblazer.kt")
+        val confirmStart = source.indexOf("private fun confirmAndCloseItemDialog(")
+        val confirmEnd = source.indexOf("private fun clickItemPlusButton(", confirmStart)
+        val confirmBody = source.substring(confirmStart, confirmEnd)
+        assertTrue(confirmBody.contains("confirmItemDialogClicks("))
+        assertTrue(confirmBody.contains("if (!confirmed) return false"))
+        val manageStart = source.indexOf("fun manageInventoryItems(")
+        val manageEnd = source.indexOf("private fun getStatusEffectName(", manageStart)
+        val manageBody = source.substring(manageStart, manageEnd)
+        assertTrue(manageBody.contains("shouldAbortUncharmedItemPass(requireCharmForTraining, bUsedCharmToday, itemsUsedCount)"))
+    }
+
     private fun source(relative: String): String {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {

@@ -1378,7 +1378,7 @@ class Trackblazer(game: Game) : Campaign(game) {
      * Confirms the usage of items and closes the Training Items dialog.
      *
      * @param itemsUsedCount The number of items used during this pass to determine the animation delay.
-     * @return False if Confirm Use was greyed out and the dialog was closed without using anything.
+     * @return False if Confirm Use was greyed out or either confirmation click failed and the dialog was closed without applying items.
      */
     private fun confirmAndCloseItemDialog(itemsUsedCount: Int = 1): Boolean {
         if (ButtonConfirmUse.checkDisabled(game.imageUtils) == true) {
@@ -1388,9 +1388,21 @@ class Trackblazer(game: Game) : Campaign(game) {
             return false
         }
         MessageLog.i(TAG, "[TRACKBLAZER] Confirming usage of $itemsUsedCount items.")
-        ButtonConfirmUse.click(game.imageUtils)
-        game.wait(game.dialogWaitDelay)
-        ButtonUseTrainingItems.click(game.imageUtils)
+        val confirmed =
+            confirmItemDialogClicks(
+                clickConfirmUse = { ButtonConfirmUse.click(game.imageUtils, tries = 5) },
+                clickUseItems = { ButtonUseTrainingItems.click(game.imageUtils, tries = 5) },
+                waitDialog = { game.wait(game.dialogWaitDelay) },
+                clickCancel = { ButtonCancel.click(game.imageUtils, tries = 5) },
+                clickClose = { ButtonClose.click(game.imageUtils, tries = 5) },
+                onConfirmUseFailed = {
+                    MessageLog.w(TAG, "[WARN] confirmAndCloseItemDialog:: Failed to click Confirm Use. Closing the dialog without confirming.")
+                },
+                onUseItemsFailed = {
+                    MessageLog.w(TAG, "[WARN] confirmAndCloseItemDialog:: Failed to click Use Training Items. Cancelling confirmation and closing dialog.")
+                },
+            )
+        if (!confirmed) return false
 
         // Lengthy delay here for the animation to finish.
         // We increase the delay by a second for each additional item to be used after 3 items.
@@ -1540,11 +1552,15 @@ class Trackblazer(game: Game) : Campaign(game) {
             val (preValidatedIrregular, irregularExceededLimit, irregularFail) =
                 revalidateBeforeItemsIfNoCharmPlanned(trainingSelected, isIrregularEvaluation = true)
             trainingSelected = preValidatedIrregular
-            // Still use training items (megaphones, ankle weights, charms, energy, stat items, etc.)
-            if (date.day >= 13) {
-                useItems(trainee, trainingSelected)
+            val irregularRequireCharm = irregularExceededLimit && !bUsedCharmToday
+            // Skip useItems() on a null pick so confirming a non-training item cannot wipe skippedTrainingMap before recovery/force checks.
+            if (date.day >= 13 && trainingSelected != null) {
+                useItems(trainee, trainingSelected, requireCharmForTraining = irregularRequireCharm)
             }
             trainingSelected = revalidateIfUncharmed(trainingSelected, irregularExceededLimit, irregularFail, isIrregularEvaluation = true)
+            if (date.day >= 13 && irregularRequireCharm && !bUsedCharmToday && trainingSelected != null) {
+                useItems(trainee, trainingSelected)
+            }
 
             if (trainingSelected != null) {
                 training.executeTraining(trainingSelected)
@@ -1579,11 +1595,15 @@ class Trackblazer(game: Game) : Campaign(game) {
         // Revalidate before useItems() when no charm is planned, and snapshot failure-limit state before useItems() clears trainingMap.
         val (preValidatedInitial, initialExceededLimit, initialFail) = revalidateBeforeItemsIfNoCharmPlanned(trainingSelected)
         trainingSelected = preValidatedInitial
-        // Finally, perform a consolidated item usage pass after the training is finalized.
-        if (date.day >= 13) {
-            useItems(trainee, trainingSelected)
+        val initialRequireCharm = initialExceededLimit && !bUsedCharmToday
+        // Skip useItems() on a null pick so confirming a non-training item cannot wipe skippedTrainingMap or cachedAnalysisResults.
+        if (date.day >= 13 && trainingSelected != null) {
+            useItems(trainee, trainingSelected, requireCharmForTraining = initialRequireCharm)
         }
         trainingSelected = revalidateIfUncharmed(trainingSelected, initialExceededLimit, initialFail)
+        if (date.day >= 13 && initialRequireCharm && !bUsedCharmToday && trainingSelected != null) {
+            useItems(trainee, trainingSelected)
+        }
 
         // Reset Whistle Check: Use if recommendations are poor.
         // We define "poor" as no training being selected or certain other conditions.
@@ -1678,8 +1698,11 @@ class Trackblazer(game: Game) : Campaign(game) {
                                 revalidateBeforeItemsIfNoCharmPlanned(trainingSelected)
                             }
                         trainingSelected = preValidatedWhistle
-                        // Perform another consolidated item usage pass if needed after shuffle.
-                        useItems(trainee, trainingSelected)
+                        val whistleRequireCharm = (if (whistleWasForced) forcedFailBeforeItems >= 50 else whistleExceededLimit) && !bUsedCharmToday
+                        // Perform another consolidated item usage pass only when a training is selected.
+                        if (trainingSelected != null) {
+                            useItems(trainee, trainingSelected, requireCharmForTraining = whistleRequireCharm)
+                        }
                         if (trainingSelected != null && whistleWasForced && !bUsedCharmToday) {
                             if (forcedFailBeforeItems >= 50) {
                                 MessageLog.w(
@@ -1690,9 +1713,12 @@ class Trackblazer(game: Game) : Campaign(game) {
                             }
                         } else {
                             trainingSelected = revalidateIfUncharmed(trainingSelected, whistleExceededLimit, whistleFail)
+                            if (whistleRequireCharm && !bUsedCharmToday && trainingSelected != null) {
+                                useItems(trainee, trainingSelected)
+                            }
                         }
                     } else if (bWhistleQueued) {
-                        MessageLog.w(TAG, "[WARN] handleTrackblazerTraining:: The Reset Whistle was not used because Confirm Use stayed greyed out.")
+                        MessageLog.w(TAG, "[WARN] handleTrackblazerTraining:: The Reset Whistle was not used because item confirmation did not complete.")
                     } else {
                         MessageLog.i(TAG, "[TRACKBLAZER] No Reset Whistles found in inventory.")
                         decisionTracer?.recordWhistleOutcome(DecisionTracer.WhistleVerdict.NOT_IN_INVENTORY, "None found in the items dialog.")
@@ -1742,14 +1768,19 @@ class Trackblazer(game: Game) : Campaign(game) {
                         StatName.WIT
                     }
 
-                // Never force-train a stat the analysis rejected or the user blacklisted; recovery beats a guaranteed-bad turn.
-                val skippedForced = training.skippedTrainingMap[forcedStat]
-                val forcedIsBlacklisted = forcedStat in training.blacklist
-                if (skippedForced != null || forcedIsBlacklisted) {
-                    val reason = skippedForced?.skipReason ?: "blacklisted"
+                // Never force-train a stat that was rejected, blacklisted, restricted, or lacks a current analysis read.
+                val forceRefusal =
+                    forceTrainingRefusalReason(
+                        skippedReason = training.skippedTrainingMap[forcedStat]?.skipReason,
+                        isBlacklisted = forcedStat in training.blacklist,
+                        isRestricted = forcedStat in training.restrictedTrainingNames,
+                        analysisCompleted = training.analysisCompleted,
+                        hasCachedAnalysis = training.cachedAnalysisResults != null,
+                    )
+                if (forceRefusal != null) {
                     MessageLog.w(
                         TAG,
-                        "[WARN] handleTrackblazerTraining:: Cannot force $forcedStat training ($reason). Backing out for recovery instead.",
+                        "[WARN] handleTrackblazerTraining:: Cannot force $forcedStat training ($forceRefusal). Backing out for recovery instead.",
                     )
 
                     training.firstTrainingCheck = false
@@ -1759,12 +1790,12 @@ class Trackblazer(game: Game) : Campaign(game) {
                     if (checkMainScreen()) {
                         if (trainee.mood == Mood.AWFUL || (trainee.mood <= Mood.NORMAL && trainee.energy >= 20)) {
                             MessageLog.i(TAG, "[TRACKBLAZER] Mood is ${trainee.mood}. Attempting to recover mood.")
-                            if (recoverMood()) decisionTracer?.recordRecoveryExecuted("RECOVER_MOOD", "Cannot force $forcedStat training ($reason).")
+                            if (recoverMood()) decisionTracer?.recordRecoveryExecuted("RECOVER_MOOD", "Cannot force $forcedStat training ($forceRefusal).")
                             advanced = true
                         } else {
                             MessageLog.i(TAG, "[TRACKBLAZER] Energy is ${trainee.energy}%. Attempting to recover energy.")
                             advanced = recoverEnergy()
-                            if (advanced) decisionTracer?.recordRecoveryExecuted("RECOVER_ENERGY", "Cannot force $forcedStat training ($reason).")
+                            if (advanced) decisionTracer?.recordRecoveryExecuted("RECOVER_ENERGY", "Cannot force $forcedStat training ($forceRefusal).")
                         }
                     }
                 } else {
@@ -1920,8 +1951,15 @@ class Trackblazer(game: Game) : Campaign(game) {
      * @param trainingSelected The stat name of the selected training to help with item usage (e.g. Ankle Weights).
      * @param bQuickUseOnly If true, only items marked for quick use will be used.
      * @param bDryRun If true, only logs intentions without performing any clicks.
+     * @param requireCharmForTraining If true, abort without confirming staged items when Good-Luck Charm was not queued.
      */
-    fun manageInventoryItems(trainee: Trainee? = null, trainingSelected: StatName? = null, bQuickUseOnly: Boolean = false, bDryRun: Boolean = false) {
+    fun manageInventoryItems(
+        trainee: Trainee? = null,
+        trainingSelected: StatName? = null,
+        bQuickUseOnly: Boolean = false,
+        bDryRun: Boolean = false,
+        requireCharmForTraining: Boolean = false,
+    ) {
         if (date.day < 13 && !bDryRun) return
 
         MessageLog.i(TAG, "[TRACKBLAZER] Starting inventory management pass.")
@@ -2130,7 +2168,21 @@ class Trackblazer(game: Game) : Campaign(game) {
             shopList.printItemUsageSummary(itemsUsedWithReasons, stateContext)
         }
 
-        if (itemsUsedCount > 0 && !bDryRun) {
+        if (!bDryRun && shouldAbortUncharmedItemPass(requireCharmForTraining, bUsedCharmToday, itemsUsedCount)) {
+            MessageLog.w(
+                TAG,
+                "[WARN] manageInventoryItems:: Good-Luck Charm was required for $trainingSelected but was not queued; closing dialog without confirming $itemsUsedCount staged item(s).",
+            )
+            if (ButtonClose.click(game.imageUtils, tries = 30)) {
+                game.wait(game.dialogWaitDelay)
+            }
+            // Discard staged inventory and state edits without clearing training analysis cache.
+            currentInventory = TrackblazerShopList.returnItemsToInventory(currentInventory, itemsUsedWithReasons.map { it.first })
+            trainee?.energy = initialEnergy
+            trainee?.mood = initialMood
+            trainee?.megaphoneTurnCounter = initialMegaphoneTurnCounter
+            bUsedCharmToday = initialUsedCharmToday
+        } else if (itemsUsedCount > 0 && !bDryRun) {
             if (confirmAndCloseItemDialog(itemsUsedCount)) {
                 traceItemsUsed(itemsUsedWithReasons)
             } else {
@@ -2417,7 +2469,7 @@ class Trackblazer(game: Game) : Campaign(game) {
         return trainee.currentNegativeStatuses.contains(target)
     }
 
-    private fun useItems(trainee: Trainee, trainingSelected: StatName? = null) {
+    private fun useItems(trainee: Trainee, trainingSelected: StatName? = null, requireCharmForTraining: Boolean = false) {
         if (date.day < 13) return
 
         val needSync = !bInventorySynced
@@ -2478,7 +2530,7 @@ class Trackblazer(game: Game) : Campaign(game) {
 
             MessageLog.i(TAG, "[TRACKBLAZER] Opening Training Items dialog (${reasons.joinToString(", ")})...")
             if (shopList.openTrainingItemsDialog()) {
-                manageInventoryItems(trainee, trainingSelected)
+                manageInventoryItems(trainee, trainingSelected, requireCharmForTraining = requireCharmForTraining)
             }
         } else {
             MessageLog.i(TAG, "[TRACKBLAZER] Skipping Training Items dialog as no relevant items are in the cached inventory.")
@@ -2653,3 +2705,61 @@ internal fun needsUncharmedRevalidation(
     usedCharmToday: Boolean,
     selectedExceedsFailureLimit: Boolean,
 ): Boolean = trainingSelected != null && !usedCharmToday && selectedExceedsFailureLimit
+
+/**
+ * Reason a Trackblazer fallback force-training must be refused, or null when a fresh analysis
+ * confirmed the stat is eligible (not skipped, blacklisted, or restricted).
+ */
+internal fun forceTrainingRefusalReason(
+    skippedReason: String?,
+    isBlacklisted: Boolean,
+    isRestricted: Boolean,
+    analysisCompleted: Boolean,
+    hasCachedAnalysis: Boolean,
+): String? =
+    when {
+        skippedReason != null -> skippedReason
+        isBlacklisted -> "blacklisted"
+        isRestricted -> "restricted"
+        !analysisCompleted || !hasCachedAnalysis -> "no current analysis"
+        else -> null
+    }
+
+/**
+ * True when a consolidated item pass staged items (such as Megaphones or Ankle Weights) for a
+ * high-failure training that required a Good-Luck Charm, yet the charm was not queued. Closing
+ * without confirming discards the staged items instead of spending them on a pick about to drop.
+ */
+internal fun shouldAbortUncharmedItemPass(
+    requireCharmForTraining: Boolean,
+    usedCharmToday: Boolean,
+    itemsUsedCount: Int,
+): Boolean = requireCharmForTraining && !usedCharmToday && itemsUsedCount > 0
+
+/**
+ * Runs the two-step Training Items confirmation (Confirm Use -> Use Training Items) and closes
+ * open modals if either click fails, returning true only when both clicks succeeded.
+ */
+internal fun confirmItemDialogClicks(
+    clickConfirmUse: () -> Boolean,
+    clickUseItems: () -> Boolean,
+    waitDialog: () -> Unit,
+    clickCancel: () -> Boolean,
+    clickClose: () -> Boolean,
+    onConfirmUseFailed: () -> Unit = {},
+    onUseItemsFailed: () -> Unit = {},
+): Boolean {
+    if (!clickConfirmUse()) {
+        onConfirmUseFailed()
+        if (clickClose()) waitDialog()
+        return false
+    }
+    waitDialog()
+    if (!clickUseItems()) {
+        onUseItemsFailed()
+        if (clickCancel()) waitDialog()
+        if (clickClose()) waitDialog()
+        return false
+    }
+    return true
+}
