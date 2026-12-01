@@ -323,7 +323,7 @@ object DialogUtils {
     }
 
     /** Stops the run on a Carat purchase or age check. Nothing is tapped: either can lead to a real-money purchase. */
-    private fun stopForPurchasePrompt(dialog: DialogInterface): Nothing {
+    fun stopForPurchasePrompt(dialog: DialogInterface): Nothing {
         val reason = "The game opened ${dialog.title}, which can lead to a real-money purchase, so the bot stopped without touching it. Close it in the game, then press Start again."
         StartModule.queueStopKey = "PURCHASE_PROMPT"
         StartModule.queueStopReason = reason

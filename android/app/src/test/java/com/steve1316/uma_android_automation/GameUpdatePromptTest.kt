@@ -71,8 +71,10 @@ class GameUpdatePromptTest {
         val miscCheck = frozen.indexOf("if (DialogUtils.gameUpdatePromptShown(game.imageUtils)) DialogUtils.stopForGameUpdate()")
         assertTrue(miscCheck in 0 until frozen.indexOf("game.reopenGame("), "Home modes stop before their restart")
         // The Daily Extras step is covered by behaviour in DailyExtrasTest.
-        val legendRead = block(source("bot/misc/DailyLegendRace.kt"), "private fun spendingDialogShown(", "\n    }\n")
-        assertTrue(legendRead.contains("if (title == DialogApplicationUpdated.title) DialogUtils.stopForGameUpdate()"), "Legend Race follow-up")
+        val legend = source("bot/misc/DailyLegendRace.kt")
+        val legendDialog = block(legend, "internal fun legendDialogScreen(", "\n    }\n")
+        assertTrue(legendDialog.contains("title == DialogApplicationUpdated.title -> LegendScreen.GAME_UPDATE_PROMPT"), "Legend Race follow-up dialog mapping")
+        assertTrue(legend.contains("LegendScreen.GAME_UPDATE_PROMPT -> DialogUtils.stopForGameUpdate()"), "Legend Race follow-up stop")
     }
 
     @Test

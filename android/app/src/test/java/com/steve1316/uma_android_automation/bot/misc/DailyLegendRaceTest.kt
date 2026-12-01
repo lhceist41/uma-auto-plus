@@ -1,12 +1,17 @@
 package com.steve1316.uma_android_automation.bot.misc
 
+import com.steve1316.uma_android_automation.StartModule
 import com.steve1316.uma_android_automation.bot.TaskResult
 import com.steve1316.uma_android_automation.bot.TaskResultCode
+import com.steve1316.uma_android_automation.bot.misc.LegendScreen.AGE_CONFIRMATION_PROMPT
 import com.steve1316.uma_android_automation.bot.misc.LegendScreen.DAILY_PROGRAMS
+import com.steve1316.uma_android_automation.bot.misc.LegendScreen.DATA_UPDATE_PROMPT
+import com.steve1316.uma_android_automation.bot.misc.LegendScreen.GAME_UPDATE_PROMPT
 import com.steve1316.uma_android_automation.bot.misc.LegendScreen.HOME
 import com.steve1316.uma_android_automation.bot.misc.LegendScreen.ITEMS_SELECTED
 import com.steve1316.uma_android_automation.bot.misc.LegendScreen.LEGEND_GRID
 import com.steve1316.uma_android_automation.bot.misc.LegendScreen.NEXT
+import com.steve1316.uma_android_automation.bot.misc.LegendScreen.PURCHASE_CARATS_PROMPT
 import com.steve1316.uma_android_automation.bot.misc.LegendScreen.RACE_DETAILS
 import com.steve1316.uma_android_automation.bot.misc.LegendScreen.RACE_LIST
 import com.steve1316.uma_android_automation.bot.misc.LegendScreen.RACE_PLAYING
@@ -27,10 +32,15 @@ import com.steve1316.uma_android_automation.bot.misc.LegendTarget.TAP_PROMPT
 import com.steve1316.uma_android_automation.bot.misc.LegendTarget.TOP_RACE_ROW
 import com.steve1316.uma_android_automation.bot.misc.LegendTarget.VIEW_RESULTS
 import com.steve1316.uma_android_automation.bot.misc.LegendTarget.WATCH_RACE
+import com.steve1316.uma_android_automation.components.DialogAgeConfirmation
+import com.steve1316.uma_android_automation.components.DialogApplicationUpdated
+import com.steve1316.uma_android_automation.components.DialogDataUpdate
 import com.steve1316.uma_android_automation.components.DialogObjects
+import com.steve1316.uma_android_automation.components.DialogPurchaseCarats
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
@@ -56,6 +66,8 @@ private class FakeLegendGame(
     val unknownAfter: LegendTarget? = null,
     /** Shows a spending dialog over the next screen after every one of these taps. */
     val spendingAfter: LegendTarget? = null,
+    /** What [spendingAfter] shows (defaults to a cancellable spending dialog). */
+    val spendingScreen: LegendScreen = SPENDING_DIALOG,
     /** Where Cancel on that stacked dialog leads; null keeps the screen beneath. */
     val spendingCancelTo: LegendScreen? = null,
     /** Whether a card tap opens its race list; false leaves the grid as it is. */
@@ -70,7 +82,7 @@ private class FakeLegendGame(
     private var previous: LegendScreen = HOME
     private var stackedDialog = false
 
-    override fun screen(): LegendScreen = if (stackedDialog) SPENDING_DIALOG else screen
+    override fun screen(): LegendScreen = if (stackedDialog) spendingScreen else screen
 
     override fun press(target: LegendTarget): Boolean {
         if (stackedDialog) {
@@ -331,6 +343,37 @@ class DailyLegendRaceTest {
     fun `a Confirm Exchange dialog is a spending dialog for the Legend Race step`() {
         val confirmExchange = DialogObjects.items.single { it.title == "Confirm Exchange" }
         assertTrue(confirmExchange.name in SPENDING_DIALOG_NAMES)
+        assertEquals(SPENDING_DIALOG, legendDialogScreen(confirmExchange.title))
+        assertEquals(PURCHASE_CARATS_PROMPT, legendDialogScreen(DialogPurchaseCarats.title))
+        assertEquals(AGE_CONFIRMATION_PROMPT, legendDialogScreen(DialogAgeConfirmation.title))
+        assertEquals(GAME_UPDATE_PROMPT, legendDialogScreen(DialogApplicationUpdated.title))
+        assertEquals(DATA_UPDATE_PROMPT, legendDialogScreen(DialogDataUpdate.title))
+        assertNull(legendDialogScreen(null))
+    }
+
+    @Test
+    fun `Purchase Carats and Age Confirmation prompts stop the Legend Race step without tapping Cancel or Close`() {
+        for (prompt in listOf(PURCHASE_CARATS_PROMPT, AGE_CONFIRMATION_PROMPT)) {
+            for (trigger in listOf(RACE, ITEMS_RACE)) {
+                val game = FakeLegendGame(spendingAfter = trigger, spendingScreen = prompt)
+                val before = Triple(StartModule.queueStopKey, StartModule.queueStopReason, StartModule.queueStopRequested)
+                try {
+                    StartModule.queueStopKey = null
+                    StartModule.queueStopReason = null
+                    StartModule.queueStopRequested = false
+                    assertThrows(InterruptedException::class.java) { DailyLegendRace(game, DailyLegendRace.ANY_LEGEND).run() }
+                    assertEquals("PURCHASE_PROMPT", StartModule.queueStopKey, "$prompt after $trigger")
+                    assertTrue(StartModule.queueStopRequested, "$prompt after $trigger")
+                    assertEquals(trigger, game.taps.last(), "no tap after $prompt showed")
+                    assertFalse(CANCEL in game.taps, "must never tap Cancel on $prompt")
+                    assertFalse(LegendTarget.CLOSE in game.taps, "must never tap Close on $prompt")
+                } finally {
+                    StartModule.queueStopKey = before.first
+                    StartModule.queueStopReason = before.second
+                    StartModule.queueStopRequested = before.third
+                }
+            }
+        }
     }
 
     @Test

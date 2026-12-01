@@ -25,9 +25,12 @@ import com.steve1316.uma_android_automation.components.ButtonRaceManual
 import com.steve1316.uma_android_automation.components.ButtonSkip
 import com.steve1316.uma_android_automation.components.ButtonViewResults
 import com.steve1316.uma_android_automation.components.ComponentInterface
+import com.steve1316.uma_android_automation.components.DialogAgeConfirmation
 import com.steve1316.uma_android_automation.components.DialogApplicationUpdated
+import com.steve1316.uma_android_automation.components.DialogDataUpdate
 import com.steve1316.uma_android_automation.components.DialogItemsSelected
 import com.steve1316.uma_android_automation.components.DialogObjects
+import com.steve1316.uma_android_automation.components.DialogPurchaseCarats
 import com.steve1316.uma_android_automation.components.DialogUtils
 import com.steve1316.uma_android_automation.components.LabelDailyLegendLogos
 import com.steve1316.uma_android_automation.components.LabelDailyLegendRacesHeader
@@ -68,6 +71,18 @@ internal enum class LegendScreen {
     /** A screen whose only known control is Next: the line-up before the race, the results and rewards after it. */
     NEXT,
     SPENDING_DIALOG,
+
+    /** The game's forced update prompt: the step stops on it, tapping nothing. */
+    GAME_UPDATE_PROMPT,
+
+    /** The game's Data Update prompt: the step stops on it, tapping nothing. */
+    DATA_UPDATE_PROMPT,
+
+    /** The Carat purchase prompt: the step stops on it, tapping nothing. */
+    PURCHASE_CARATS_PROMPT,
+
+    /** The age confirmation prompt: the step stops on it, tapping nothing. */
+    AGE_CONFIRMATION_PROMPT,
     UNKNOWN,
 }
 
@@ -301,6 +316,10 @@ internal class DailyLegendRace(private val device: LegendDevice, private val pre
                 }
 
                 LegendScreen.SPENDING_DIALOG -> cancelSpendingDialog()
+                LegendScreen.GAME_UPDATE_PROMPT -> DialogUtils.stopForGameUpdate()
+                LegendScreen.DATA_UPDATE_PROMPT -> DialogUtils.stopForDataUpdate()
+                LegendScreen.PURCHASE_CARATS_PROMPT -> DialogUtils.stopForPurchasePrompt(DialogPurchaseCarats)
+                LegendScreen.AGE_CONFIRMATION_PROMPT -> DialogUtils.stopForPurchasePrompt(DialogAgeConfirmation)
 
                 LegendScreen.LEGEND_GRID, LegendScreen.RACE_LIST, LegendScreen.DAILY_PROGRAMS, LegendScreen.RACE_TAB, LegendScreen.HOME ->
                     return if (raceSeen && nextTaps > 0) "raced $legend" else "Race! was tapped for $legend, but no race screens were seen"
@@ -347,10 +366,17 @@ internal class DailyLegendRace(private val device: LegendDevice, private val pre
 
     private fun awaitScreen(screen: LegendScreen, polls: Int = SCREEN_POLLS): LegendScreen? = awaitAny(screen, polls = polls)
 
-    /** Polls until one of [screens] shows, cancelling spending dialogs on the way; null when none showed. */
+    /** Polls until one of [screens] shows, stopping on dangerous prompts and cancelling spending dialogs on the way; null when none showed. */
     private fun awaitAny(vararg screens: LegendScreen, polls: Int = SCREEN_POLLS): LegendScreen? {
         repeat(polls) {
             val now = device.screen()
+            when (now) {
+                LegendScreen.GAME_UPDATE_PROMPT -> DialogUtils.stopForGameUpdate()
+                LegendScreen.DATA_UPDATE_PROMPT -> DialogUtils.stopForDataUpdate()
+                LegendScreen.PURCHASE_CARATS_PROMPT -> DialogUtils.stopForPurchasePrompt(DialogPurchaseCarats)
+                LegendScreen.AGE_CONFIRMATION_PROMPT -> DialogUtils.stopForPurchasePrompt(DialogAgeConfirmation)
+                else -> Unit
+            }
             if (now == LegendScreen.SPENDING_DIALOG && LegendScreen.SPENDING_DIALOG !in screens) {
                 cancelSpendingDialog()
             } else if (now in screens) {
@@ -389,30 +415,42 @@ private const val ROW_BANNER_DY = 10
 /** Looks at the Daily Programs counter this many frames before it counts as unreadable. */
 private const val COUNTER_READS = 3
 
+/** What a dialog title stands for in the Legend Race step: a stop-on-sight prompt (update, data update, Carat purchase, age check) or a cancellable spending dialog. */
+internal fun legendDialogScreen(title: String?): LegendScreen? =
+    when {
+        title == null -> null
+        title == DialogApplicationUpdated.title -> LegendScreen.GAME_UPDATE_PROMPT
+        title == DialogDataUpdate.title -> LegendScreen.DATA_UPDATE_PROMPT
+        title == DialogPurchaseCarats.title -> LegendScreen.PURCHASE_CARATS_PROMPT
+        title == DialogAgeConfirmation.title -> LegendScreen.AGE_CONFIRMATION_PROMPT
+        DialogObjects.items.any { it.title == title && it.name in SPENDING_DIALOG_NAMES } -> LegendScreen.SPENDING_DIALOG
+        else -> null
+    }
+
 /**
- * The screen a frame shows, from the step's labels and buttons checked in this order. Spending dialogs first: one stacked on
+ * The screen a frame shows, from the step's labels and buttons checked in this order. Dialogs first: one stacked on
  * Items Selected leaves that header visible beneath it. A legend's race list keeps the grid's header, so the grid is that
  * header without race rows. The Items Selected Race! is read only after the Race Details header, whose own Race! sits at the
  * bottom of the screen.
  */
-internal fun legendScreenOf(spendingDialog: () -> Boolean, shows: (ComponentInterface) -> Boolean): LegendScreen =
-    when {
-        spendingDialog() -> LegendScreen.SPENDING_DIALOG
-        shows(LabelItemsSelected) -> LegendScreen.ITEMS_SELECTED
-        shows(LabelDailyPrograms) -> LegendScreen.DAILY_PROGRAMS
-        shows(LabelDailyLegendRacesHeader) && !shows(LabelMainRewards) -> LegendScreen.LEGEND_GRID
-        shows(LabelRaceResultsHeader) -> LegendScreen.NEXT
-        shows(LabelRaceDetails) -> LegendScreen.RACE_DETAILS
-        shows(LabelLegendRunnerSelection) -> LegendScreen.RUNNER_SELECTION
-        shows(LabelMainRewards) -> LegendScreen.RACE_LIST
-        shows(ButtonRaceExclamationShiftedUp) -> LegendScreen.ITEMS_SELECTED
-        shows(ButtonViewResults) -> LegendScreen.RACE_PREP
-        shows(ButtonSkip) -> LegendScreen.RACE_PLAYING
-        shows(ButtonNext) || shows(ButtonNextWithImage) -> LegendScreen.NEXT
-        shows(ButtonMenuBarRaceSelected) -> LegendScreen.RACE_TAB
-        shows(ButtonMenuBarHomeSelected) -> LegendScreen.HOME
-        else -> LegendScreen.UNKNOWN
-    }
+internal fun legendScreenOf(dialogScreen: () -> LegendScreen?, shows: (ComponentInterface) -> Boolean): LegendScreen =
+    dialogScreen()
+        ?: when {
+            shows(LabelItemsSelected) -> LegendScreen.ITEMS_SELECTED
+            shows(LabelDailyPrograms) -> LegendScreen.DAILY_PROGRAMS
+            shows(LabelDailyLegendRacesHeader) && !shows(LabelMainRewards) -> LegendScreen.LEGEND_GRID
+            shows(LabelRaceResultsHeader) -> LegendScreen.NEXT
+            shows(LabelRaceDetails) -> LegendScreen.RACE_DETAILS
+            shows(LabelLegendRunnerSelection) -> LegendScreen.RUNNER_SELECTION
+            shows(LabelMainRewards) -> LegendScreen.RACE_LIST
+            shows(ButtonRaceExclamationShiftedUp) -> LegendScreen.ITEMS_SELECTED
+            shows(ButtonViewResults) -> LegendScreen.RACE_PREP
+            shows(ButtonSkip) -> LegendScreen.RACE_PLAYING
+            shows(ButtonNext) || shows(ButtonNextWithImage) -> LegendScreen.NEXT
+            shows(ButtonMenuBarRaceSelected) -> LegendScreen.RACE_TAB
+            shows(ButtonMenuBarHomeSelected) -> LegendScreen.HOME
+            else -> LegendScreen.UNKNOWN
+        }
 
 /** Drives [DailyLegendRace] on the game. */
 internal class GameLegendDevice(private val game: Game, private val handlePopup: () -> Boolean) : LegendDevice {
@@ -420,17 +458,13 @@ internal class GameLegendDevice(private val game: Game, private val handlePopup:
 
     override fun screen(): LegendScreen {
         val bitmap = imageUtils.getSourceBitmap()
-        return legendScreenOf({ spendingDialogShown(bitmap) }) { bitmap.shows(it) }
+        return legendScreenOf({ dialogScreen(bitmap) }) { bitmap.shows(it) }
     }
 
     private fun Bitmap.shows(component: ComponentInterface): Boolean = component.check(imageUtils, sourceBitmap = this)
 
     /** Reads the dialog title quietly: most unknown frames are transitions, not dialogs. */
-    private fun spendingDialogShown(bitmap: Bitmap): Boolean {
-        val title = DialogUtils.getTitle(imageUtils, bitmap, logOnMiss = false) ?: return false
-        if (title == DialogApplicationUpdated.title) DialogUtils.stopForGameUpdate()
-        return DialogObjects.items.any { it.title == title && it.name in SPENDING_DIALOG_NAMES }
-    }
+    private fun dialogScreen(bitmap: Bitmap): LegendScreen? = legendDialogScreen(DialogUtils.getTitle(imageUtils, bitmap, logOnMiss = false))
 
     override fun press(target: LegendTarget): Boolean {
         val clicked =

@@ -30,11 +30,14 @@ import com.steve1316.uma_android_automation.components.ButtonSpecialMissionsTabM
 import com.steve1316.uma_android_automation.components.ButtonSpecialMissionsTabSpecial
 import com.steve1316.uma_android_automation.components.ButtonSpecialMissionsTabTitles
 import com.steve1316.uma_android_automation.components.ComponentInterface
+import com.steve1316.uma_android_automation.components.DialogAgeConfirmation
 import com.steve1316.uma_android_automation.components.DialogApplicationUpdated
 import com.steve1316.uma_android_automation.components.DialogConfirmExchange
+import com.steve1316.uma_android_automation.components.DialogDataUpdate
 import com.steve1316.uma_android_automation.components.DialogExchangeComplete
 import com.steve1316.uma_android_automation.components.DialogObjects
 import com.steve1316.uma_android_automation.components.DialogObtainOutfit
+import com.steve1316.uma_android_automation.components.DialogPurchaseCarats
 import com.steve1316.uma_android_automation.components.DialogRewardsCollected
 import com.steve1316.uma_android_automation.components.DialogUtils
 import com.steve1316.uma_android_automation.components.LabelClubMenu
@@ -289,6 +292,15 @@ internal enum class ExtrasScreen {
 
     /** The game's forced update prompt: the step stops on it, tapping nothing. */
     GAME_UPDATE_PROMPT,
+
+    /** The game's Data Update prompt: the step stops on it, tapping nothing. */
+    DATA_UPDATE_PROMPT,
+
+    /** The Carat purchase prompt: the step stops on it, tapping nothing. */
+    PURCHASE_CARATS_PROMPT,
+
+    /** The age confirmation prompt: the step stops on it, tapping nothing. */
+    AGE_CONFIRMATION_PROMPT,
     UNKNOWN,
 }
 
@@ -636,7 +648,13 @@ internal class DailyExtras(
     private fun awaitAny(vararg screens: ExtrasScreen, polls: Int = SCREEN_POLLS): ExtrasScreen? {
         repeat(polls) {
             val now = device.screen()
-            if (now == ExtrasScreen.GAME_UPDATE_PROMPT) DialogUtils.stopForGameUpdate()
+            when (now) {
+                ExtrasScreen.GAME_UPDATE_PROMPT -> DialogUtils.stopForGameUpdate()
+                ExtrasScreen.DATA_UPDATE_PROMPT -> DialogUtils.stopForDataUpdate()
+                ExtrasScreen.PURCHASE_CARATS_PROMPT -> DialogUtils.stopForPurchasePrompt(DialogPurchaseCarats)
+                ExtrasScreen.AGE_CONFIRMATION_PROMPT -> DialogUtils.stopForPurchasePrompt(DialogAgeConfirmation)
+                else -> Unit
+            }
             if (now in SPENDING_SCREENS && now !in screens) {
                 spendingDialogsCancelled++
                 log("A spending dialog appeared; cancelling it.")
@@ -690,15 +708,21 @@ private const val SHOP_BADGE_HALF_W = 90
 private const val SHOP_BADGE_TOP = -130
 private const val SHOP_BADGE_H = 100
 
-/** Dialogs that would spend RP, money or items; the Home steps cancel them. */
+/** Dialogs that would spend RP, money or items; the Home steps cancel them. Purchase Carats and Age Confirmation stop the run instead. */
 internal val SPENDING_DIALOG_NAMES =
-    setOf("confirm_exchange", "confirm_restore_rp", "daily_sale", "purchase_alarm_clock", "purchase_carats", "purchase_daily_race_ticket", "shop")
+    setOf("confirm_exchange", "confirm_restore_rp", "daily_sale", "purchase_alarm_clock", "purchase_daily_race_ticket", "shop")
 
-/** What a dialog title stands for: the Rewards Collected popup (when its header template missed), the Obtain Outfit popup, a Daily Sales purchase dialog, a spending dialog or the forced update prompt. */
+private val EXTRAS_STOP_SCREENS =
+    setOf(ExtrasScreen.GAME_UPDATE_PROMPT, ExtrasScreen.DATA_UPDATE_PROMPT, ExtrasScreen.PURCHASE_CARATS_PROMPT, ExtrasScreen.AGE_CONFIRMATION_PROMPT)
+
+/** What a dialog title stands for: a stop-on-sight prompt (update, data update, Carat purchase, age check), the Rewards Collected popup, Obtain Outfit, Daily Sales purchase dialogs, or a cancellable spending dialog. */
 internal fun extrasDialogScreen(title: String?): ExtrasScreen? =
     when {
         title == null -> null
         title == DialogApplicationUpdated.title -> ExtrasScreen.GAME_UPDATE_PROMPT
+        title == DialogDataUpdate.title -> ExtrasScreen.DATA_UPDATE_PROMPT
+        title == DialogPurchaseCarats.title -> ExtrasScreen.PURCHASE_CARATS_PROMPT
+        title == DialogAgeConfirmation.title -> ExtrasScreen.AGE_CONFIRMATION_PROMPT
         title == DialogRewardsCollected.title -> ExtrasScreen.REWARDS_COLLECTED
         title == DialogObtainOutfit.title -> ExtrasScreen.OUTFIT_OBTAINED
         title == DialogConfirmExchange.title -> ExtrasScreen.CONFIRM_EXCHANGE
@@ -713,6 +737,8 @@ internal class GameExtrasDevice(private val game: Game) : ExtrasDevice {
 
     override fun screen(): ExtrasScreen {
         val bitmap = imageUtils.getSourceBitmap()
+        val dialog = dialogScreen(bitmap)
+        if (dialog in EXTRAS_STOP_SCREENS) return dialog!!
         return when {
             bitmap.shows(LabelConfirmRequestHeader) -> ExtrasScreen.CONFIRM_REQUEST
             bitmap.shows(LabelRewardsCollectedHeader) -> ExtrasScreen.REWARDS_COLLECTED
@@ -726,7 +752,7 @@ internal class GameExtrasDevice(private val game: Game) : ExtrasDevice {
             bitmap.shows(LabelDailySalesPrompt) -> ExtrasScreen.DAILY_SALES
             bitmap.shows(ButtonDailySales) -> ExtrasScreen.SHOP_MENU
             ButtonHomePresents.check(imageUtils, sourceBitmap = bitmap, confidence = 0.9) && bitmap.shows(ButtonMenuBarHomeSelected) -> ExtrasScreen.HOME
-            else -> dialogScreen(bitmap) ?: ExtrasScreen.UNKNOWN
+            else -> dialog ?: ExtrasScreen.UNKNOWN
         }
     }
 

@@ -1,9 +1,11 @@
 package com.steve1316.uma_android_automation.bot.misc
 
+import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.AGE_CONFIRMATION_PROMPT
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.CLUB
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.CONFIRM_EXCHANGE
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.CONFIRM_REQUEST
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.DAILY_SALES
+import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.DATA_UPDATE_PROMPT
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.EXCHANGE_COMPLETE
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.GAME_UPDATE_PROMPT
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.HOME
@@ -14,6 +16,7 @@ import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.ITEM_REQUEST_T
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.MISSIONS
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.OUTFIT_OBTAINED
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.PRESENTS
+import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.PURCHASE_CARATS_PROMPT
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.REWARDS_COLLECTED
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.SHOP_MENU
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.SPENDING_DIALOG
@@ -41,8 +44,11 @@ import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.SHOP_BUTTON
 import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.SKIP
 import com.steve1316.uma_android_automation.StartModule
 import com.steve1316.uma_android_automation.components.ButtonClose
+import com.steve1316.uma_android_automation.components.DialogAgeConfirmation
+import com.steve1316.uma_android_automation.components.DialogDataUpdate
 import com.steve1316.uma_android_automation.components.DialogObjects
 import com.steve1316.uma_android_automation.components.DialogObtainOutfit
+import com.steve1316.uma_android_automation.components.DialogPurchaseCarats
 import com.steve1316.uma_android_automation.components.DialogUtils
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -634,7 +640,32 @@ class DailyExtrasTest {
         assertEquals(REWARDS_COLLECTED, extrasDialogScreen("Rewards Collected"))
         assertEquals(SPENDING_DIALOG, extrasDialogScreen(DialogObjects.items.first { it.name == "shop" }.title))
         assertEquals(GAME_UPDATE_PROMPT, extrasDialogScreen("Application Updated"))
+        assertEquals(DATA_UPDATE_PROMPT, extrasDialogScreen(DialogDataUpdate.title))
+        assertEquals(PURCHASE_CARATS_PROMPT, extrasDialogScreen(DialogPurchaseCarats.title))
+        assertEquals(AGE_CONFIRMATION_PROMPT, extrasDialogScreen(DialogAgeConfirmation.title))
+        assertFalse(DialogPurchaseCarats.name in SPENDING_DIALOG_NAMES)
         assertNull(extrasDialogScreen(null))
+    }
+
+    @Test
+    fun `Purchase Carats and Age Confirmation prompts stop the run with PURCHASE_PROMPT and tap nothing`() {
+        for (dialog in listOf(DialogPurchaseCarats, DialogAgeConfirmation)) {
+            val game = FakeGame(missionRewards = false, presentBatches = 0, dialogAfter = MISSIONS_BUTTON to dialog.title)
+            val before = Triple(StartModule.queueStopKey, StartModule.queueStopReason, StartModule.queueStopRequested)
+            try {
+                StartModule.queueStopKey = null
+                StartModule.queueStopReason = null
+                StartModule.queueStopRequested = false
+                assertThrows(InterruptedException::class.java) { DailyExtras(game, collectRewards = true, clubRequest = false, requestItem = "Dirt Racing Shoes").run() }
+                assertEquals("PURCHASE_PROMPT", StartModule.queueStopKey, dialog.name)
+                assertTrue(StartModule.queueStopRequested, dialog.name)
+                assertEquals(listOf(PRESENTS_BUTTON, CLOSE, MISSIONS_BUTTON), game.taps, "no Cancel or Close tap once ${dialog.title} shows")
+            } finally {
+                StartModule.queueStopKey = before.first
+                StartModule.queueStopReason = before.second
+                StartModule.queueStopRequested = before.third
+            }
+        }
     }
 
     @Test

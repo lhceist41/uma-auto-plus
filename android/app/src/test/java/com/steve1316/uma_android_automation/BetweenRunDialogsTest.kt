@@ -256,7 +256,7 @@ class BetweenRunDialogsTest {
         fun `in a run a purchase prompt stops as the bot's own stop with its between-run key`() {
             val dialog = source("$main/components/Dialog.kt")
             assertTrue(dialog.contains("if (dialog in dangerousDialogs) stopForPurchasePrompt(dialog)\n"))
-            assertBotStop(dialog, "private fun stopForPurchasePrompt(", "PURCHASE_PROMPT")
+            assertBotStop(dialog, "fun stopForPurchasePrompt(", "PURCHASE_PROMPT")
         }
 
         /** The stop sets the bot's own stop with [key], which has its own report words, and taps nothing. */

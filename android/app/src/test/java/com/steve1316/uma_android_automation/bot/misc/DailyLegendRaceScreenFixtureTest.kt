@@ -109,7 +109,7 @@ class DailyLegendRaceScreenFixtureTest {
 
     private fun rewardsRow(frame: Gray): Match = bestMatch(frame, template(LabelMainRewards), middle)
 
-    private fun screenWith(vararg present: ComponentInterface): LegendScreen = legendScreenOf({ false }) { it in present }
+    private fun screenWith(vararg present: ComponentInterface): LegendScreen = legendScreenOf({ null }) { it in present }
 
     @Test
     fun `a race list with one row keeps the grid's header, and its row makes it the race list`() {
@@ -157,6 +157,7 @@ class DailyLegendRaceScreenFixtureTest {
     @Test
     fun `Race Details over the race list still reads as Race Details`() {
         assertEquals(LegendScreen.RACE_DETAILS, screenWith(LabelDailyLegendRacesHeader, LabelRaceDetails, LabelMainRewards))
-        assertEquals(LegendScreen.SPENDING_DIALOG, legendScreenOf({ true }) { true })
+        assertEquals(LegendScreen.SPENDING_DIALOG, legendScreenOf({ LegendScreen.SPENDING_DIALOG }) { true })
+        assertEquals(LegendScreen.PURCHASE_CARATS_PROMPT, legendScreenOf({ LegendScreen.PURCHASE_CARATS_PROMPT }) { true })
     }
 }
