@@ -167,29 +167,6 @@ internal fun skillUpTapTargetOrSkip(name: String, bandMatches: List<Point>, comp
     return nearest
 }
 
-/** Skills with no explicit running style, distance, surface, or inferred positional style restriction. */
-internal fun filterAptitudeIndependentSkills(entries: Map<String, SkillListEntry>): Map<String, SkillListEntry> =
-    entries.filterValues {
-        it.runningStyle == null &&
-            it.trackDistance == null &&
-            it.trackSurface == null &&
-            it.inferredRunningStyles.isEmpty()
-    }
-
-/** Skills with no explicit running style whose positional conditions infer [runningStyle] (or any style when null). */
-internal fun filterInferredRunningStyleSkills(
-    entries: Map<String, SkillListEntry>,
-    runningStyle: RunningStyle? = null,
-): Map<String, SkillListEntry> =
-    entries.filterValues {
-        it.runningStyle == null &&
-            if (runningStyle == null) {
-                it.inferredRunningStyles.isNotEmpty()
-            } else {
-                runningStyle in it.inferredRunningStyles
-            }
-    }
-
 /**
  * Handles all interactions with the skill list screen and manages the [Trainee]'s skill data.
  *
@@ -1468,21 +1445,6 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
     }
 
     /**
-     * Retrieves all skills that are not dependent on specific [Trainee] aptitudes.
-     *
-     * Aptitude-dependent skills are those that only activate for specific [RunningStyle] choices,
-     * track distances, or track surfaces (e.g., "Front Runner Savvy ○").
-     *
-     * @param runningStyle The optional [RunningStyle] to use when filtering out inferred skills.
-     * @param includeVirtual Whether to include virtual skills in the results.
-     * @return A mapping of aptitude-independent skill names to [SkillListEntry] objects.
-     */
-    fun getAptitudeIndependentSkills(runningStyle: RunningStyle? = null, includeVirtual: Boolean = false): Map<String, SkillListEntry> {
-        val src: Map<String, SkillListEntry> = if (includeVirtual) getAllSkills() else getAvailableSkills()
-        return filterAptitudeIndependentSkills(src)
-    }
-
-    /**
      * Retrieves all skills restricted to a specific [RunningStyle].
      *
      * @param runningStyle The optional [RunningStyle] to filter by. If null, returns all skills with ANY running style restricted.
@@ -1528,21 +1490,6 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
             return src.filterValues { it.trackSurface != null }
         }
         return src.filterValues { it.trackSurface == trackSurface }
-    }
-
-    /**
-     * Retrieves all skills that have an inferred [RunningStyle].
-     *
-     * Inferred running style skills are those that activate based on race positioning (e.g., being in the lead).
-     * While technically available to any style, they are primarily useful for specific [RunningStyle] choices.
-     *
-     * @param runningStyle The optional [RunningStyle] to filter by. If null, returns all skills with ANY inferred style.
-     * @param includeVirtual Whether to include virtual skills in the results.
-     * @return A mapping of inferred running style skill names to [SkillListEntry] objects.
-     */
-    fun getInferredRunningStyleSkills(runningStyle: RunningStyle? = null, includeVirtual: Boolean = false): Map<String, SkillListEntry> {
-        val src: Map<String, SkillListEntry> = if (includeVirtual) getAllSkills() else getAvailableSkills()
-        return filterInferredRunningStyleSkills(src, runningStyle)
     }
 
     /**

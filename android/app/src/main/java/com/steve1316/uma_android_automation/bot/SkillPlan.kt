@@ -6,6 +6,7 @@ import com.steve1316.automation_library.utils.SettingsHelper
 import com.steve1316.uma_android_automation.MainActivity
 import com.steve1316.uma_android_automation.bot.Campaign
 import com.steve1316.uma_android_automation.bot.campaigns.GrandConcert
+import com.steve1316.uma_android_automation.types.Aptitude
 import com.steve1316.uma_android_automation.types.RunningStyle
 import com.steve1316.uma_android_automation.types.SkillData
 import com.steve1316.uma_android_automation.types.SkillList
@@ -313,6 +314,28 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
             candidates.minWithOrNull(
                 compareBy({ it.recoveryClass != RecoveryClass.WHITE }, { it.price }, { it.skillId }),
             )
+
+        /**
+         * Resolves the track surface filter from [setting]. Under `no_preference`, falls back to the trainee's dominant
+         * surface aptitude once aptitudes have been read (so a turf trainee never buys Dirt skills), while keeping no
+         * restriction when aptitudes are unread or tied (dual-surface trainees).
+         */
+        internal fun resolvePreferredTrackSurface(
+            setting: String,
+            aptitudesUpdated: Boolean,
+            turfAptitude: Aptitude,
+            dirtAptitude: Aptitude,
+            defaultSurface: TrackSurface,
+        ): TrackSurface? =
+            when (setting.lowercase()) {
+                "no_preference" ->
+                    when {
+                        !aptitudesUpdated -> null
+                        turfAptitude == dirtAptitude -> null
+                        else -> defaultSurface
+                    }
+                else -> TrackSurface.fromName(setting)
+            }
 
         /** A white or gold recovery that matches the target [distance], [style], and [surface]; a null axis imposes no restriction on that axis. */
         internal fun isUsableRecovery(
@@ -1168,10 +1191,13 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
                 else -> TrackDistance.fromName(skillSettingTrackDistanceString)
             }
         val trackSurface: TrackSurface? =
-            when (skillSettingTrackSurfaceString.lowercase()) {
-                "no_preference" -> null
-                else -> TrackSurface.fromName(skillSettingTrackSurfaceString)
-            }
+            resolvePreferredTrackSurface(
+                setting = skillSettingTrackSurfaceString,
+                aptitudesUpdated = campaign.trainee.bHasUpdatedAptitudes,
+                turfAptitude = campaign.trainee.checkTrackSurfaceAptitude(TrackSurface.TURF),
+                dirtAptitude = campaign.trainee.checkTrackSurfaceAptitude(TrackSurface.DIRT),
+                defaultSurface = campaign.trainee.trackSurface,
+            )
         return PreferredAxes(runningStyle, trackDistance, trackSurface)
     }
 

@@ -15,16 +15,15 @@ import com.steve1316.uma_android_automation.bot.SkillPlan.Companion.matchesPrefe
 import com.steve1316.uma_android_automation.bot.SkillPlan.Companion.ownedUsableRecovery
 import com.steve1316.uma_android_automation.bot.SkillPlan.Companion.pickRecoveryCandidate
 import com.steve1316.uma_android_automation.bot.SkillPlan.Companion.plannedRecoveryNames
+import com.steve1316.uma_android_automation.bot.SkillPlan.Companion.resolvePreferredTrackSurface
 import com.steve1316.uma_android_automation.bot.SkillPlan.Companion.selectLongGoalRecovery
 import com.steve1316.uma_android_automation.bot.SkillPlan.SkillPlanSettings
 import com.steve1316.uma_android_automation.bot.SkillPlan.SpendingStrategy
+import com.steve1316.uma_android_automation.types.Aptitude
 import com.steve1316.uma_android_automation.types.RunningStyle
 import com.steve1316.uma_android_automation.types.SkillData
-import com.steve1316.uma_android_automation.types.SkillListEntry
 import com.steve1316.uma_android_automation.types.TrackDistance
 import com.steve1316.uma_android_automation.types.TrackSurface
-import com.steve1316.uma_android_automation.types.filterAptitudeIndependentSkills
-import com.steve1316.uma_android_automation.types.filterInferredRunningStyleSkills
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
@@ -663,64 +662,42 @@ class SkillPlanPurchasingTest {
         }
 
         @Test
-        fun `aptitude-independent filter excludes all inferred-style skills and inferred filter excludes explicit-style skills`() {
-            val generic =
-                SkillListEntry(
-                    SkillData(
-                        id = 1,
-                        name = "Corner Adept ○",
-                        description = "",
-                        iconId = 20011,
-                        cost = 120,
-                        evalPt = 100,
-                        condition = "corner_random==1",
-                        precondition = "",
-                        bIsInheritedUnique = false,
-                        communityTier = 1,
-                        upgrade = null,
-                        downgrade = null,
-                    ),
-                )
-            val frontInferred =
-                SkillListEntry(
-                    SkillData(
-                        id = 2,
-                        name = "Angling and Scheming",
-                        description = "",
-                        iconId = 20012,
-                        cost = 200,
-                        evalPt = 200,
-                        condition = "corner!=0&phase>=2&order==1",
-                        precondition = "",
-                        bIsInheritedUnique = false,
-                        communityTier = 0,
-                        upgrade = null,
-                        downgrade = null,
-                    ),
-                )
-            val explicitPaceWithFrontOrder =
-                SkillListEntry(
-                    SkillData(
-                        id = 3,
-                        name = "Calm and Collected",
-                        description = "",
-                        iconId = 20022,
-                        cost = 180,
-                        evalPt = 200,
-                        condition = "running_style==2&phase_laterhalf_random==0&order_rate<=50",
-                        precondition = "",
-                        bIsInheritedUnique = false,
-                        communityTier = 1,
-                        upgrade = null,
-                        downgrade = null,
-                    ),
-                )
-            val entries = mapOf(generic.name to generic, frontInferred.name to frontInferred, explicitPaceWithFrontOrder.name to explicitPaceWithFrontOrder)
+        fun `no_preference track surface uses trainee dominant surface once aptitudes are read`() {
+            // Turf trainee on default no_preference resolves to TURF so Dirt skills are never bought.
+            assertEquals(
+                TrackSurface.TURF,
+                resolvePreferredTrackSurface("no_preference", aptitudesUpdated = true, turfAptitude = Aptitude.A, dirtAptitude = Aptitude.G, defaultSurface = TrackSurface.TURF),
+            )
+            // Dirt trainee on default no_preference resolves to DIRT so Turf-only skills are excluded.
+            assertEquals(
+                TrackSurface.DIRT,
+                resolvePreferredTrackSurface("no_preference", aptitudesUpdated = true, turfAptitude = Aptitude.G, dirtAptitude = Aptitude.A, defaultSurface = TrackSurface.DIRT),
+            )
+            // Dual-surface tie (e.g. Turf A, Dirt A) or unread aptitudes leave surface unrestricted.
+            assertNull(
+                resolvePreferredTrackSurface("no_preference", aptitudesUpdated = true, turfAptitude = Aptitude.A, dirtAptitude = Aptitude.A, defaultSurface = TrackSurface.TURF),
+            )
+            assertNull(
+                resolvePreferredTrackSurface("no_preference", aptitudesUpdated = false, turfAptitude = Aptitude.G, dirtAptitude = Aptitude.G, defaultSurface = TrackSurface.TURF),
+            )
+            // Explicit setting always overrides trainee aptitudes.
+            assertEquals(
+                TrackSurface.DIRT,
+                resolvePreferredTrackSurface("dirt", aptitudesUpdated = true, turfAptitude = Aptitude.A, dirtAptitude = Aptitude.G, defaultSurface = TrackSurface.TURF),
+            )
+            assertEquals(
+                TrackSurface.TURF,
+                resolvePreferredTrackSurface("turf", aptitudesUpdated = false, turfAptitude = Aptitude.G, dirtAptitude = Aptitude.A, defaultSurface = TrackSurface.DIRT),
+            )
 
-            assertEquals(setOf("Corner Adept ○"), filterAptitudeIndependentSkills(entries).keys)
-            assertEquals(setOf("Angling and Scheming"), filterInferredRunningStyleSkills(entries, RunningStyle.FRONT_RUNNER).keys)
-            assertTrue(filterInferredRunningStyleSkills(entries, RunningStyle.END_CLOSER).isEmpty())
-            assertEquals(setOf("Angling and Scheming"), filterInferredRunningStyleSkills(entries, null).keys)
+            var dir: java.io.File? = java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile
+            val rel = "android/app/src/main/java/com/steve1316/uma_android_automation/bot/SkillPlan.kt"
+            while (dir != null && !java.io.File(dir, rel).isFile) dir = dir.parentFile
+            val src: String = java.io.File(dir ?: throw AssertionError("$rel not found"), rel).readText().replace("\r\n", "\n")
+            val start: Int = src.indexOf("private fun resolvePreferredAxes(): PreferredAxes {")
+            assertTrue(start >= 0)
+            val body: String = src.substring(start, src.indexOf("\n    }", start))
+            assertTrue(body.contains("resolvePreferredTrackSurface("))
         }
 
         @Test
