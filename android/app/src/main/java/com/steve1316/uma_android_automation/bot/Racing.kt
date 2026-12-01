@@ -4153,6 +4153,13 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 EnteredRace(campaign.date.day, EnteredRaceResolution.EXACT, EnteredRacePath.PLANNED_MANDATORY, name = mandatoryExtraRaceData.name, matchCount = 1)
             stageRaceLine(mandatoryExtraRaceData.name, mandatoryExtraRaceData.grade, mandatoryExtraRaceData.fans, plainPlannedReason(campaign.date.day))
 
+            fun selectMandatoryRace(location: Point): Boolean {
+                game.tap(location.x, location.y, IconRaceListPredictionDoubleStar.template.path, ignoreWaiting = true)
+                lastRaceGrade = mandatoryExtraRaceData.grade
+                lastRaceFans = mandatoryExtraRaceData.fans
+                return true
+            }
+
             // Check if there are multiple races with the same formatted name but different fan counts.
             val raceVariants = currentRaces.filter { it.nameFormatted == mandatoryExtraRaceData.nameFormatted }
             val hasMultipleFanVariants = raceVariants.size > 1
@@ -4181,8 +4188,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
                             if (higherFanLocation != null) {
                                 MessageLog.i(TAG, "[RACE] ✓ Found higher-fan variant after scrolling. Selecting it.")
-                                game.tap(higherFanLocation.x, higherFanLocation.y, IconRaceListPredictionDoubleStar.template.path, ignoreWaiting = true)
-                                return true
+                                return selectMandatoryRace(higherFanLocation)
                             } else {
                                 // Not found after scroll, scroll back up and use the first found location.
                                 MessageLog.i(TAG, "[RACE] Higher-fan variant not found after scrolling. Scrolling back up...")
@@ -4192,12 +4198,10 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                                     val relocatedLocation = findRaceLocationByName(currentPredictions, mandatoryExtraRaceData.name)
                                     val finalLocation = relocatedLocation ?: mandatoryExtraRaceLocation
                                     MessageLog.i(TAG, "[RACE] Mandatory extra race \"${mandatoryExtraRaceData.name}\" found. Selecting it.")
-                                    game.tap(finalLocation.x, finalLocation.y, IconRaceListPredictionDoubleStar.template.path, ignoreWaiting = true)
-                                    return true
+                                    return selectMandatoryRace(finalLocation)
                                 } else {
                                     MessageLog.i(TAG, "[RACE] Could not scroll back. Using first found position.")
-                                    game.tap(mandatoryExtraRaceLocation.x, mandatoryExtraRaceLocation.y, IconRaceListPredictionDoubleStar.template.path, ignoreWaiting = true)
-                                    return true
+                                    return selectMandatoryRace(mandatoryExtraRaceLocation)
                                 }
                             }
                         }
@@ -4207,8 +4211,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         TAG,
                         "[RACE] Mandatory extra race \"${mandatoryExtraRaceData.name}\" found on screen with double predictions${if (scrollAttempt > 0) " after $scrollAttempt scroll(s)" else ""}. Selecting it immediately (skipping opportunity cost analysis).",
                     )
-                    game.tap(mandatoryExtraRaceLocation.x, mandatoryExtraRaceLocation.y, IconRaceListPredictionDoubleStar.template.path, ignoreWaiting = true)
-                    return true
+                    return selectMandatoryRace(mandatoryExtraRaceLocation)
                 }
 
                 // If not found, and we have scrolls remaining, scroll down and re-detect.

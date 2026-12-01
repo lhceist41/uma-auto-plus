@@ -753,4 +753,32 @@ class RacingRaceSelectionTest {
         assertEquals(2, Regex("nextSmartRaceDay = campaign\\.date\\.day").findAll(checkBody).count())
         assertEquals(2, Regex("isSmartRaceDay\\(nextSmartRaceDay, campaign\\.date\\.day\\)").findAll(checkBody).count())
     }
+
+    @Test
+    @DisplayName("mandatory smart race path sets lastRaceGrade and lastRaceFans on every selection exit")
+    fun mandatorySmartRacePathSetsLastRaceGradeAndFans() {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var racingSource: String? = null
+        repeat(8) {
+            val f = listOf(
+                File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+            ).firstOrNull { it.isFile }
+            if (f != null && racingSource == null) racingSource = f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        val smartBody = requireNotNull(racingSource) { "Racing.kt not found" }
+            .substringAfter("private fun processSmartRacing(")
+        val blockStart = smartBody.indexOf("if (mandatoryExtraRaceData != null) {")
+        assertTrue(blockStart >= 0)
+        val blockEnd = smartBody.indexOf("if (currentRaces.isEmpty()) {", blockStart)
+        assertTrue(blockEnd > blockStart)
+        val block = smartBody.substring(blockStart, blockEnd)
+        assertTrue(block.contains("lastRaceGrade = mandatoryExtraRaceData.grade"))
+        assertTrue(block.contains("lastRaceFans = mandatoryExtraRaceData.fans"))
+        assertEquals(4, Regex("return selectMandatoryRace\\(").findAll(block).count(), "all 4 selection branches must route through selectMandatoryRace")
+        // Only selectMandatoryRace itself should contain bare `return true`.
+        assertEquals(1, Regex("\\breturn true\\b").findAll(block).count())
+    }
 }
