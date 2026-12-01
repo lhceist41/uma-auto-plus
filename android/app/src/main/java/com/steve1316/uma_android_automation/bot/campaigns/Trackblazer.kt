@@ -1456,6 +1456,39 @@ class Trackblazer(game: Game) : Campaign(game) {
     }
 
     /**
+     * Re-analyzes and re-recommends trainings with `ignoreFailureChance = false` when a selected training exceeded the
+     * failure limit before [useItems] ran and no Good-Luck Charm was actually applied this turn (phantom cached stock,
+     * conserved charm, below-20% gap, or confirm rollback). [selectedExceededLimit] and [selectedFail] must be snapshotted
+     * before [useItems] because confirming any non-charm item clears `trainingMap`.
+     */
+    private fun revalidateIfUncharmed(
+        trainingSelected: StatName?,
+        selectedExceededLimit: Boolean,
+        selectedFail: Int,
+        isIrregularEvaluation: Boolean = false,
+    ): StatName? {
+        if (
+            !needsUncharmedRevalidation(
+                trainingSelected = trainingSelected,
+                usedCharmToday = bUsedCharmToday,
+                selectedExceedsFailureLimit = selectedExceededLimit,
+            )
+        ) {
+            return trainingSelected
+        }
+        MessageLog.w(
+            TAG,
+            "[WARN] $trainingSelected ($selectedFail% fail) exceeded failure limit with no Good-Luck Charm applied. Re-analyzing trainings without ignoring failure chance.",
+        )
+        training.analyzeTrainings(mapOf("ignoreFailureChance" to false, "isIrregularEvaluation" to isIrregularEvaluation))
+        if (!training.analysisCompleted) {
+            MessageLog.w(TAG, "[WARN] Re-analysis without Good-Luck Charm did not complete. Abandoning $trainingSelected.")
+            return null
+        }
+        return training.recommendTraining(isIrregularEvaluation = isIrregularEvaluation)
+    }
+
+    /**
      * Handles the specialized training process for Trackblazer, including item usage.
      */
     private fun handleTrackblazerTraining(): Boolean {
@@ -1465,26 +1498,31 @@ class Trackblazer(game: Game) : Campaign(game) {
         // Fast path: Already on the training screen from irregular training evaluation.
         if (bIsIrregularTraining) {
             MessageLog.i(TAG, "[TRACKBLAZER] Using existing irregular training analysis (already on Training screen).")
-            val trainingSelected: StatName? = training.recommendTraining(isIrregularEvaluation = true)
+            var trainingSelected: StatName? = training.recommendTraining(isIrregularEvaluation = true)
             if (trainingSelected != null && training.lastSelectionSource != SelectionSource.ANALYSIS) {
                 MessageLog.i(TAG, "[TRACKBLAZER] On-screen evaluation used fallback (${training.lastSelectionSource}): $trainingSelected.")
             }
 
+            // Snapshot failure-limit state before useItems(): confirming any non-charm item clears trainingMap.
+            val irregularExceededLimit = trainingSelected != null && training.exceedsFailureThreshold(trainingSelected)
+            val irregularFail = training.trainingMap[trainingSelected]?.failureChance ?: -1
             // Still use training items (megaphones, ankle weights, charms, energy, stat items, etc.)
             if (date.day >= 13) {
                 useItems(trainee, trainingSelected)
             }
+            trainingSelected = revalidateIfUncharmed(trainingSelected, irregularExceededLimit, irregularFail, isIrregularEvaluation = true)
 
             if (trainingSelected != null) {
                 training.executeTraining(trainingSelected)
                 bCompletedTrainingThisTurn = true
                 advanced = true
             } else {
-                MessageLog.w(TAG, "[WARN] handleTrackblazerTraining:: Irregular training unexpectedly became null. Backing out.")
+                MessageLog.w(TAG, "[WARN] handleTrackblazerTraining:: Irregular training became unavailable after item check. Backing out.")
                 ButtonBack.click(game.imageUtils)
                 game.wait(game.dialogWaitDelay)
             }
 
+            bHasCheckedIrregularTrainingThisTurn = true
             bIsIrregularTraining = false
             return advanced
         }
@@ -1504,10 +1542,14 @@ class Trackblazer(game: Game) : Campaign(game) {
             MessageLog.i(TAG, "[TRACKBLAZER] Initial training selection used fallback (${training.lastSelectionSource}): $trainingSelected.")
         }
 
+        // Snapshot failure-limit state before useItems(): confirming any non-charm item clears trainingMap.
+        val initialExceededLimit = trainingSelected != null && training.exceedsFailureThreshold(trainingSelected)
+        val initialFail = training.trainingMap[trainingSelected]?.failureChance ?: -1
         // Finally, perform a consolidated item usage pass after the training is finalized.
         if (date.day >= 13) {
             useItems(trainee, trainingSelected)
         }
+        trainingSelected = revalidateIfUncharmed(trainingSelected, initialExceededLimit, initialFail)
 
         // Reset Whistle Check: Use if recommendations are poor.
         // We define "poor" as no training being selected or certain other conditions.
@@ -1546,10 +1588,12 @@ class Trackblazer(game: Game) : Campaign(game) {
                         useInventoryItem("Reset Whistle")
                         bUsedWhistleToday = true
 
-                        // Re-analyze after shuffle.
+                        // Re-analyze after shuffle using live charm stock (the initial item pass may have cleared a phantom charm).
+                        val hasCharmForWhistle = date.day >= 13 && !bUsedCharmToday && (currentInventory["Good-Luck Charm"] ?: 0) > 0
                         MessageLog.i(TAG, "[TRACKBLAZER] Re-analyzing trainings after Reset Whistle.")
-                        training.analyzeTrainings(mapOf("ignoreFailureChance" to hasCharm))
+                        training.analyzeTrainings(mapOf("ignoreFailureChance" to hasCharmForWhistle))
                         trainingSelected = training.recommendTraining(forceSelection = whistleForcesTraining)
+                        var forcedFailBeforeItems = 0
                         when {
                             trainingSelected == null ->
                                 MessageLog.i(TAG, "[TRACKBLAZER] Reset Whistle re-analysis returned no training; nothing to execute.")
@@ -1557,6 +1601,7 @@ class Trackblazer(game: Game) : Campaign(game) {
                                 // The forced pick came from the rejected pool and the charm gates would suppress the charm, so it is a near-certain failure; abandon it and let recovery take Rest/Recreation.
                                 val forcedCandidate = training.cachedAnalysisResults?.firstOrNull { it.name == trainingSelected }
                                 val forcedFail = forcedCandidate?.failureChance ?: 0
+                                forcedFailBeforeItems = forcedFail
                                 val forcedMainGain = forcedCandidate?.statGains?.get(trainingSelected) ?: 0
                                 val charmAvailable = (currentInventory["Good-Luck Charm"] ?: 0) > 0
                                 val charmWouldFire =
@@ -1586,8 +1631,23 @@ class Trackblazer(game: Game) : Campaign(game) {
                         }
                         decisionTracer?.recordWhistleOutcome(DecisionTracer.WhistleVerdict.USED, "No suitable training found.", postRollSelection = trainingSelected)
 
+                        // Snapshot failure-limit state before useItems(): confirming a Megaphone or other item clears trainingMap and cachedAnalysisResults.
+                        val whistleExceededLimit = trainingSelected != null && training.exceedsFailureThreshold(trainingSelected)
+                        val whistleFail = training.trainingMap[trainingSelected]?.failureChance ?: -1
+                        val whistleWasForced = training.lastSelectionSource == SelectionSource.FORCED_FROM_SKIPPED
                         // Perform another consolidated item usage pass if needed after shuffle.
                         useItems(trainee, trainingSelected)
+                        if (trainingSelected != null && whistleWasForced && !bUsedCharmToday) {
+                            if (forcedFailBeforeItems >= 50) {
+                                MessageLog.w(
+                                    TAG,
+                                    "[WARN] Skipping Whistle force-pick $trainingSelected ($forcedFailBeforeItems% fail): Good-Luck Charm was not applied. Falling back to recovery.",
+                                )
+                                trainingSelected = null
+                            }
+                        } else {
+                            trainingSelected = revalidateIfUncharmed(trainingSelected, whistleExceededLimit, whistleFail)
+                        }
                     } else if (bWhistleQueued) {
                         MessageLog.w(TAG, "[WARN] handleTrackblazerTraining:: The Reset Whistle was not used because Confirm Use stayed greyed out.")
                     } else {
@@ -2539,3 +2599,14 @@ internal fun isCharmPlannedThisTurn(
 ): Boolean =
     usedCharmToday ||
         (day >= 13 && failureChance >= 20 && charmCount > 0 && !conserveTrainingEffectItems)
+
+/**
+ * True when a training selected under `ignoreFailureChance = true` must be re-validated without ignoring failure chance:
+ * no Good-Luck Charm was actually applied this turn (phantom cached stock, conserved, disabled, below 20%, or confirm failed),
+ * yet the selected training exceeds the active failure-chance limit.
+ */
+internal fun needsUncharmedRevalidation(
+    trainingSelected: StatName?,
+    usedCharmToday: Boolean,
+    selectedExceedsFailureLimit: Boolean,
+): Boolean = trainingSelected != null && !usedCharmToday && selectedExceedsFailureLimit

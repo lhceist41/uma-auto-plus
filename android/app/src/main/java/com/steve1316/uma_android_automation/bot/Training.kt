@@ -939,6 +939,20 @@ class Training(private val game: Game, private val campaign: Campaign) {
             return score
         }
 
+        /** Effective failure-chance ceiling for a training with [mainStatGain], applying risky-training settings when enabled. */
+        internal fun effectiveFailureChanceLimit(
+            mainStatGain: Int,
+            maximumFailureChance: Int,
+            enableRiskyTraining: Boolean,
+            riskyTrainingMinStatGain: Int,
+            riskyTrainingMaxFailureChance: Int,
+        ): Int =
+            if (enableRiskyTraining && mainStatGain >= riskyTrainingMinStatGain) {
+                riskyTrainingMaxFailureChance
+            } else {
+                maximumFailureChance
+            }
+
         /** Whether [ownedSkillNames] holds a recovery skill that matches the 3000m+ goal race's distance, surface, and running style. */
         internal fun hasUsableRecoveryForGoalFloor(
             ownedSkillNames: Iterable<String>,
@@ -2274,11 +2288,13 @@ class Training(private val game: Game, private val campaign: Campaign) {
             // Check if risky training logic should apply based on main stat gain.
             val mainStatGain: Int = result.statGains[result.name] ?: 0
             val effectiveFailureChance =
-                if (enableRiskyTraining && mainStatGain >= riskyTrainingMinStatGain) {
-                    riskyTrainingMaxFailureChance
-                } else {
-                    maximumFailureChance
-                }
+                effectiveFailureChanceLimit(
+                    mainStatGain = mainStatGain,
+                    maximumFailureChance = maximumFailureChance,
+                    enableRiskyTraining = enableRiskyTraining,
+                    riskyTrainingMinStatGain = riskyTrainingMinStatGain,
+                    riskyTrainingMaxFailureChance = riskyTrainingMaxFailureChance,
+                )
 
             // A training whose failure chance could not be read is left out, also when a Good-Luck Charm would be used: the charm
             // check reads the failure chance, and another facility's value can let a 32% facility train as 1%.
@@ -2460,6 +2476,22 @@ class Training(private val game: Game, private val campaign: Campaign) {
      */
     private fun applyContextualStatGainBoost(result: TrainingAnalysisResult) =
         applyContextualStatGainBoost(result, game.scenario, campaign.trainee.stats.asMap(), { getCurrentStatCap(it) })
+
+    /** True when [statName] in [trainingMap] has a failure chance above the active limit (possible when analyzed with `ignoreFailureChance = true`). */
+    internal fun exceedsFailureThreshold(statName: StatName): Boolean {
+        val option = trainingMap[statName] ?: return false
+        if (option.failureChance < 0) return true
+        val mainStatGain = option.statGains[statName] ?: 0
+        val limit =
+            effectiveFailureChanceLimit(
+                mainStatGain = mainStatGain,
+                maximumFailureChance = maximumFailureChance,
+                enableRiskyTraining = enableRiskyTraining,
+                riskyTrainingMinStatGain = riskyTrainingMinStatGain,
+                riskyTrainingMaxFailureChance = riskyTrainingMaxFailureChance,
+            )
+        return option.failureChance > limit
+    }
 
     private fun resolveLongGoalStaminaFloor(): LongGoalStaminaFloor? {
         if (game.scenario == "Trackblazer") return null
