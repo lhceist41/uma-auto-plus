@@ -2815,6 +2815,13 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         }
     }
 
+    private fun turnFanValues(turnNumber: Int): Set<Int> {
+        if (turnNumber <= 0) return emptySet()
+        val fromCalendar = raceCalendar.filter { it.turnNumber == turnNumber }.mapTo(mutableSetOf()) { it.fans }
+        if (fromCalendar.isNotEmpty()) return fromCalendar
+        return queryRacesFromDatabase(turnNumber, 0).mapTo(mutableSetOf()) { it.fans }
+    }
+
     /**
      * Checks if any race of [minimum] grade or above exists at the specified turn number in the database.
      *
@@ -4603,7 +4610,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         }
 
         // Select each anchor row directly: the old "one row below the bracket" walk assumed every visible row was an enterable double-star, which breaks with mixed tiers.
+        campaign.updateDate(isOnMainScreen = false)
         val sourceBitmap: Bitmap = game.imageUtils.getSourceBitmap()
+        val currentTurnFanValues = turnFanValues(campaign.date.day)
         val listOfRaces = ArrayList<RaceDetails>()
         val extraRaceLocations = ArrayList<Point>()
         // The prediction anchor of each row in extraRaceLocations: extractRaceName is calibrated for it, and the bracket point puts its crop off-frame.
@@ -4626,7 +4635,13 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 raceNamesList.add(raceName)
             }
 
-            val raceDetails = game.imageUtils.determineExtraRaceFans(selectedExtraRace, sourceBitmap, forceRacing = enableForceRacing)
+            val raceDetails =
+                game.imageUtils.determineExtraRaceFans(
+                    selectedExtraRace,
+                    sourceBitmap,
+                    forceRacing = enableForceRacing,
+                    turnFanValues = currentTurnFanValues,
+                )
             listOfRaces.add(raceDetails)
         }
 
@@ -4635,7 +4650,6 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         val (filteredRaces, filteredLocations, filteredNames) =
             if (minimumGrade != null) {
                 val label = goalGradeLabel(minimumGrade)
-                campaign.updateDate(isOnMainScreen = false)
                 val goalIndices =
                     raceNamesList.mapIndexedNotNull { index, raceName ->
                         val raceDataList = lookupRaceInDatabase(campaign.date.day, raceName)

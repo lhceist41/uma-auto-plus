@@ -105,6 +105,38 @@ internal fun <K> argMaxAboveFloor(scores: Map<K, Double>, floor: Double): K? {
     return if (best.value >= floor) best.key else null
 }
 
+/**
+ * Reconciles an extra-race fan OCR string against the known fan values for the current turn's races.
+ *
+ * The digits-only Tesseract pass on the Extra Races card can misread a leading '+' as '4' and append a single
+ * trailing glyph as a stray digit (e.g. "+6,700" -> "467002", "+10,000" -> "100001"). Only an unambiguous match
+ * among exact or structured affix candidates replaces the raw parsed integer; ambiguous or unknown values stay raw.
+ */
+internal fun reconcileExtraRaceFans(rawText: String, turnFanValues: Set<Int>): Int {
+    val cleaned = rawText.replace(Regex("[^0-9]"), "")
+    val rawInt = cleaned.toIntOrNull() ?: return -1
+    if (turnFanValues.isEmpty() || rawInt in turnFanValues) return rawInt
+
+    val candidates = linkedSetOf<Int>()
+    fun consider(slice: String) {
+        if (slice.isEmpty() || slice[0] == '0') return
+        val value = slice.toIntOrNull() ?: return
+        if (value in turnFanValues) candidates.add(value)
+    }
+
+    if (cleaned.length >= 2) {
+        consider(cleaned.dropLast(1))
+    }
+    if (cleaned.startsWith('4') && cleaned.length >= 2) {
+        consider(cleaned.drop(1))
+        if (cleaned.length >= 3) {
+            consider(cleaned.substring(1, cleaned.length - 1))
+        }
+    }
+
+    return if (candidates.size == 1) candidates.single() else rawInt
+}
+
 // Unscaled, the Details dialog stat read lost everything after a leading "1" in 34 of 152 live reads; the main screen reads the same digits at 2x and lost 0 of 727.
 internal const val DIALOG_STAT_READ_SCALE = 2.0
 internal const val DIALOG_STAT_REREAD_SCALE = 3.0
@@ -3151,9 +3183,15 @@ class CustomImageUtils(context: Context, private val game: Game) : ImageUtils(co
      * @param extraRaceLocation The screen location of the extra race.
      * @param sourceBitmap The source bitmap to analyze.
      * @param forceRacing Whether to skip the double star prediction check. Defaults to false.
+     * @param turnFanValues Known fan rewards for races on the current turn, used to reconcile stray OCR digits when unambiguous.
      * @return RaceDetails containing the detected fan count and other race info.
      */
-    fun determineExtraRaceFans(extraRaceLocation: Point, sourceBitmap: Bitmap, forceRacing: Boolean = false): RaceDetails {
+    fun determineExtraRaceFans(
+        extraRaceLocation: Point,
+        sourceBitmap: Bitmap,
+        forceRacing: Boolean = false,
+        turnFanValues: Set<Int> = emptySet(),
+    ): RaceDetails {
         // Check for Rival status.
         val rivalCheck =
             if (game.scenario == "Trackblazer") {
@@ -3268,26 +3306,17 @@ class CustomImageUtils(context: Context, private val game: Game) : ImageUtils(co
 
             // Format the string to be converted to an integer.
             MessageLog.i(TAG, "[INFO] determineExtraRaceFans:: Detected number of fans from Tesseract before formatting: $result")
-            result =
-                result
-                    .replace(",", "")
-                    .replace(".", "")
-                    .replace("+", "")
-                    .replace("-", "")
-                    .replace(">", "")
-                    .replace("<", "")
-                    .replace("(", "")
-                    .replace("人", "")
-                    .replace("ォ", "")
-                    .replace("fans", "").trim()
-
-            try {
-                Log.d(TAG, "[DEBUG] determineExtraRaceFans:: Converting $result to integer for fans")
-                val cleanedResult = result.replace(Regex("[^0-9]"), "")
-                RaceDetails(cleanedResult.toInt(), predictionCheck, rivalCheck, predictionTier)
-            } catch (_: NumberFormatException) {
-                RaceDetails(-1, predictionCheck, rivalCheck, predictionTier)
+            val rawFans = reconcileExtraRaceFans(result, emptySet())
+            if (rawFans == -1) {
+                return RaceDetails(-1, predictionCheck, rivalCheck, predictionTier)
             }
+            val reconciledFans = reconcileExtraRaceFans(result, turnFanValues)
+            if (reconciledFans != rawFans) {
+                MessageLog.i(TAG, "[INFO] determineExtraRaceFans:: Reconciled OCR fans $rawFans -> $reconciledFans against turn race catalog.")
+            } else {
+                Log.d(TAG, "[DEBUG] determineExtraRaceFans:: Converting $result to integer for fans ($reconciledFans)")
+            }
+            RaceDetails(reconciledFans, predictionCheck, rivalCheck, predictionTier)
         } else {
             Log.d(TAG, "[DEBUG] determineExtraRaceFans:: This race has no prediction icon (single or double).")
             RaceDetails(-1, false, rivalCheck)
