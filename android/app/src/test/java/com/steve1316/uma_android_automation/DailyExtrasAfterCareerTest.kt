@@ -93,4 +93,29 @@ class DailyExtrasAfterCareerTest {
     fun `it runs the dailies' step on a Game built like every navigation's`() {
         assertTrue(navigator.contains("fun runDailyExtras(): List<String>? = if (ensureInitialised()) tempGame?.let { GameExtrasDevice.runFromSettings(it) } else null"))
     }
+
+    @Test
+    fun `a single-run stop inside post-career Daily Extras surfaces in the session report`() {
+        assertTrue(start.contains("dailyExtrasStopKey = null"), "reset at session start")
+        val helper = body(start, "private fun runDailyExtrasAfterCareer(")
+        assertTrue(helper.contains("if (queueStopReason != null) dailyExtrasStopKey = queueStopKey?.takeIf { it.isNotEmpty() }"))
+        val writer = body(start, "private fun writeSessionReport(ledger: SessionLedger): QueueReport? {")
+        assertTrue(
+            writer.contains("if (verdict.end == SessionEnd.SINGLE_RUN_ENDED && ledger.finalizeStopKey == null && dailyExtrasStopKey != null) ledger.finalizeStopKey = dailyExtrasStopKey"),
+        )
+        val ledger =
+            SessionLedger("extras-stop", 1_000L, "9.9.9", 1).apply {
+                queueEnabled = false
+                totalRuns = 1
+                completedRuns = 1
+                addRun(RunRecord(1, 0L, 0L, "TASK_RESULT_COMPLETE", null, null, "COMPLETED", 75))
+                reasonKey = "PURCHASE_PROMPT"
+                finalizeStopKey = "PURCHASE_PROMPT"
+            }
+        val verdict = classifySessionEnd(ledger.facts(stopRequested = true, stopByBot = true, serviceRunning = true, queueStateActive = false))
+        val text = queueReportText(ledger.report(verdict, 2_000L).toJson())
+        assertEquals("Career finished", text.title)
+        assertTrue(text.reason.contains("Carat purchase or age check"), text.reason)
+        assertEquals("Close it in the game.", text.nextAction)
+    }
 }

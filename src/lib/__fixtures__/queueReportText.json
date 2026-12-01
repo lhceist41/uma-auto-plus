@@ -1733,6 +1733,28 @@
             }
         },
         {
+            "name": "single run: post-career step stopped on purchase prompt",
+            "report": {
+                "kind": "SINGLE_RUN_ENDED",
+                "queueEnabled": false,
+                "totalRuns": 1,
+                "completedRuns": 1,
+                "reasonKey": "PURCHASE_PROMPT",
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_COMPLETE"
+                    }
+                ],
+                "finalizeStopKey": "PURCHASE_PROMPT"
+            },
+            "text": {
+                "title": "Career finished",
+                "reason": "The career finished. The bot then stopped before the game was back on its home screen: the game opened a Carat purchase or age check, which the bot never touches.",
+                "nextAction": "Close it in the game."
+            }
+        },
+        {
             "name": "halted in a run: the career's Finish did not go through",
             "report": {
                 "kind": "RUN_HALTED",

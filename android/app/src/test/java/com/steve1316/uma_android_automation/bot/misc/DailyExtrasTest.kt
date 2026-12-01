@@ -44,12 +44,28 @@ import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.SHOP_BUTTON
 import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.SKIP
 import com.steve1316.uma_android_automation.StartModule
 import com.steve1316.uma_android_automation.components.ButtonClose
+import com.steve1316.uma_android_automation.components.ButtonDailySales
+import com.steve1316.uma_android_automation.components.ButtonHomePresents
+import com.steve1316.uma_android_automation.components.ButtonMenuBarHomeSelected
+import com.steve1316.uma_android_automation.components.ButtonOkDialog
+import com.steve1316.uma_android_automation.components.ComponentInterface
 import com.steve1316.uma_android_automation.components.DialogAgeConfirmation
 import com.steve1316.uma_android_automation.components.DialogDataUpdate
 import com.steve1316.uma_android_automation.components.DialogObjects
 import com.steve1316.uma_android_automation.components.DialogObtainOutfit
 import com.steve1316.uma_android_automation.components.DialogPurchaseCarats
 import com.steve1316.uma_android_automation.components.DialogUtils
+import com.steve1316.uma_android_automation.components.LabelClubMenu
+import com.steve1316.uma_android_automation.components.LabelConfirmRequestHeader
+import com.steve1316.uma_android_automation.components.LabelDailySalesPrompt
+import com.steve1316.uma_android_automation.components.LabelItemRequestExpired
+import com.steve1316.uma_android_automation.components.LabelItemRequestHeader
+import com.steve1316.uma_android_automation.components.LabelItemRequestMaxDonations
+import com.steve1316.uma_android_automation.components.LabelItemRequestNotice
+import com.steve1316.uma_android_automation.components.LabelItemRequestSelectPrompt
+import com.steve1316.uma_android_automation.components.LabelMissionsHeader
+import com.steve1316.uma_android_automation.components.LabelPresentsHeader
+import com.steve1316.uma_android_automation.components.LabelRewardsCollectedHeader
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -684,6 +700,55 @@ class DailyExtrasTest {
             StartModule.queueStopReason = before.second
             StartModule.queueStopRequested = before.third
         }
+    }
+
+    @Test
+    fun `the data update prompt stops the run with DATA_UPDATE and gets no tap`() {
+        val game = FakeGame(missionRewards = false, presentBatches = 0, dialogAfter = MISSIONS_BUTTON to DialogDataUpdate.title)
+        val before = Triple(StartModule.queueStopKey, StartModule.queueStopReason, StartModule.queueStopRequested)
+        try {
+            StartModule.queueStopKey = null
+            StartModule.queueStopReason = null
+            StartModule.queueStopRequested = false
+            assertThrows(InterruptedException::class.java) { DailyExtras(game, collectRewards = true, clubRequest = false, requestItem = "Dirt Racing Shoes").run() }
+            assertEquals("DATA_UPDATE", StartModule.queueStopKey)
+            assertTrue(StartModule.queueStopRequested)
+            assertEquals(listOf(PRESENTS_BUTTON, CLOSE, MISSIONS_BUTTON), game.taps)
+        } finally {
+            StartModule.queueStopKey = before.first
+            StartModule.queueStopReason = before.second
+            StartModule.queueStopRequested = before.third
+        }
+    }
+
+    @Test
+    fun `every stop dialog beats every screen label in extrasScreenOf`() {
+        val screenLabels: List<Pair<Set<ComponentInterface>, ExtrasScreen>> =
+            listOf(
+                setOf(LabelConfirmRequestHeader) to CONFIRM_REQUEST,
+                setOf(LabelRewardsCollectedHeader) to REWARDS_COLLECTED,
+                setOf(LabelItemRequestExpired) to ITEM_REQUEST_ENDED,
+                setOf(LabelItemRequestMaxDonations) to ITEM_REQUEST_ENDED,
+                setOf(LabelItemRequestSelectPrompt) to ITEM_REQUEST_PICKER,
+                setOf(LabelItemRequestHeader) to ITEM_REQUEST_OTHER,
+                setOf(LabelItemRequestNotice, ButtonOkDialog) to ITEM_REQUEST_TOO_SOON,
+                setOf(LabelPresentsHeader) to PRESENTS,
+                setOf(LabelMissionsHeader) to MISSIONS,
+                setOf(LabelClubMenu) to CLUB,
+                setOf(LabelDailySalesPrompt) to DAILY_SALES,
+                setOf(ButtonDailySales) to SHOP_MENU,
+                setOf(ButtonHomePresents, ButtonMenuBarHomeSelected) to HOME,
+            )
+        for (stop in EXTRAS_STOP_SCREENS) {
+            assertEquals(stop, extrasScreenOf({ stop }, { true }, { true }), "$stop must beat every label at once")
+            for ((present, underlying) in screenLabels) {
+                assertEquals(underlying, extrasScreenOf({ null }, { it in present }), "baseline for $underlying")
+                assertEquals(stop, extrasScreenOf({ stop }, { it in present }), "$stop must beat $underlying")
+            }
+        }
+        assertEquals(SPENDING_DIALOG, extrasScreenOf({ SPENDING_DIALOG }, { false }))
+        assertEquals(MISSIONS, extrasScreenOf({ SPENDING_DIALOG }, { it == LabelMissionsHeader }))
+        assertEquals(UNKNOWN, extrasScreenOf({ null }, { false }))
     }
 
     @Test

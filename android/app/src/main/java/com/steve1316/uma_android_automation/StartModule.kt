@@ -232,6 +232,10 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         @Volatile
         var launchStoppedByPlayer: Boolean = false
 
+        /** Set when the post-career Rewards and Club step stopped on a prompt that needs the player (Carat purchase, age check, game or data update). Reset every session. */
+        @Volatile
+        var dailyExtrasStopKey: String? = null
+
         /**
          * Wall-clock budget for one between-run navigation. Normal navigation (career summary
          * through deck setup to the training menu, cinematic included) takes 2-5 minutes; a
@@ -1923,6 +1927,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         try {
             CareerLaunchNavigator(context).use { it.runDailyExtras() }?.let { MessageLog.i(TAG, "[DAILY_EXTRAS] ${it.joinToString("; ")}.") }
         } catch (e: InterruptedException) {
+            if (queueStopReason != null) dailyExtrasStopKey = queueStopKey?.takeIf { it.isNotEmpty() }
             MessageLog.w(TAG, "[DAILY_EXTRAS] Stopped: ${e.message}")
         } catch (e: Exception) {
             MessageLog.w(TAG, "[DAILY_EXTRAS] Failed: ${e.message}")
@@ -2244,6 +2249,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             val verdict = classifySessionEnd(facts)
             if (verdict.end == SessionEnd.STOPPED_BY_BOT) ledger.reasonKey = queueStopKey.orEmpty()
             if (verdict.end == SessionEnd.SINGLE_RUN_ENDED && facts.stopByBot && ledger.reasonKey.isEmpty()) ledger.reasonKey = queueStopKey.orEmpty()
+            if (verdict.end == SessionEnd.SINGLE_RUN_ENDED && ledger.finalizeStopKey == null && dailyExtrasStopKey != null) ledger.finalizeStopKey = dailyExtrasStopKey
             ledger.report(verdict, System.currentTimeMillis()).also { QueueLedger.finishSession(context, it) }.also { StatusBoard.sessionEnded(it) }
         } catch (e: Throwable) {
             Log.w(TAG, "Failed to write the queue report: ${e.message}")
@@ -2357,6 +2363,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 gameRecoveryFailed = false
                 accessibilityHaltKey = null
                 launchStoppedByPlayer = false
+                dailyExtrasStopKey = null
                 secureSettingsGrant = secureSettingsGranted(context)
                 MessageLog.i(TAG, if (secureSettingsGrant) "[A11Y] Self-repair permission granted: stuck taps rebind the accessibility service." else "[A11Y] No self-repair permission: stuck taps are checked with a probe tap instead of a rebind.")
                 TextScaleFallback.resetGate()

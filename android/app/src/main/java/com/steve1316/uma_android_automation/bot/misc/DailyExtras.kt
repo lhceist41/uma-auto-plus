@@ -712,7 +712,7 @@ private const val SHOP_BADGE_H = 100
 internal val SPENDING_DIALOG_NAMES =
     setOf("confirm_exchange", "confirm_restore_rp", "daily_sale", "purchase_alarm_clock", "purchase_daily_race_ticket", "shop")
 
-private val EXTRAS_STOP_SCREENS =
+internal val EXTRAS_STOP_SCREENS =
     setOf(ExtrasScreen.GAME_UPDATE_PROMPT, ExtrasScreen.DATA_UPDATE_PROMPT, ExtrasScreen.PURCHASE_CARATS_PROMPT, ExtrasScreen.AGE_CONFIRMATION_PROMPT)
 
 /** What a dialog title stands for: a stop-on-sight prompt (update, data update, Carat purchase, age check), the Rewards Collected popup, Obtain Outfit, Daily Sales purchase dialogs, or a cancellable spending dialog. */
@@ -731,29 +731,46 @@ internal fun extrasDialogScreen(title: String?): ExtrasScreen? =
         else -> null
     }
 
+/**
+ * Classifies one frame for [DailyExtras]. Stop-on-sight dialogs win ahead of every screen label
+ * because a Carat purchase, age check, or update prompt can sit over an open screen whose header
+ * remains visible behind the dimmed overlay.
+ */
+internal fun extrasScreenOf(
+    dialogScreen: () -> ExtrasScreen?,
+    shows: (ComponentInterface) -> Boolean,
+    showsHomePresents: () -> Boolean = { shows(ButtonHomePresents) },
+): ExtrasScreen {
+    val dialog = dialogScreen()
+    if (dialog in EXTRAS_STOP_SCREENS) return dialog!!
+    return when {
+        shows(LabelConfirmRequestHeader) -> ExtrasScreen.CONFIRM_REQUEST
+        shows(LabelRewardsCollectedHeader) -> ExtrasScreen.REWARDS_COLLECTED
+        shows(LabelItemRequestExpired) || shows(LabelItemRequestMaxDonations) -> ExtrasScreen.ITEM_REQUEST_ENDED
+        shows(LabelItemRequestSelectPrompt) -> ExtrasScreen.ITEM_REQUEST_PICKER
+        shows(LabelItemRequestHeader) -> ExtrasScreen.ITEM_REQUEST_OTHER
+        shows(LabelItemRequestNotice) && shows(ButtonOkDialog) -> ExtrasScreen.ITEM_REQUEST_TOO_SOON
+        shows(LabelPresentsHeader) -> ExtrasScreen.PRESENTS
+        shows(LabelMissionsHeader) -> ExtrasScreen.MISSIONS
+        shows(LabelClubMenu) -> ExtrasScreen.CLUB
+        shows(LabelDailySalesPrompt) -> ExtrasScreen.DAILY_SALES
+        shows(ButtonDailySales) -> ExtrasScreen.SHOP_MENU
+        showsHomePresents() && shows(ButtonMenuBarHomeSelected) -> ExtrasScreen.HOME
+        else -> dialog ?: ExtrasScreen.UNKNOWN
+    }
+}
+
 /** Drives [DailyExtras] on the game. Templates and offsets come from 1080x1920 Global frames. */
 internal class GameExtrasDevice(private val game: Game) : ExtrasDevice {
     private val imageUtils get() = game.imageUtils
 
     override fun screen(): ExtrasScreen {
         val bitmap = imageUtils.getSourceBitmap()
-        val dialog = dialogScreen(bitmap)
-        if (dialog in EXTRAS_STOP_SCREENS) return dialog!!
-        return when {
-            bitmap.shows(LabelConfirmRequestHeader) -> ExtrasScreen.CONFIRM_REQUEST
-            bitmap.shows(LabelRewardsCollectedHeader) -> ExtrasScreen.REWARDS_COLLECTED
-            bitmap.shows(LabelItemRequestExpired) || bitmap.shows(LabelItemRequestMaxDonations) -> ExtrasScreen.ITEM_REQUEST_ENDED
-            bitmap.shows(LabelItemRequestSelectPrompt) -> ExtrasScreen.ITEM_REQUEST_PICKER
-            bitmap.shows(LabelItemRequestHeader) -> ExtrasScreen.ITEM_REQUEST_OTHER
-            bitmap.shows(LabelItemRequestNotice) && bitmap.shows(ButtonOkDialog) -> ExtrasScreen.ITEM_REQUEST_TOO_SOON
-            bitmap.shows(LabelPresentsHeader) -> ExtrasScreen.PRESENTS
-            bitmap.shows(LabelMissionsHeader) -> ExtrasScreen.MISSIONS
-            bitmap.shows(LabelClubMenu) -> ExtrasScreen.CLUB
-            bitmap.shows(LabelDailySalesPrompt) -> ExtrasScreen.DAILY_SALES
-            bitmap.shows(ButtonDailySales) -> ExtrasScreen.SHOP_MENU
-            ButtonHomePresents.check(imageUtils, sourceBitmap = bitmap, confidence = 0.9) && bitmap.shows(ButtonMenuBarHomeSelected) -> ExtrasScreen.HOME
-            else -> dialog ?: ExtrasScreen.UNKNOWN
-        }
+        return extrasScreenOf(
+            dialogScreen = { dialogScreen(bitmap) },
+            shows = { bitmap.shows(it) },
+            showsHomePresents = { ButtonHomePresents.check(imageUtils, sourceBitmap = bitmap, confidence = 0.9) },
+        )
     }
 
     private fun Bitmap.shows(component: ComponentInterface): Boolean = component.check(imageUtils, sourceBitmap = this)
