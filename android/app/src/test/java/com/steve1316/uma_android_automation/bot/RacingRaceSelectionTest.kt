@@ -755,7 +755,46 @@ class RacingRaceSelectionTest {
     }
 
     @Test
-    @DisplayName("mandatory smart race path sets lastRaceGrade and lastRaceFans on every selection exit")
+    @DisplayName("resolveMandatoryTappedRaceGradeAndFans disambiguates shared courses by fans and fails closed when ambiguous")
+    fun resolveMandatoryTappedRaceGradeAndFansHandlesSharedCoursesSafely() {
+        val okaSho =
+            Racing.RaceData(
+                name = "Oka Sho",
+                grade = RaceGrade.G1,
+                fans = 10500,
+                nameFormatted = "Hanshin Turf 1600m (Mile) Right / Outer",
+                trackSurface = TrackSurface.TURF,
+                trackDistance = TrackDistance.MILE,
+                turnNumber = 31,
+            )
+        val arlingtonCup =
+            Racing.RaceData(
+                name = "Arlington Cup",
+                grade = RaceGrade.G3,
+                fans = 3800,
+                nameFormatted = "Hanshin Turf 1600m (Mile) Right / Outer",
+                trackSurface = TrackSurface.TURF,
+                trackDistance = TrackDistance.MILE,
+                turnNumber = 31,
+            )
+        val sharedCourse = listOf(arlingtonCup, okaSho)
+
+        // Single unambiguous row records its grade and fans directly.
+        assertEquals(RaceGrade.G1 to 10500, Racing.resolveMandatoryTappedRaceGradeAndFans(listOf(okaSho)))
+        // Shared course disambiguated by the tapped row's observed fans.
+        assertEquals(RaceGrade.G1 to 10500, Racing.resolveMandatoryTappedRaceGradeAndFans(sharedCourse, observedFans = 10500))
+        // Mis-tapped G3 row on turn 31 records G3, never G1.
+        assertEquals(RaceGrade.G3 to 3800, Racing.resolveMandatoryTappedRaceGradeAndFans(sharedCourse, observedFans = 3800))
+        // Unreadable or non-matching fans on a differing-grade shared course fails closed to null grade.
+        assertEquals(null to 0, Racing.resolveMandatoryTappedRaceGradeAndFans(sharedCourse, observedFans = -1))
+        assertEquals(null to 0, Racing.resolveMandatoryTappedRaceGradeAndFans(sharedCourse, observedFans = null))
+        assertEquals(null to 0, Racing.resolveMandatoryTappedRaceGradeAndFans(sharedCourse, observedFans = 99999))
+        // Unreadable row course text fails closed.
+        assertEquals(null to 0, Racing.resolveMandatoryTappedRaceGradeAndFans(emptyList(), observedFans = 10500))
+    }
+
+    @Test
+    @DisplayName("mandatory smart race path verifies the tapped row before setting lastRaceGrade and lastRaceFans")
     fun mandatorySmartRacePathSetsLastRaceGradeAndFans() {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         var racingSource: String? = null
@@ -775,8 +814,10 @@ class RacingRaceSelectionTest {
         val blockEnd = smartBody.indexOf("if (currentRaces.isEmpty()) {", blockStart)
         assertTrue(blockEnd > blockStart)
         val block = smartBody.substring(blockStart, blockEnd)
-        assertTrue(block.contains("lastRaceGrade = mandatoryExtraRaceData.grade"))
-        assertTrue(block.contains("lastRaceFans = mandatoryExtraRaceData.fans"))
+        assertFalse(block.contains("lastRaceGrade = mandatoryExtraRaceData.grade"), "must not blindly trust the planned race grade")
+        assertTrue(block.contains("resolveMandatoryTappedRaceGradeAndFans(tappedMatches, observedFans)"))
+        assertTrue(block.contains("lastRaceGrade = resolvedGrade"))
+        assertTrue(block.contains("lastRaceFans = resolvedFans"))
         assertEquals(4, Regex("return selectMandatoryRace\\(").findAll(block).count(), "all 4 selection branches must route through selectMandatoryRace")
         // Only selectMandatoryRace itself should contain bare `return true`.
         assertEquals(1, Regex("\\breturn true\\b").findAll(block).count())

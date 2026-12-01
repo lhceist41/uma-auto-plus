@@ -868,6 +868,27 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             return grade to matches.map { it.fans }.distinct().singleOrNull()
         }
 
+        /**
+         * Resolves the grade and fan count of a tapped mandatory planned race from the DB rows matching the tapped row's
+         * course text and, when multiple races share that course, the selected row's OCR fan count. Never trusts the plan's
+         * grade blindly: an ambiguous shared-course row whose fans do not disambiguate differing grades fails closed to null
+         * so G1-only alarm clock retries cannot spend Carats on a mis-tapped lower-grade race.
+         */
+        internal fun resolveMandatoryTappedRaceGradeAndFans(
+            matches: List<RaceData>,
+            observedFans: Int? = null,
+        ): Pair<RaceGrade?, Int> {
+            if (matches.isEmpty()) return null to 0
+            val narrowed =
+                if (observedFans != null && observedFans > 0) {
+                    matches.filter { it.fans == observedFans }.ifEmpty { matches }
+                } else {
+                    matches
+                }
+            val (grade, fans) = sharedGradeAndFans(narrowed)
+            return grade to (fans ?: 0)
+        }
+
         /** Log text for a lookup that stayed ambiguous after [narrowToGoalRace]. */
         internal fun sharedCourseNote(
             matches: List<RaceData>,
@@ -4161,9 +4182,30 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             stageRaceLine(mandatoryExtraRaceData.name, mandatoryExtraRaceData.grade, mandatoryExtraRaceData.fans, plainPlannedReason(campaign.date.day))
 
             fun selectMandatoryRace(location: Point): Boolean {
+                val tappedRaceName = game.imageUtils.extractRaceName(location)
+                val tappedMatches = lookupRaceInDatabase(campaign.date.day, tappedRaceName)
                 game.tap(location.x, location.y, IconRaceListPredictionDoubleStar.template.path, ignoreWaiting = true)
-                lastRaceGrade = mandatoryExtraRaceData.grade
-                lastRaceFans = mandatoryExtraRaceData.fans
+                val observedFans =
+                    if (tappedMatches.size > 1) {
+                        game.wait(0.5)
+                        val (bracket, freshBitmap) = IconRaceListSelectionBracketBottomRight.find(game.imageUtils)
+                        if (bracket != null) {
+                            game.imageUtils
+                                .determineExtraRaceFans(
+                                    bracket,
+                                    freshBitmap,
+                                    forceRacing = true,
+                                    turnFanValues = tappedMatches.mapTo(mutableSetOf()) { it.fans },
+                                ).fans
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                val (resolvedGrade, resolvedFans) = resolveMandatoryTappedRaceGradeAndFans(tappedMatches, observedFans)
+                lastRaceGrade = resolvedGrade
+                lastRaceFans = resolvedFans
                 return true
             }
 
