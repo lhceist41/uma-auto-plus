@@ -868,6 +868,58 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             return grade to matches.map { it.fans }.distinct().singleOrNull()
         }
 
+        internal data class MandatoryTappedRaceResolution(
+            val matches: List<RaceData>,
+            val grade: RaceGrade?,
+            val fans: Int,
+            val displayName: String?,
+            val enteredRace: EnteredRace,
+        )
+
+        private fun narrowMandatoryTappedMatches(
+            matches: List<RaceData>,
+            observedFans: Int?,
+        ): List<RaceData> {
+            if (matches.isEmpty()) return emptyList()
+            return if (observedFans != null && observedFans > 0) {
+                matches.filter { it.fans == observedFans }.ifEmpty { matches }
+            } else {
+                matches
+            }
+        }
+
+        /**
+         * Resolves the grade, fan count, display name, and entered-race telemetry fact for a tapped mandatory
+         * planned race from the DB rows matching the tapped row's course text and, when multiple races share
+         * that course, the selected row's OCR fan count. Never trusts the plan's identity blindly: an ambiguous
+         * or unreadable row fails closed to null grade and non-EXACT telemetry.
+         */
+        internal fun resolveMandatoryTappedRace(
+            turn: Int,
+            matches: List<RaceData>,
+            lookupTier: LookupTier,
+            observedFans: Int? = null,
+        ): MandatoryTappedRaceResolution {
+            val narrowed = narrowMandatoryTappedMatches(matches, observedFans)
+            val (grade, fans) = sharedGradeAndFans(narrowed)
+            val enteredRace =
+                enteredRaceFromResolution(
+                    path = EnteredRacePath.PLANNED_MANDATORY,
+                    turn = turn,
+                    tier = lookupTier,
+                    matchCount = narrowed.size,
+                    uniqueName = narrowed.singleOrNull()?.name,
+                    unitMatchCount = 1,
+                )
+            return MandatoryTappedRaceResolution(
+                matches = narrowed,
+                grade = grade,
+                fans = fans ?: 0,
+                displayName = plainRaceNames(narrowed),
+                enteredRace = enteredRace,
+            )
+        }
+
         /**
          * Resolves the grade and fan count of a tapped mandatory planned race from the DB rows matching the tapped row's
          * course text and, when multiple races share that course, the selected row's OCR fan count. Never trusts the plan's
@@ -878,13 +930,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             matches: List<RaceData>,
             observedFans: Int? = null,
         ): Pair<RaceGrade?, Int> {
-            if (matches.isEmpty()) return null to 0
-            val narrowed =
-                if (observedFans != null && observedFans > 0) {
-                    matches.filter { it.fans == observedFans }.ifEmpty { matches }
-                } else {
-                    matches
-                }
+            val narrowed = narrowMandatoryTappedMatches(matches, observedFans)
+            if (narrowed.isEmpty()) return null to 0
             val (grade, fans) = sharedGradeAndFans(narrowed)
             return grade to (fans ?: 0)
         }
@@ -4176,14 +4223,10 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         if (mandatoryExtraRaceData != null) {
             MessageLog.v(TAG, "[RACE] Mandatory mode for extra races enabled. Looking for planned race \"${mandatoryExtraRaceData.name}\" on screen for turn ${campaign.date.day}.")
 
-            // Stage the planned race's identity from the plan name and the current turn; a not-found abort below never reaches the completion tail.
-            stagedExtraRaceEntry =
-                EnteredRace(campaign.date.day, EnteredRaceResolution.EXACT, EnteredRacePath.PLANNED_MANDATORY, name = mandatoryExtraRaceData.name, matchCount = 1)
-            stageRaceLine(mandatoryExtraRaceData.name, mandatoryExtraRaceData.grade, mandatoryExtraRaceData.fans, plainPlannedReason(campaign.date.day))
-
             fun selectMandatoryRace(location: Point): Boolean {
                 val tappedRaceName = game.imageUtils.extractRaceName(location)
                 val tappedMatches = lookupRaceInDatabase(campaign.date.day, tappedRaceName)
+                val tappedLookupTier = lastLookupTier
                 game.tap(location.x, location.y, IconRaceListPredictionDoubleStar.template.path, ignoreWaiting = true)
                 val observedFans =
                     if (tappedMatches.size > 1) {
@@ -4203,9 +4246,11 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                     } else {
                         null
                     }
-                val (resolvedGrade, resolvedFans) = resolveMandatoryTappedRaceGradeAndFans(tappedMatches, observedFans)
-                lastRaceGrade = resolvedGrade
-                lastRaceFans = resolvedFans
+                val resolved = resolveMandatoryTappedRace(campaign.date.day, tappedMatches, tappedLookupTier, observedFans)
+                lastRaceGrade = resolved.grade
+                lastRaceFans = resolved.fans
+                stagedExtraRaceEntry = resolved.enteredRace
+                stageRaceLine(resolved.displayName, resolved.grade, resolved.fans, plainPlannedReason(campaign.date.day))
                 return true
             }
 

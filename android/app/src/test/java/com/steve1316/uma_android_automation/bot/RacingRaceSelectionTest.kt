@@ -791,10 +791,38 @@ class RacingRaceSelectionTest {
         assertEquals(null to 0, Racing.resolveMandatoryTappedRaceGradeAndFans(sharedCourse, observedFans = 99999))
         // Unreadable row course text fails closed.
         assertEquals(null to 0, Racing.resolveMandatoryTappedRaceGradeAndFans(emptyList(), observedFans = 10500))
+
+        // Full mandatory tapped resolution stages telemetry and display name from tappedMatches, never the plan.
+        val resolvedOka = Racing.resolveMandatoryTappedRace(31, sharedCourse, Racing.LookupTier.EXACT, observedFans = 10500)
+        assertEquals(RaceGrade.G1, resolvedOka.grade)
+        assertEquals(10500, resolvedOka.fans)
+        assertEquals("Oka Sho", resolvedOka.displayName)
+        assertEquals(EnteredRace(31, EnteredRaceResolution.EXACT, EnteredRacePath.PLANNED_MANDATORY, name = "Oka Sho", matchCount = 1), resolvedOka.enteredRace)
+
+        val resolvedArlington = Racing.resolveMandatoryTappedRace(31, sharedCourse, Racing.LookupTier.EXACT, observedFans = 3800)
+        assertEquals(RaceGrade.G3, resolvedArlington.grade)
+        assertEquals(3800, resolvedArlington.fans)
+        assertEquals("Arlington Cup", resolvedArlington.displayName)
+        assertEquals(EnteredRace(31, EnteredRaceResolution.EXACT, EnteredRacePath.PLANNED_MANDATORY, name = "Arlington Cup", matchCount = 1), resolvedArlington.enteredRace)
+
+        val resolvedAmbiguous = Racing.resolveMandatoryTappedRace(31, sharedCourse, Racing.LookupTier.EXACT, observedFans = null)
+        assertEquals(null, resolvedAmbiguous.grade)
+        assertEquals(0, resolvedAmbiguous.fans)
+        assertEquals("Arlington Cup or Oka Sho", resolvedAmbiguous.displayName)
+        assertEquals(EnteredRace(31, EnteredRaceResolution.AMBIGUOUS_SET, EnteredRacePath.PLANNED_MANDATORY, name = null, matchCount = 2), resolvedAmbiguous.enteredRace)
+
+        val resolvedFuzzySingle = Racing.resolveMandatoryTappedRace(31, listOf(okaSho), Racing.LookupTier.FUZZY, observedFans = null)
+        assertEquals(EnteredRace(31, EnteredRaceResolution.FUZZY, EnteredRacePath.PLANNED_MANDATORY, name = "Oka Sho", matchCount = 1), resolvedFuzzySingle.enteredRace)
+
+        val resolvedUnread = Racing.resolveMandatoryTappedRace(31, emptyList(), Racing.LookupTier.NONE, observedFans = 10500)
+        assertEquals(null, resolvedUnread.grade)
+        assertEquals(0, resolvedUnread.fans)
+        assertEquals(null, resolvedUnread.displayName)
+        assertEquals(EnteredRace(31, EnteredRaceResolution.UNRESOLVED, EnteredRacePath.PLANNED_MANDATORY, name = null, matchCount = null), resolvedUnread.enteredRace)
     }
 
     @Test
-    @DisplayName("mandatory smart race path verifies the tapped row before setting lastRaceGrade and lastRaceFans")
+    @DisplayName("mandatory smart race path verifies the tapped row before staging telemetry, race line, and grade")
     fun mandatorySmartRacePathSetsLastRaceGradeAndFans() {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         var racingSource: String? = null
@@ -814,10 +842,17 @@ class RacingRaceSelectionTest {
         val blockEnd = smartBody.indexOf("if (currentRaces.isEmpty()) {", blockStart)
         assertTrue(blockEnd > blockStart)
         val block = smartBody.substring(blockStart, blockEnd)
+        val selectStart = block.indexOf("fun selectMandatoryRace(location: Point): Boolean {")
+        assertTrue(selectStart >= 0)
+        val beforeSelect = block.substring(0, selectStart)
+        assertFalse(beforeSelect.contains("stagedExtraRaceEntry"), "must not stage enteredRace before tapping")
+        assertFalse(beforeSelect.contains("stageRaceLine("), "must not stage race line before tapping")
         assertFalse(block.contains("lastRaceGrade = mandatoryExtraRaceData.grade"), "must not blindly trust the planned race grade")
-        assertTrue(block.contains("resolveMandatoryTappedRaceGradeAndFans(tappedMatches, observedFans)"))
-        assertTrue(block.contains("lastRaceGrade = resolvedGrade"))
-        assertTrue(block.contains("lastRaceFans = resolvedFans"))
+        assertTrue(block.contains("val resolved = resolveMandatoryTappedRace(campaign.date.day, tappedMatches, tappedLookupTier, observedFans)"))
+        assertTrue(block.contains("lastRaceGrade = resolved.grade"))
+        assertTrue(block.contains("lastRaceFans = resolved.fans"))
+        assertTrue(block.contains("stagedExtraRaceEntry = resolved.enteredRace"))
+        assertTrue(block.contains("stageRaceLine(resolved.displayName, resolved.grade, resolved.fans, plainPlannedReason(campaign.date.day))"))
         assertEquals(4, Regex("return selectMandatoryRace\\(").findAll(block).count(), "all 4 selection branches must route through selectMandatoryRace")
         // Only selectMandatoryRace itself should contain bare `return true`.
         assertEquals(1, Regex("\\breturn true\\b").findAll(block).count())

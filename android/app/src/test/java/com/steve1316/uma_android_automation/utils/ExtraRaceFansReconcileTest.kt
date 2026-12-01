@@ -74,12 +74,19 @@ class ExtraRaceFansReconcileTest {
     }
 
     @Test
-    fun `exact match wins and ambiguous candidates conservatively keep raw value`() {
-        val derbyTurnFans = setOf(2000, 20000)
+    fun `exact match wins, fewest digit edits break cross-tier ties, and same-tier ties keep raw value`() {
+        val derbyTurnFans = setOf(1900, 2000, 3800, 11000, 20000)
         assertEquals(20000, reconcileExtraRaceFans("20000", derbyTurnFans))
         assertEquals(2000, reconcileExtraRaceFans("+2,000 fans", derbyTurnFans))
-        // 420000 could be 4+2000+0 or 4+20000: keep raw instead of guessing.
-        assertEquals(420000, reconcileExtraRaceFans("420000", derbyTurnFans))
+        // Turn 34: Derby misread as "4200002" (2 edits -> 20,000) and a row misread as "420000" (1 edit -> 20,000, beats 2-edit 2,000).
+        // Neither returns raw 420000, so the lower row cannot outscore the Derby.
+        val derbyFans = reconcileExtraRaceFans("4200002", derbyTurnFans)
+        val lowerRowFans = reconcileExtraRaceFans("420000", derbyTurnFans)
+        assertEquals(20000, derbyFans)
+        assertEquals(20000, lowerRowFans)
+        assertTrue(derbyFans >= lowerRowFans)
+        // Same-tier ambiguity (both 1-digit strips match: dropLast -> 4400, drop leading '4' -> 4000) stays raw.
+        assertEquals(44000, reconcileExtraRaceFans("44000", setOf(4400, 4000)))
     }
 
     @Test

@@ -109,32 +109,37 @@ internal fun <K> argMaxAboveFloor(scores: Map<K, Double>, floor: Double): K? {
  * Reconciles an extra-race fan OCR string against the known fan values for the current turn's races.
  *
  * The digits-only Tesseract pass on the Extra Races card can misread a leading '+' as '4' and append a single
- * trailing glyph as a stray digit (e.g. "+6,700" -> "467002", "+10,000" -> "100001"). Only an unambiguous match
- * among exact or structured affix candidates replaces the raw parsed integer; ambiguous or unknown values stay raw.
+ * trailing glyph as a stray digit (e.g. "+6,700" -> "467002", "+10,000" -> "100001"). Candidates are checked
+ * by fewest digit changes (exact match, then 1 stray digit at either end, then 2 stray digits), and same-tier
+ * ambiguity or unknown values stay raw.
  */
 internal fun reconcileExtraRaceFans(rawText: String, turnFanValues: Set<Int>): Int {
     val cleaned = rawText.replace(Regex("[^0-9]"), "")
     val rawInt = cleaned.toIntOrNull() ?: return -1
     if (turnFanValues.isEmpty() || rawInt in turnFanValues) return rawInt
 
-    val candidates = linkedSetOf<Int>()
-    fun consider(slice: String) {
-        if (slice.isEmpty() || slice[0] == '0') return
-        val value = slice.toIntOrNull() ?: return
-        if (value in turnFanValues) candidates.add(value)
+    fun matchInTurn(slice: String): Int? {
+        if (slice.isEmpty() || slice[0] == '0') return null
+        val value = slice.toIntOrNull() ?: return null
+        return value.takeIf { it in turnFanValues }
     }
 
+    // Prefer the fewest digit changes: 1 stray digit (trailing or leading '4') before 2 stray digits.
     if (cleaned.length >= 2) {
-        consider(cleaned.dropLast(1))
-    }
-    if (cleaned.startsWith('4') && cleaned.length >= 2) {
-        consider(cleaned.drop(1))
-        if (cleaned.length >= 3) {
-            consider(cleaned.substring(1, cleaned.length - 1))
+        val singleEdit = linkedSetOf<Int>()
+        matchInTurn(cleaned.dropLast(1))?.let { singleEdit.add(it) }
+        if (cleaned.startsWith('4')) {
+            matchInTurn(cleaned.drop(1))?.let { singleEdit.add(it) }
         }
+        if (singleEdit.size == 1) return singleEdit.single()
+        if (singleEdit.size > 1) return rawInt
     }
 
-    return if (candidates.size == 1) candidates.single() else rawInt
+    if (cleaned.startsWith('4') && cleaned.length >= 3) {
+        matchInTurn(cleaned.substring(1, cleaned.length - 1))?.let { return it }
+    }
+
+    return rawInt
 }
 
 // Unscaled, the Details dialog stat read lost everything after a leading "1" in 34 of 152 live reads; the main screen reads the same digits at 2x and lost 0 of 727.
