@@ -1489,6 +1489,38 @@ class Trackblazer(game: Game) : Campaign(game) {
     }
 
     /**
+     * Revalidates an over-limit pick before [useItems] whenever no Good-Luck Charm is planned for it (no stock,
+     * conserved, pre-debut, or below 20% failure chance) so Ankle Weights and Megaphones are never spent on a pick
+     * that revalidation will drop or replace. Returns the pick and its pre-item failure-limit snapshot for the
+     * post-[useItems] phantom-charm safety check.
+     */
+    private fun revalidateBeforeItemsIfNoCharmPlanned(
+        trainingSelected: StatName?,
+        isIrregularEvaluation: Boolean = false,
+    ): Triple<StatName?, Boolean, Int> {
+        if (trainingSelected == null) return Triple(null, false, -1)
+        var selected: StatName? = trainingSelected
+        var exceededLimit = training.exceedsFailureThreshold(trainingSelected)
+        var failChance = training.failureChanceFor(trainingSelected) ?: -1
+        if (exceededLimit) {
+            val charmPlanned =
+                isCharmPlannedThisTurn(
+                    usedCharmToday = bUsedCharmToday,
+                    day = date.day,
+                    failureChance = failChance,
+                    charmCount = currentInventory["Good-Luck Charm"] ?: 0,
+                    conserveTrainingEffectItems = shouldConserveTrainingEffectItems(trainingSelected, trainee),
+                )
+            if (!charmPlanned) {
+                selected = revalidateIfUncharmed(trainingSelected, selectedExceededLimit = true, selectedFail = failChance, isIrregularEvaluation = isIrregularEvaluation)
+                exceededLimit = selected != null && training.exceedsFailureThreshold(selected)
+                failChance = training.failureChanceFor(selected) ?: -1
+            }
+        }
+        return Triple(selected, exceededLimit, failChance)
+    }
+
+    /**
      * Handles the specialized training process for Trackblazer, including item usage.
      */
     private fun handleTrackblazerTraining(): Boolean {
@@ -1503,9 +1535,11 @@ class Trackblazer(game: Game) : Campaign(game) {
                 MessageLog.i(TAG, "[TRACKBLAZER] On-screen evaluation used fallback (${training.lastSelectionSource}): $trainingSelected.")
             }
 
-            // Snapshot failure-limit state before useItems(): confirming any non-charm item clears trainingMap.
-            val irregularExceededLimit = trainingSelected != null && training.exceedsFailureThreshold(trainingSelected)
-            val irregularFail = training.trainingMap[trainingSelected]?.failureChance ?: -1
+            // Revalidate before useItems() when no charm is planned (avoids spending Ankle Weights / Megaphone on a dropped pick),
+            // and snapshot failure-limit state before useItems() clears trainingMap.
+            val (preValidatedIrregular, irregularExceededLimit, irregularFail) =
+                revalidateBeforeItemsIfNoCharmPlanned(trainingSelected, isIrregularEvaluation = true)
+            trainingSelected = preValidatedIrregular
             // Still use training items (megaphones, ankle weights, charms, energy, stat items, etc.)
             if (date.day >= 13) {
                 useItems(trainee, trainingSelected)
@@ -1542,9 +1576,9 @@ class Trackblazer(game: Game) : Campaign(game) {
             MessageLog.i(TAG, "[TRACKBLAZER] Initial training selection used fallback (${training.lastSelectionSource}): $trainingSelected.")
         }
 
-        // Snapshot failure-limit state before useItems(): confirming any non-charm item clears trainingMap.
-        val initialExceededLimit = trainingSelected != null && training.exceedsFailureThreshold(trainingSelected)
-        val initialFail = training.trainingMap[trainingSelected]?.failureChance ?: -1
+        // Revalidate before useItems() when no charm is planned, and snapshot failure-limit state before useItems() clears trainingMap.
+        val (preValidatedInitial, initialExceededLimit, initialFail) = revalidateBeforeItemsIfNoCharmPlanned(trainingSelected)
+        trainingSelected = preValidatedInitial
         // Finally, perform a consolidated item usage pass after the training is finalized.
         if (date.day >= 13) {
             useItems(trainee, trainingSelected)
@@ -1631,10 +1665,19 @@ class Trackblazer(game: Game) : Campaign(game) {
                         }
                         decisionTracer?.recordWhistleOutcome(DecisionTracer.WhistleVerdict.USED, "No suitable training found.", postRollSelection = trainingSelected)
 
-                        // Snapshot failure-limit state before useItems(): confirming a Megaphone or other item clears trainingMap and cachedAnalysisResults.
-                        val whistleExceededLimit = trainingSelected != null && training.exceedsFailureThreshold(trainingSelected)
-                        val whistleFail = training.trainingMap[trainingSelected]?.failureChance ?: -1
+                        // Revalidate non-forced picks before useItems() when no charm is planned, and snapshot failure-limit state before useItems() clears trainingMap.
                         val whistleWasForced = training.lastSelectionSource == SelectionSource.FORCED_FROM_SKIPPED
+                        val (preValidatedWhistle, whistleExceededLimit, whistleFail) =
+                            if (whistleWasForced) {
+                                Triple(
+                                    trainingSelected,
+                                    trainingSelected != null && training.exceedsFailureThreshold(trainingSelected),
+                                    training.failureChanceFor(trainingSelected) ?: -1,
+                                )
+                            } else {
+                                revalidateBeforeItemsIfNoCharmPlanned(trainingSelected)
+                            }
+                        trainingSelected = preValidatedWhistle
                         // Perform another consolidated item usage pass if needed after shuffle.
                         useItems(trainee, trainingSelected)
                         if (trainingSelected != null && whistleWasForced && !bUsedCharmToday) {
@@ -1896,7 +1939,7 @@ class Trackblazer(game: Game) : Campaign(game) {
         // If we have a cached inventory and have seen all items of interest, we can exit the scroll loop early.
         val remainingItemsOfInterest =
             if (currentInventory.isNotEmpty()) {
-                val failureChance = training.trainingMap[trainingSelected]?.failureChance ?: 0
+                val failureChance = training.failureChanceFor(trainingSelected) ?: 0
                 val neededWeight =
                     when (trainingSelected) {
                         StatName.SPEED -> "Speed Ankle Weights"
@@ -2072,7 +2115,7 @@ class Trackblazer(game: Game) : Campaign(game) {
         if (trainee != null || bDryRun) {
             val stateContext =
                 if (trainee != null) {
-                    val failureChance = training.trainingMap[trainingSelected]?.failureChance ?: 0
+                    val failureChance = training.failureChanceFor(trainingSelected) ?: 0
                     buildString {
                         val stateList = listOf("Energy=$initialEnergy%", "Mood=$initialMood", "Megaphone Turn=$initialMegaphoneTurnCounter", "Coins=$shopCoins")
                         appendLine("Current State: ${stateList.joinToString(", ")}")
@@ -2171,7 +2214,7 @@ class Trackblazer(game: Game) : Campaign(game) {
         }
 
         // Good-Luck Charm Check.
-        val failureChance = training.trainingMap[trainingSelected]?.failureChance ?: 0
+        val failureChance = training.failureChanceFor(trainingSelected) ?: 0
         val conserveTrainingEffectItems = shouldConserveTrainingEffectItems(trainingSelected, trainee)
         if (date.day >= 13 && !bUsedCharmToday && failureChance >= 20 && itemName == "Good-Luck Charm") {
             // Below NORMAL mood the multiplier caps gain, so conserve the Charm for a higher-gain turn.
@@ -2410,7 +2453,7 @@ class Trackblazer(game: Game) : Campaign(game) {
                             else -> ""
                         }
                 }
-        val failureChance = if (trainingSelected != null) training.trainingMap[trainingSelected]?.failureChance ?: 0 else 0
+        val failureChance = training.failureChanceFor(trainingSelected) ?: 0
         val hasCharm = !skipTrainingEffectItems && trainingSelected != null && !bUsedCharmToday && failureChance >= 20 && (currentInventory["Good-Luck Charm"] ?: 0) > 0
 
         val potentialUse =

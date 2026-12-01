@@ -950,6 +950,27 @@ class Training(private val game: Game, private val campaign: Campaign) {
                 maximumFailureChance
             }
 
+        /** True when [failureChance] is unreadable (< 0) or strictly exceeds [effectiveFailureChanceLimit]. */
+        internal fun exceedsFailureThreshold(
+            failureChance: Int,
+            mainStatGain: Int,
+            maximumFailureChance: Int,
+            enableRiskyTraining: Boolean,
+            riskyTrainingMinStatGain: Int,
+            riskyTrainingMaxFailureChance: Int,
+        ): Boolean {
+            if (failureChance < 0) return true
+            val limit =
+                effectiveFailureChanceLimit(
+                    mainStatGain = mainStatGain,
+                    maximumFailureChance = maximumFailureChance,
+                    enableRiskyTraining = enableRiskyTraining,
+                    riskyTrainingMinStatGain = riskyTrainingMinStatGain,
+                    riskyTrainingMaxFailureChance = riskyTrainingMaxFailureChance,
+                )
+            return failureChance > limit
+        }
+
         /** Whether [ownedSkillNames] holds a recovery skill that matches the 3000m+ goal race's distance, surface, and running style. */
         internal fun hasUsableRecoveryForGoalFloor(
             ownedSkillNames: Iterable<String>,
@@ -2474,20 +2495,22 @@ class Training(private val game: Game, private val campaign: Campaign) {
     private fun applyContextualStatGainBoost(result: TrainingAnalysisResult) =
         applyContextualStatGainBoost(result, game.scenario, campaign.trainee.stats.asMap(), { getCurrentStatCap(it) })
 
-    /** True when [statName] in [trainingMap] has a failure chance above the active limit (possible when analyzed with `ignoreFailureChance = true`). */
+    /** Failure chance for [statName] across accepted and skipped trainings (covering whistle forced picks from the rejected pool). */
+    internal fun failureChanceFor(statName: StatName?): Int? =
+        statName?.let { (trainingMap[it] ?: skippedTrainingMap[it])?.failureChance }
+
+    /** True when [statName] in [trainingMap] or [skippedTrainingMap] has a failure chance above the active limit. */
     internal fun exceedsFailureThreshold(statName: StatName): Boolean {
-        val option = trainingMap[statName] ?: return false
-        if (option.failureChance < 0) return true
+        val option = trainingMap[statName] ?: skippedTrainingMap[statName] ?: return false
         val mainStatGain = option.statGains[statName] ?: 0
-        val limit =
-            effectiveFailureChanceLimit(
-                mainStatGain = mainStatGain,
-                maximumFailureChance = maximumFailureChance,
-                enableRiskyTraining = enableRiskyTraining,
-                riskyTrainingMinStatGain = riskyTrainingMinStatGain,
-                riskyTrainingMaxFailureChance = riskyTrainingMaxFailureChance,
-            )
-        return option.failureChance > limit
+        return exceedsFailureThreshold(
+            failureChance = option.failureChance,
+            mainStatGain = mainStatGain,
+            maximumFailureChance = maximumFailureChance,
+            enableRiskyTraining = enableRiskyTraining,
+            riskyTrainingMinStatGain = riskyTrainingMinStatGain,
+            riskyTrainingMaxFailureChance = riskyTrainingMaxFailureChance,
+        )
     }
 
     private fun resolveLongGoalStaminaFloor(): LongGoalStaminaFloor? {
