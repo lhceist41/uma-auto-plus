@@ -802,4 +802,56 @@ class AdaptiveSkillPolicyTest {
             assertEquals(SkillCheckAction.BREAKPOINT_STOP, decision.action)
         }
     }
+
+    @Nested
+    @DisplayName("Critical-race handled turn set and Campaign cleanup")
+    inner class CriticalRaceHandledSet {
+        @Test
+        fun `goal-ocr and planned races on different turns in the same window fire once each without alternating`() {
+            val handled = mutableSetOf<Int>()
+            val planned = listOf(CriticalRaceCandidate("Takarazuka Kinen", 41), CriticalRaceCandidate("Japan Cup", 42))
+
+            val first = selectUnhandledCriticalRace(day = 40, goalRaceName = "Japan Cup", goalTurnsRemaining = 2, plannedRaces = planned, handledTurns = handled)
+            assertEquals(CriticalRaceDue("Japan Cup", raceTurn = 42, turnsUntil = 2, source = "goal_ocr"), first)
+            handled.add(first!!.raceTurn)
+
+            val second = selectUnhandledCriticalRace(day = 40, goalRaceName = "Japan Cup", goalTurnsRemaining = 2, plannedRaces = planned, handledTurns = handled)
+            assertEquals(CriticalRaceDue("Takarazuka Kinen", raceTurn = 41, turnsUntil = 1, source = "racing_plan"), second)
+            handled.add(second!!.raceTurn)
+
+            val third = selectUnhandledCriticalRace(day = 40, goalRaceName = "Japan Cup", goalTurnsRemaining = 2, plannedRaces = planned, handledTurns = handled)
+            assertNull(third, "both distinct race turns stay handled; goal_ocr must not re-fire after racing_plan")
+        }
+
+        @Test
+        fun `earlier handled planned race does not shadow a later planned race in the same window`() {
+            val handled = mutableSetOf(41)
+            val planned = listOf(CriticalRaceCandidate("Race A", 41), CriticalRaceCandidate("Race B", 42))
+            val due = selectUnhandledCriticalRace(day = 40, goalRaceName = null, goalTurnsRemaining = null, plannedRaces = planned, handledTurns = handled)
+            assertEquals(CriticalRaceDue("Race B", raceTurn = 42, turnsUntil = 2, source = "racing_plan"), due)
+        }
+
+        @Test
+        fun `Campaign uses a turn set, drops stale retry text, and shares goalChainFacts with Training`() {
+            fun readRepoFile(rel: String): String {
+                var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+                while (dir != null && !File(dir, rel).isFile) dir = dir.parentFile
+                return File(dir ?: throw AssertionError("$rel not found"), rel).readText().replace("\r\n", "\n")
+            }
+
+            val campaign = readRepoFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Campaign.kt")
+            val training = readRepoFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Training.kt")
+
+            assertTrue(campaign.contains("private val handledCriticalRaceTurns: MutableSet<Int> = mutableSetOf()"))
+            assertFalse(campaign.contains("lastCriticalRaceTurnHandled"), "single-slot marker replaced by set")
+            assertTrue(campaign.contains("handledCriticalRaceTurns.add(longGoal.goalTurn)"))
+            assertTrue(campaign.contains("handledCriticalRaceTurns.add(critical.raceTurn)"))
+            assertTrue(campaign.contains("if (race.goalTurn in handledCriticalRaceTurns) return null"))
+            assertFalse(campaign.contains("The 1-2 turn window allows one retry next turn"))
+            assertFalse(campaign.contains("leaves the window open for a retry next turn"))
+            assertFalse(campaign.contains("fun longGoalStaminaFloor("), "dead Campaign.longGoalStaminaFloor removed")
+            assertFalse(training.contains("GrandConcertFanFacts.loadFromAssets"), "Training reuses campaign.goalChainFacts")
+            assertTrue(training.contains("goalChainFacts = campaign.goalChainFacts"))
+        }
+    }
 }

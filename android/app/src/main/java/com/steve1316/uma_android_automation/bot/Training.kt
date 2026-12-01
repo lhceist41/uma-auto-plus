@@ -180,9 +180,6 @@ class Training(private val game: Game, private val campaign: Campaign) {
     /** Configured race strategy for resolving whether an owned recovery skill fits the trainee's running style. */
     private val racingStrategySetting: String = SettingsHelper.getStringSetting("racing", "originalRaceStrategy")
 
-    /** Every trainee's goal races by turn; the Grand Concert asset carries all of them, not only that scenario's. */
-    private val goalChainFacts: GrandConcertFanFacts? by lazy { GrandConcertFanFacts.loadFromAssets(game.myContext) }
-
     /** Whether the last analysis left the turn to energy recovery: energy at 0, or Speed over every limit and no facility within its own. */
     var needsEnergyRecovery: Boolean = false
 
@@ -2504,7 +2501,7 @@ class Training(private val game: Game, private val campaign: Campaign) {
             )
         return resolveLongGoalStaminaFloor(
             scenario = game.scenario,
-            goalChainFacts = goalChainFacts,
+            goalChainFacts = campaign.goalChainFacts,
             traineeName = campaign.trainee.name,
             currentTurn = campaign.date.day,
             hasUsableRecovery = hasRecovery,

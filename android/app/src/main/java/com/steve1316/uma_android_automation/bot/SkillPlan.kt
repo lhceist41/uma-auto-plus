@@ -398,7 +398,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
 
         /**
          * Critical-race and long-goal callers in Campaign have no per-turn attempt counter: returning false leaves
-         * lastCriticalRaceTurnHandled unset while performGlobalChecks still returns true, reopening Skills on the same
+         * the race turn out of handledCriticalRaceTurns while performGlobalChecks still returns true, reopening Skills on the same
          * turn indefinitely. Returning true after recording the failed outcome caps those triggers at one session per
          * race; career-end, finals, and high-water callers have their own retry or finalization guards and keep false.
          */

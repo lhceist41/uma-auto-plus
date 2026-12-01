@@ -257,6 +257,39 @@ internal fun scenarioButtonConfidence(playerConfidence: Double): Double = SCENAR
 private const val GROUP_PROGRESS_GAP_X = 15
 private const val GROUP_PROGRESS_WIDTH = 120
 
+internal data class CriticalRaceCandidate(val raceName: String, val turnNumber: Int)
+
+internal data class CriticalRaceDue(val raceName: String, val raceTurn: Int, val turnsUntil: Int, val source: String)
+
+/**
+ * Picks the next unhandled critical race within [CRITICAL_RACE_MIN_TURNS]..[CRITICAL_RACE_MAX_TURNS] turns.
+ * The mandatory goal-OCR arm takes precedence over planned races; both consult [handledTurns] so two races on
+ * different turns in the same window cannot overwrite a single handled marker and loop.
+ */
+internal fun selectUnhandledCriticalRace(
+    day: Int,
+    goalRaceName: String?,
+    goalTurnsRemaining: Int?,
+    plannedRaces: List<CriticalRaceCandidate>,
+    handledTurns: Set<Int>,
+): CriticalRaceDue? {
+    if (goalRaceName != null && goalTurnsRemaining != null && goalTurnsRemaining in CRITICAL_RACE_MIN_TURNS..CRITICAL_RACE_MAX_TURNS) {
+        val raceTurn = day + goalTurnsRemaining
+        if (raceTurn !in handledTurns) {
+            return CriticalRaceDue(goalRaceName, raceTurn, goalTurnsRemaining, "goal_ocr")
+        }
+    }
+
+    val planned =
+        plannedRaces
+            .filter { it.turnNumber - day in CRITICAL_RACE_MIN_TURNS..CRITICAL_RACE_MAX_TURNS && it.turnNumber !in handledTurns }
+            .minByOrNull { it.turnNumber }
+    if (planned != null) {
+        return CriticalRaceDue(planned.raceName, planned.turnNumber, planned.turnNumber - day, "racing_plan")
+    }
+    return null
+}
+
 /**
  * Defines the base campaign class that contains all shared logic for campaign automation.
  *
@@ -845,8 +878,8 @@ abstract class Campaign(game: Game) : Task(game) {
     /** Valid only while its `turn` equals `date.day`. */
     private var currentGoalSnapshot: GoalDeadlineSnapshot? = null
 
-    /** Both CRITICAL_RACE arms and LONG_GOAL_RECOVERY share this key, so firing 2 turns out suppresses the 1-turn re-fire and one race opens one session. */
-    private var lastCriticalRaceTurnHandled: Int? = null
+    /** Both CRITICAL_RACE arms and LONG_GOAL_RECOVERY share this set, so firing 2 turns out suppresses the 1-turn re-fire and distinct race turns in the same window cannot overwrite each other. */
+    private val handledCriticalRaceTurns: MutableSet<Int> = mutableSetOf()
 
     internal val plannedSkillEvidence = PlannedSkillEvidenceStore()
 
@@ -2383,13 +2416,7 @@ abstract class Campaign(game: Game) : Task(game) {
     open fun grandConcertPointContext(balances: Map<PerformancePointType, Int?>?): GrandConcertPointContext? = null
 
     /** The committed goal-chain facts, loaded once; null when missing or malformed, which disables every reader (fan pressure reports UNKNOWN). */
-    protected val goalChainFacts: GrandConcertFanFacts? by lazy { GrandConcertFanFacts.loadFromAssets(game.myContext) }
-
-    /** The ramped Stamina floor for the trainee's next 3000m+ goal race, or null when none is within range or the trainee is not matched. */
-    fun longGoalStaminaFloor(): LongGoalStaminaFloor? {
-        val match = goalChainFacts?.match(trainee.name) as? GrandConcertFanFacts.Match.Matched ?: return null
-        return match.facts.longGoalStaminaFloor(date.day)
-    }
+    internal val goalChainFacts: GrandConcertFanFacts? by lazy { GrandConcertFanFacts.loadFromAssets(game.myContext) }
 
     /** The base returns false (race a fan requirement immediately); Grand Concert overrides with a fail-closed slack policy. Only the fan arm is
      * eligible: trophy and goal-points requirements always race. */
@@ -3688,9 +3715,9 @@ abstract class Campaign(game: Game) : Task(game) {
             val handled = handleSkillListScreen(PLAN_SKILL_POINT_CHECK, SkillCheckTrigger.LONG_GOAL_RECOVERY)
             activeTriggerContext = null
             if (handled) {
-                lastCriticalRaceTurnHandled = longGoal.goalTurn
+                handledCriticalRaceTurns.add(longGoal.goalTurn)
             } else {
-                MessageLog.w(TAG, "[WARN] performGlobalChecks:: Long-goal recovery session did not complete. The 1-2 turn window allows one retry next turn.")
+                MessageLog.w(TAG, "[WARN] performGlobalChecks:: Long-goal recovery session did not complete.")
             }
             return true
         }
@@ -3712,10 +3739,10 @@ abstract class Campaign(game: Game) : Task(game) {
             val handled = handleSkillListScreen(PLAN_SKILL_POINT_CHECK, SkillCheckTrigger.CRITICAL_RACE)
             activeTriggerContext = null
             if (handled) {
-                // A completed session (even one that bought nothing) covers this race turn; an aborted one leaves the window open for a retry next turn.
-                lastCriticalRaceTurnHandled = critical.raceTurn
+                // Any handled session (completed or aborted for this trigger) covers this race turn so the same turn does not re-open Skills in a loop.
+                handledCriticalRaceTurns.add(critical.raceTurn)
             } else {
-                MessageLog.w(TAG, "[WARN] performGlobalChecks:: Critical-race skill session did not complete. The 1-2 turn window allows one retry next turn.")
+                MessageLog.w(TAG, "[WARN] performGlobalChecks:: Critical-race skill session did not complete.")
             }
             return true
         }
@@ -3852,40 +3879,28 @@ abstract class Campaign(game: Game) : Task(game) {
             }
     }
 
-    private data class CriticalRaceDue(val raceName: String, val raceTurn: Int, val turnsUntil: Int, val source: String)
-
-    /** The mandatory goal-OCR arm wins over the planned-race arm; they share the handled key, so the same race never fires twice. */
+    /** The mandatory goal-OCR arm wins over the planned-race arm; they share [handledCriticalRaceTurns], so no race turn fires twice. */
     private fun computeCriticalRace(adaptive: Boolean): CriticalRaceDue? {
         if (!adaptive || !skillSpendObjective.allowsCriticalRace()) return null
         if (date.day >= PRE_FINALS_DAY - 1) return null
         if (trainee.skillPoints < MIN_CRITICAL_SPEND) return null
 
         val snapshot = currentGoalSnapshot?.takeIf { it.turn == date.day }
-        if (snapshot != null && snapshot.kind == GoalKind.RACE && snapshot.raceName != null) {
-            val turns = snapshot.turnsRemaining
-            if (turns != null && turns in CRITICAL_RACE_MIN_TURNS..CRITICAL_RACE_MAX_TURNS) {
-                val raceTurn = date.day + turns
-                if (lastCriticalRaceTurnHandled != raceTurn) {
-                    return CriticalRaceDue(snapshot.raceName, raceTurn, turns, "goal_ocr")
-                }
-            }
-        }
-
-        val planned =
-            racing.plannedRacesForTriggers
-                .filter { it.turnNumber - date.day in CRITICAL_RACE_MIN_TURNS..CRITICAL_RACE_MAX_TURNS }
-                .minByOrNull { it.turnNumber }
-        if (planned != null && lastCriticalRaceTurnHandled != planned.turnNumber) {
-            return CriticalRaceDue(planned.raceName, planned.turnNumber, planned.turnNumber - date.day, "racing_plan")
-        }
-        return null
+        val goalRaceName = if (snapshot != null && snapshot.kind == GoalKind.RACE) snapshot.raceName else null
+        return selectUnhandledCriticalRace(
+            day = date.day,
+            goalRaceName = goalRaceName,
+            goalTurnsRemaining = snapshot?.turnsRemaining,
+            plannedRaces = racing.plannedRacesForTriggers.map { CriticalRaceCandidate(it.raceName, it.turnNumber) },
+            handledTurns = handledCriticalRaceTurns,
+        )
     }
 
     /** Manual and Adaptive alike, from the goal-chain facts (no OCR). The owned check reads tracked skills only; the session re-checks on screen. */
     private fun computeLongGoalRecovery(): LongGoalRace? {
         if (trainee.skillPoints < MIN_CRITICAL_SPEND) return null
         val race = longGoalRecoveryRace(goalChainFacts, trainee.name, date.day, game.scenario == "Trackblazer") ?: return null
-        if (lastCriticalRaceTurnHandled == race.goalTurn) return null
+        if (race.goalTurn in handledCriticalRaceTurns) return null
         if (skillPlan.ownsUsableRecovery(trainee.ownedSkillNames)) return null
         return race
     }
