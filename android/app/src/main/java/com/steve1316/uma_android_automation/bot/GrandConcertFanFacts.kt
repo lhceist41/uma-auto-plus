@@ -17,14 +17,26 @@ data class GrandConcertGateOption(val raceName: String, val fansNeeded: Int, val
 /** The Stamina a trainee should hold this turn for the mandatory goal race [raceName] of [distanceMeters] at [goalTurn], ramped toward [fullFloor]. */
 data class LongGoalStaminaFloor(val raceName: String, val distanceMeters: Int, val goalTurn: Int, val floor: Int, val fullFloor: Int) {
     companion object {
-        /** Turns before a goal over which the floor ramps up from zero. */
+        /** Turns before a goal over which the floor ramps up from half its value. */
         const val LOOKAHEAD_TURNS: Int = 20
 
         /** Shortest goal that gets a floor: a 2500m Arima Kinen passes at about 300 Stamina, a 3000m Kikuka Sho does not. */
         const val MIN_DISTANCE_METERS: Int = 3000
 
-        /** Logged boundaries (Kyoto 3000m and 3200m): careers owning a recovery skill pass from these values; not a guarantee, 3200m careers without one lost up to about 500. */
-        fun fullFloorFor(distanceMeters: Int): Int = if (distanceMeters >= 3200) 450 else 300
+        /** Logged boundaries (Kyoto 3000m and 3200m): 3200m+ needs 450 with a usable recovery skill or 550 without one; 3000m (Kikuka Sho, Hanshin) is 300. */
+        fun fullFloorFor(distanceMeters: Int, hasUsableRecovery: Boolean = false): Int =
+            if (distanceMeters >= 3200) {
+                if (hasUsableRecovery) 450 else 550
+            } else {
+                300
+            }
+
+        /** Ramps linearly from half of [fullFloor] at [LOOKAHEAD_TURNS] turns before the race to [fullFloor] on the turn before it. */
+        fun rampedFloor(fullFloor: Int, turnsUntil: Int): Int {
+            val half = fullFloor / 2
+            val progress = (LOOKAHEAD_TURNS - turnsUntil).coerceIn(0, LOOKAHEAD_TURNS - 1)
+            return half + (fullFloor - half) * progress / (LOOKAHEAD_TURNS - 1)
+        }
     }
 }
 
@@ -67,11 +79,11 @@ data class GrandConcertCharacterFanFacts(
 ) {
     /**
      * The highest ramped Stamina floor among the 3000m+ goal races within [LongGoalStaminaFloor.LOOKAHEAD_TURNS] turns
-     * after [currentTurn]: zero at goalTurn-20, the full floor at goalTurn-1, so the Stamina picks spread over the run-up
-     * instead of clustering. Null when no such goal is in range or the ramp is still zero. A choice turn counts its
-     * longest option. Pure.
+     * after [currentTurn]: half of the full floor at goalTurn-20, rising linearly to the full floor at goalTurn-1, so
+     * Stamina picks start early enough to reach the target without clustering. Null when no such goal is in range. A
+     * choice turn counts its longest option. Pure.
      */
-    fun longGoalStaminaFloor(currentTurn: Int): LongGoalStaminaFloor? {
+    fun longGoalStaminaFloor(currentTurn: Int, hasUsableRecovery: Boolean = false): LongGoalStaminaFloor? {
         val lookahead = LongGoalStaminaFloor.LOOKAHEAD_TURNS
         return mandatoryGates
             .mapNotNull { gate ->
@@ -79,9 +91,9 @@ data class GrandConcertCharacterFanFacts(
                 if (turnsUntil !in 1..lookahead) return@mapNotNull null
                 val option = gate.options.maxByOrNull { it.distanceMeters } ?: return@mapNotNull null
                 if (option.distanceMeters < LongGoalStaminaFloor.MIN_DISTANCE_METERS) return@mapNotNull null
-                val full = LongGoalStaminaFloor.fullFloorFor(option.distanceMeters)
-                val ramped = full * (lookahead - turnsUntil) / (lookahead - 1)
-                if (ramped <= 0) null else LongGoalStaminaFloor(option.raceName, option.distanceMeters, gate.turn, ramped, full)
+                val full = LongGoalStaminaFloor.fullFloorFor(option.distanceMeters, hasUsableRecovery)
+                val ramped = LongGoalStaminaFloor.rampedFloor(full, turnsUntil)
+                LongGoalStaminaFloor(option.raceName, option.distanceMeters, gate.turn, ramped, full)
             }
             .maxByOrNull { it.floor }
     }

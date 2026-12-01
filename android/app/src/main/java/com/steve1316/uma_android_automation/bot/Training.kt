@@ -24,6 +24,8 @@ import com.steve1316.uma_android_automation.components.LabelTrainingCannotPerfor
 import com.steve1316.uma_android_automation.components.LabelTrainingFailureChance
 import com.steve1316.uma_android_automation.types.DateYear
 import com.steve1316.uma_android_automation.types.GameDate
+import com.steve1316.uma_android_automation.types.RunningStyle
+import com.steve1316.uma_android_automation.types.SkillData
 import com.steve1316.uma_android_automation.types.StatName
 import com.steve1316.uma_android_automation.utils.CanonicalScreen
 import com.steve1316.uma_android_automation.utils.CustomImageUtils
@@ -172,6 +174,12 @@ class Training(private val game: Game, private val campaign: Campaign) {
 
     /** List of stat trainings to ignore. */
     internal val blacklist: List<StatName?> = SettingsHelper.getStringArraySetting("training", "trainingBlacklist").map { StatName.fromName(it) }
+
+    /** Configured race strategy for resolving whether an owned recovery skill fits the trainee's running style. */
+    private val racingStrategySetting: String = SettingsHelper.getStringSetting("racing", "originalRaceStrategy")
+
+    /** Every trainee's goal races by turn; the Grand Concert asset carries all of them, not only that scenario's. */
+    private val goalChainFacts: GrandConcertFanFacts? by lazy { GrandConcertFanFacts.loadFromAssets(game.myContext) }
 
     /** Whether the last analysis left the turn to energy recovery: energy at 0, or Speed over every limit and no facility within its own. */
     var needsEnergyRecovery: Boolean = false
@@ -927,6 +935,17 @@ class Training(private val game: Game, private val campaign: Campaign) {
             val scoreString: String = String.format("%.2f", score)
             MessageLog.v(TAG, "[TRAINING] [${training.name}] Training has a Unity Cup score of $scoreString.")
             return score
+        }
+
+        /** Whether [ownedSkillNames] holds a recovery skill that fits the running style the trainee races with. */
+        internal fun hasUsableRecoveryForGoalFloor(
+            ownedSkillNames: Iterable<String>,
+            racingStrategySetting: String,
+            traineeRunningStyle: RunningStyle,
+            skillDataOf: (String) -> SkillData?,
+        ): Boolean {
+            val style = RunningStyle.fromShortName(racingStrategySetting.trim()) ?: traineeRunningStyle
+            return SkillPlan.ownedUsableRecovery(ownedSkillNames, style, skillDataOf) != null
         }
 
         /** Smallest STAMINA main gain the goal floor will take; below it a Rest or another stat serves the goal better. */
@@ -2419,6 +2438,18 @@ class Training(private val game: Game, private val campaign: Campaign) {
     private fun applyContextualStatGainBoost(result: TrainingAnalysisResult) =
         applyContextualStatGainBoost(result, game.scenario, campaign.trainee.stats.asMap(), { getCurrentStatCap(it) })
 
+    private fun resolveLongGoalStaminaFloor(): LongGoalStaminaFloor? {
+        val match = goalChainFacts?.match(campaign.trainee.name) as? GrandConcertFanFacts.Match.Matched ?: return null
+        val hasRecovery =
+            hasUsableRecoveryForGoalFloor(
+                ownedSkillNames = campaign.trainee.ownedSkillNames,
+                racingStrategySetting = racingStrategySetting,
+                traineeRunningStyle = campaign.trainee.runningStyle,
+                skillDataOf = { game.skillDatabase.getSkillData(it) },
+            )
+        return match.facts.longGoalStaminaFloor(campaign.date.day, hasUsableRecovery = hasRecovery)
+    }
+
     /**
      * Recommend the best training option based on the current scoring mode and game state.
      *
@@ -2490,7 +2521,7 @@ class Training(private val game: Game, private val campaign: Campaign) {
                 enablePrioritizeNearMaxFriendship = enablePrioritizeNearMaxFriendship,
                 statsTrainedOverBuffer = statsTrainedOverBuffer,
                 grandConcertPoints = grandConcertPoints,
-                longGoalStaminaFloor = campaign.longGoalStaminaFloor(),
+                longGoalStaminaFloor = resolveLongGoalStaminaFloor(),
             )
 
         // Compute scores and determine the best training option.

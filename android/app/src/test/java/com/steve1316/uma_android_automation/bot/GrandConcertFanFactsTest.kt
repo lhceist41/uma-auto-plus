@@ -147,20 +147,40 @@ class GrandConcertFanFactsTest {
     private fun stayer(): GrandConcertCharacterFanFacts = (facts().match("Stayer") as GrandConcertFanFacts.Match.Matched).facts
 
     @Test
-    @DisplayName("the ramp is zero 20 turns out (no floor), rises linearly, and reaches the full floor the turn before the goal")
+    @DisplayName("the ramp starts at half the full floor 20 turns out, rises linearly, and reaches the full floor the turn before the goal")
     fun floorRamp() {
-        assertNull(stayer().longGoalStaminaFloor(24))
-        assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 15, 300), stayer().longGoalStaminaFloor(25))
-        assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 157, 300), stayer().longGoalStaminaFloor(34))
-        assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 300, 300), stayer().longGoalStaminaFloor(43))
+        val kikukaOnly =
+            GrandConcertCharacterFanFacts(
+                fanGoals = emptyList(),
+                mandatoryGates = listOf(GrandConcertMandatoryGate(44, false, listOf(GrandConcertGateOption("Kikuka Sho", 7500, 3000)))),
+            )
+        assertNull(kikukaOnly.longGoalStaminaFloor(23))
+        assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 150, 300), kikukaOnly.longGoalStaminaFloor(24))
+        assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 157, 300), kikukaOnly.longGoalStaminaFloor(25))
+        assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 228, 300), kikukaOnly.longGoalStaminaFloor(34))
+        assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 300, 300), kikukaOnly.longGoalStaminaFloor(43))
+        // 3000m (Kikuka Sho / Hanshin) stays 300 whether or not a recovery skill is owned.
+        assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 300, 300), kikukaOnly.longGoalStaminaFloor(43, hasUsableRecovery = true))
+        // When a 3200m goal follows 13 turns later, its higher ramped floor takes over even before Kikuka Sho runs.
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 376, 550), stayer().longGoalStaminaFloor(43, hasUsableRecovery = false))
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 307, 450), stayer().longGoalStaminaFloor(43, hasUsableRecovery = true))
     }
 
     @Test
-    @DisplayName("on the goal turn the next 3000m+ goal takes over; a 2500m goal and a 2000m choice option never set a floor")
+    @DisplayName("3200m+ uses 450 with a usable recovery skill and 550 without one, ramping from half 20 turns out")
     fun floorNextGoalAndShortRaces() {
-        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 189, 450), stayer().longGoalStaminaFloor(44))
-        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 260, 450), stayer().longGoalStaminaFloor(47))
-        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 450, 450), stayer().longGoalStaminaFloor(55))
+        // Without a usable recovery skill: 275 at turn 36 (20 turns out) rising to 550 at turn 55.
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 390, 550), stayer().longGoalStaminaFloor(44, hasUsableRecovery = false))
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 434, 550), stayer().longGoalStaminaFloor(47, hasUsableRecovery = false))
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 550, 550), stayer().longGoalStaminaFloor(55, hasUsableRecovery = false))
+        // Default (recovery unknown) fails safe to 550.
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 550, 550), stayer().longGoalStaminaFloor(55))
+
+        // With a usable recovery skill: 225 at turn 36 rising to 450 at turn 55.
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 319, 450), stayer().longGoalStaminaFloor(44, hasUsableRecovery = true))
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 355, 450), stayer().longGoalStaminaFloor(47, hasUsableRecovery = true))
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 450, 450), stayer().longGoalStaminaFloor(55, hasUsableRecovery = true))
+
         assertNull(stayer().longGoalStaminaFloor(56))
         assertNull(stayer().longGoalStaminaFloor(70))
     }
@@ -168,7 +188,12 @@ class GrandConcertFanFactsTest {
     @Test
     @DisplayName("with two 3000m+ goals in range the higher ramped floor wins, and a character without such goals has none")
     fun floorOverlapAndNone() {
-        assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 252, 300), stayer().longGoalStaminaFloor(40))
+        // At turn 40: Kikuka Sho (3000m at 44) is 276; Tenno Sho (3200m at 56) is 272 with recovery and 332 without.
+        assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 276, 300), stayer().longGoalStaminaFloor(40, hasUsableRecovery = true))
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 332, 550), stayer().longGoalStaminaFloor(40, hasUsableRecovery = false))
+        // At turn 36 (20 turns before Tenno Sho): Tenno Sho starts at exact half (225 with recovery, 275 without), beating Kikuka Sho (244) only without recovery.
+        assertEquals(LongGoalStaminaFloor("Kikuka Sho", 3000, 44, 244, 300), stayer().longGoalStaminaFloor(36, hasUsableRecovery = true))
+        assertEquals(LongGoalStaminaFloor("Tenno Sho (Spring)", 3200, 56, 275, 550), stayer().longGoalStaminaFloor(36, hasUsableRecovery = false))
         val nearAndFar = (facts().match("Near And Far") as GrandConcertFanFacts.Match.Matched).facts
         assertNull(nearAndFar.longGoalStaminaFloor(20))
     }

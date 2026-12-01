@@ -11,6 +11,7 @@ import com.steve1316.uma_android_automation.bot.Training.Companion.getRemainingF
 import com.steve1316.uma_android_automation.bot.Training.Companion.getScenarioStatCap
 import com.steve1316.uma_android_automation.bot.Training.Companion.goalFloorOverride
 import com.steve1316.uma_android_automation.bot.Training.Companion.goalFloorRest
+import com.steve1316.uma_android_automation.bot.Training.Companion.hasUsableRecoveryForGoalFloor
 import com.steve1316.uma_android_automation.bot.Training.Companion.scoreFriendshipTraining
 import com.steve1316.uma_android_automation.bot.Training.Companion.scoreUnityCupTraining
 import com.steve1316.uma_android_automation.bot.Training.Companion.selectBestTrainingWithHintPriority
@@ -22,6 +23,8 @@ import com.steve1316.uma_android_automation.types.DateMonth
 import com.steve1316.uma_android_automation.types.DatePhase
 import com.steve1316.uma_android_automation.types.DateYear
 import com.steve1316.uma_android_automation.types.GameDate
+import com.steve1316.uma_android_automation.types.RunningStyle
+import com.steve1316.uma_android_automation.types.SkillData
 import com.steve1316.uma_android_automation.types.StatName
 import com.steve1316.uma_android_automation.utils.CustomImageUtils.BarFillResult
 import org.junit.jupiter.api.Assertions.*
@@ -557,6 +560,51 @@ class TrainingScoringTest {
     fun testGoalFloorRestNeedsANonStaminaPick() {
         assertFalse(goalFloorRest(restConfig(), restStamina(), null, energy = 29))
         assertFalse(goalFloorRest(restConfig(), restStamina(), restStamina(skipReason = null), energy = 29))
+    }
+
+    @Test
+    @DisplayName("3200m goal floor recognizes axis-free and style-matching recoveries and rejects wrong-style or non-recovery skills")
+    fun testHasUsableRecoveryForGoalFloor() {
+        fun skill(name: String, iconId: Int, condition: String = "", description: String = "", inheritedUnique: Boolean = false) =
+            SkillData(
+                id = 1,
+                name = name,
+                description = description,
+                iconId = iconId,
+                cost = 180,
+                evalPt = 217,
+                condition = condition,
+                precondition = "",
+                bIsInheritedUnique = inheritedUnique,
+                communityTier = null,
+                upgrade = null,
+                downgrade = null,
+            )
+
+        val db =
+            mapOf(
+                "Swinging Maestro" to skill("Swinging Maestro", iconId = 20022),
+                "Corner Recovery" to skill("Corner Recovery", iconId = 20021),
+                "Pace Recovery" to skill("Pace Recovery", iconId = 20021, condition = "running_style==2"),
+                "Late Recovery" to skill("Late Recovery", iconId = 20021, condition = "running_style==3"),
+                "Pure Heart" to skill("Pure Heart", iconId = 20021, description = "Recover endurance when well-positioned mid-race.", inheritedUnique = true),
+                "Stamina Debuff" to skill("Stamina Debuff", iconId = 20024),
+                "Speed Skill" to skill("Speed Skill", iconId = 20011),
+            )
+
+        assertFalse(hasUsableRecoveryForGoalFloor(emptyList(), "Auto", RunningStyle.LATE_SURGER, db::get))
+        assertFalse(hasUsableRecoveryForGoalFloor(listOf("Speed Skill"), "Auto", RunningStyle.LATE_SURGER, db::get))
+        assertFalse(hasUsableRecoveryForGoalFloor(listOf("Stamina Debuff"), "Auto", RunningStyle.LATE_SURGER, db::get))
+        assertTrue(hasUsableRecoveryForGoalFloor(listOf("Swinging Maestro"), "Auto", RunningStyle.LATE_SURGER, db::get))
+        assertTrue(hasUsableRecoveryForGoalFloor(listOf("Corner Recovery"), "Default", RunningStyle.LATE_SURGER, db::get))
+        assertTrue(hasUsableRecoveryForGoalFloor(listOf("Late Recovery"), "Auto", RunningStyle.LATE_SURGER, db::get))
+        assertFalse(hasUsableRecoveryForGoalFloor(listOf("Pace Recovery"), "Auto", RunningStyle.LATE_SURGER, db::get))
+        // Inherited-unique and inferred-style recoveries count only when the trainee's style matches.
+        assertTrue(hasUsableRecoveryForGoalFloor(listOf("Pure Heart"), "Auto", RunningStyle.LATE_SURGER, db::get))
+        assertFalse(hasUsableRecoveryForGoalFloor(listOf("Pure Heart"), "Auto", RunningStyle.FRONT_RUNNER, db::get))
+        // Explicit racing strategy setting overrides the trainee's default aptitude style.
+        assertTrue(hasUsableRecoveryForGoalFloor(listOf("Pace Recovery"), "Pace", RunningStyle.LATE_SURGER, db::get))
+        assertFalse(hasUsableRecoveryForGoalFloor(listOf("Late Recovery"), "Pace", RunningStyle.LATE_SURGER, db::get))
     }
 
     // ============================================================================
