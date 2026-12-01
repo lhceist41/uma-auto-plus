@@ -337,4 +337,25 @@ describe("Diagnostic tests after importing or resetting settings", () => {
         expect(d.revokeSupersededDiagnostic.mock.calls).toEqual([["token"]])
         expect(diagnosticRequest().key).toBeNull()
     })
+
+    it("importing a partial legacy settings file does not mutate defaultSettings in memory", async () => {
+        const defaultsBefore = JSON.stringify(defaultSettings)
+        const d = device()
+        d.bsc.settings.discord.discordToken = "live-discord-token"
+        d.bsc.settings.debug.hostInputPairingCode = "live-pairing-code"
+        // Omit trainingEvent, debug, and discord so deepMerge would share defaultSettings groups if uncloned.
+        d.setFile(
+            JSON.stringify({
+                general: { scenario: "URA Finale" },
+                ocr: { ocrConfidence: 91, ocrThreshold: 175 },
+            })
+        )
+
+        expect((await d.importSettings("file")).outcome).toBe("success")
+        expect(d.bsc.settings.trainingEvent.ocrConfidence).toBe(91)
+        expect(d.bsc.settings.debug.ocrThreshold).toBe(175)
+        expect(d.bsc.settings.discord.discordToken).toBe("live-discord-token")
+        expect(d.bsc.settings.debug.hostInputPairingCode).toBe("live-pairing-code")
+        expect(JSON.stringify(defaultSettings)).toBe(defaultsBefore)
+    })
 })

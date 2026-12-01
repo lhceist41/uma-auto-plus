@@ -215,4 +215,20 @@ describe("deliberate replacements still write every row", () => {
         await a.backgroundSave()
         expect(a.writes.flat()).toEqual([])
     })
+
+    it("loading partial legacy settings from SQLite does not mutate defaultSettings in memory", async () => {
+        const defaultsBefore = JSON.stringify(defaultSettings)
+        const a = app()
+        for (const id of Object.keys(a.rows)) {
+            if (id.startsWith("trainingEvent.") || id.startsWith("debug.")) delete a.rows[id]
+        }
+        a.rows["ocr.ocrConfidence"] = JSON.stringify(88)
+        a.rows["ocr.ocrThreshold"] = JSON.stringify(160)
+
+        await a.load()
+
+        expect(a.bsc.settings.trainingEvent.ocrConfidence).toBe(88)
+        expect(a.bsc.settings.debug.ocrThreshold).toBe(160)
+        expect(JSON.stringify(defaultSettings)).toBe(defaultsBefore)
+    })
 })

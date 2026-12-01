@@ -233,8 +233,8 @@ export const useSettingsManager = () => {
             let newSettings: Settings = JSON.parse(JSON.stringify(defaultSettings))
             try {
                 const dbSettings = await databaseManager.loadAllSettings()
-                // Use deep merge to preserve nested default values.
-                newSettings = deepMerge(defaultSettings, dbSettings as Partial<Settings>)
+                // Use deep merge to preserve nested default values without mutating defaultSettings.
+                newSettings = deepMerge(newSettings, dbSettings as Partial<Settings>)
                 logWithTimestamp(`[SettingsManager] Settings loaded from SQLite database ${context}.`)
             } catch (sqliteError) {
                 logWithTimestamp(`[SettingsManager] Failed to load from SQLite ${context}, using defaults:`)
@@ -306,7 +306,8 @@ export const useSettingsManager = () => {
      * @returns A `Settings` object with all required fields populated.
      */
     const fixSettings = (decoded: Settings): Settings => {
-        const merged = deepMerge(defaultSettings, decoded as Partial<Settings>)
+        const clonedDefaults: Settings = JSON.parse(JSON.stringify(defaultSettings))
+        const merged = deepMerge(clonedDefaults, decoded as Partial<Settings>)
         // Apply all migrations to the settings.
         const { settings } = applyMigrations(merged)
         return settings
