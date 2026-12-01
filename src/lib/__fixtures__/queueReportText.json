@@ -309,7 +309,7 @@
             "text": {
                 "title": "Run stopped",
                 "reason": "The bot stopped the run: the career in the game is from a different scenario than this run's settings. The career is kept.",
-                "nextAction": "Select a preset for that career's scenario on Home, discarding any saved queue there, or finish the career in the game, then press Start in UMA Auto+."
+                "nextAction": "Select a preset for that career's scenario on Home, or finish the career in the game, then press Start in UMA Auto+."
             }
         },
         {
@@ -328,7 +328,7 @@
             "text": {
                 "title": "Run stopped",
                 "reason": "The bot stopped the run: the career's screen did not show the button its scenario always shows, so it may be a career from another scenario, or from a scenario the bot does not support yet. The career is kept.",
-                "nextAction": "Check the career's scenario in the game: select a preset for it on Home, discarding any saved queue there, or finish the career in the game, then press Start in UMA Auto+."
+                "nextAction": "Check the career's scenario in the game: select a preset for it on Home, or finish the career in the game, then press Start in UMA Auto+."
             }
         },
         {
@@ -424,6 +424,64 @@
                 "title": "Run stopped",
                 "reason": "The bot stopped the run: its accessibility service needed a repair, and UMA Auto+ does not have the permission to repair it.",
                 "nextAction": "Turn UMA Auto+ off and on again in Settings > Accessibility, then press Start in UMA Auto+."
+            }
+        },
+        {
+            "name": "single run: trainee not found uses single-run wording without rotation advice",
+            "report": {
+                "kind": "SINGLE_RUN_ENDED",
+                "totalRuns": 1,
+                "reasonKey": "TRAINEE_NOT_FOUND",
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_QUEUE_NAVIGATION_FAILED"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Run stopped",
+                "reason": "The bot stopped the run: the selected trainee was not found on the trainee list.",
+                "nextAction": "Check the selected preset on Home, or pick the trainee by hand, then press Start in UMA Auto+."
+            }
+        },
+        {
+            "name": "single run: timeout keeps its error wording even when a reason key is present",
+            "report": {
+                "kind": "SINGLE_RUN_ENDED",
+                "totalRuns": 1,
+                "reasonKey": "GAME_UPDATE_REQUIRED",
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_TIMED_OUT"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Run ended with an error",
+                "reason": "The run timed out.",
+                "nextAction": "Open the game and check it, then press Start in UMA Auto+."
+            }
+        },
+        {
+            "name": "single run: posted crash keeps its error wording even when a reason key is present",
+            "report": {
+                "kind": "SINGLE_RUN_ENDED",
+                "totalRuns": 1,
+                "reasonKey": "GAME_UPDATE_REQUIRED",
+                "errorPosted": true,
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_UNHANDLED_EXCEPTION"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Run ended with an error",
+                "reason": "The run ended with an unexpected error.",
+                "nextAction": "Open the game and check it, then press Start in UMA Auto+."
             }
         },
         {

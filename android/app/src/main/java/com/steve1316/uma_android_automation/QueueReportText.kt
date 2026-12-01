@@ -76,16 +76,21 @@ private fun endingText(end: SessionEnd, r: JSONObject): ReportText {
             val summary = if (done >= total) (if (total == 1) "The run is done." else "All $total runs are done.") else "$done of ${runsPhrase(total)} ${if (total == 1) "is" else "are"} done."
             withFinalizeStop(ReportText(if (done >= total) "Queue finished" else "Queue ended", summary + runNotes(r), null), r)
         }
-        SessionEnd.SINGLE_RUN_ENDED ->
+        SessionEnd.SINGLE_RUN_ENDED -> {
+            // A posted crash (errorPosted = true) with TASK_RESULT_UNHANDLED_EXCEPTION must never be hidden behind a stop key;
+            // genuine bot stops throw InterruptedException (isCrash == false) or return directly without posting an error.
+            val canUseStopReason =
+                lastCode in SINGLE_RUN_STOP_CODES && !(lastCode == "TASK_RESULT_UNHANDLED_EXCEPTION" && r.optBoolean("errorPosted"))
             when {
-                key == ONLY_OTHER_OUTFIT -> singleRunOutfitText(r)
-                key.isNotEmpty() && lastCode != "TASK_RESULT_COMPLETE" && lastCode != "TASK_RESULT_BREAKPOINT_REACHED" ->
-                    keyText(key, r).let { ReportText("Run stopped", "The bot stopped the run: ${it.reason}", it.next(false)) }
+                key == ONLY_OTHER_OUTFIT && canUseStopReason -> singleRunOutfitText(r)
+                key.isNotEmpty() && canUseStopReason ->
+                    singleRunKeyText(key, r).let { ReportText("Run stopped", "The bot stopped the run: ${it.reason}", it.next(false)) }
                 lastForceEnded -> withFinalizeStop(ReportText("Career ended early", "The game ended the career early: a goal was missed.", null), r)
                 lastCode == "TASK_RESULT_BREAKPOINT_REACHED" && breakpointDetail(r) != null ->
                     withFinalizeStop(ReportText("Run paused", "The run stopped at a breakpoint: ${breakpointDetail(r)}", "Finish that screen in the game, then press Start in UMA Auto+."), r)
                 else -> withFinalizeStop(singleRunText(lastCode), r)
             }
+        }
         SessionEnd.STOPPED_BY_USER ->
             ReportText(
                 haltTitle(resumable),
@@ -319,6 +324,10 @@ internal fun pressStart(resumable: Boolean) =
 
 private val RUN_ERROR_CODES = setOf("TASK_RESULT_UNHANDLED_EXCEPTION", "TASK_RESULT_CONNECTION_ERROR", "TASK_RESULT_TIMED_OUT", "TASK_RESULT_QUEUE_NAVIGATION_FAILED")
 
+/** Result codes a single-run bot stop can arrive under; timeouts, connection errors, completions, and breakpoints keep their own report. */
+private val SINGLE_RUN_STOP_CODES: Set<String?> =
+    setOf(null, "TASK_RESULT_MANUALLY_STOPPED", "TASK_RESULT_UNHANDLED_EXCEPTION", "TASK_RESULT_QUEUE_NAVIGATION_FAILED")
+
 private fun runErrorPhrase(code: String?) =
     when (code) {
         "TASK_RESULT_TIMED_OUT" -> "timed out"
@@ -458,6 +467,31 @@ private val DECK_TEXT get() = KeyText("the support deck for the next career coul
 private const val CLOSE_FROZEN_GAME = "Close the game fully (swipe it away in Recent apps) and open it again"
 
 private val STUCK_TEXT get() = KeyText("it reached a screen it could not get past.", "Open the game and clear the screen it stopped on")
+
+/** Single-run wording for keys whose queue copy refers to a rotation or saved queue. */
+private val SINGLE_RUN_REASON_OVERRIDES: Map<String, KeyText> =
+    mapOf(
+        "TRAINEE_NOT_FOUND" to KeyText("the selected trainee was not found on the trainee list.", "Check the selected preset on Home, or pick the trainee by hand"),
+        "TRAINEE_MISMATCH" to KeyText("the trainee in the career did not match the selected preset.", "Return the game to its home screen, or select the matching preset on Home"),
+        "SCENARIO_MISMATCH" to
+            KeyText(
+                "the run had loaded settings for a different scenario than this trainee. The career is kept.",
+                "Select a preset for that career's scenario on Home, or finish the career in the game",
+            ),
+        "CAREER_SCENARIO_MISMATCH" to
+            KeyText(
+                "the career in the game is from a different scenario than this run's settings. The career is kept.",
+                "Select a preset for that career's scenario on Home, or finish the career in the game",
+            ),
+        "CAREER_SCENARIO_UNPROVEN" to
+            KeyText(
+                "the career's screen did not show the button its scenario always shows, so it may be a career from another scenario, or from " +
+                    "a scenario the bot does not support yet. The career is kept.",
+                "Check the career's scenario in the game: select a preset for it on Home, or finish the career in the game",
+            ),
+    )
+
+private fun singleRunKeyText(key: String, r: JSONObject): KeyText = SINGLE_RUN_REASON_OVERRIDES[key] ?: keyText(key, r)
 
 private fun keyText(key: String, r: JSONObject): KeyText =
     namedOutfit(key, r)?.let { (trainee, outfit) ->

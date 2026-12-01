@@ -274,13 +274,14 @@ class QueueReportTextTest {
         }
 
         @Test
-        fun `a single run with a bot stop reason shows that reason even when the run code is an error, but never overrides a completed or breakpoint run`() {
-            fun single(code: String?, key: String, outcome: String? = null, finalizeStopKey: String? = null, breakpointDetail: String? = null) =
+        fun `a single run with a bot stop reason shows that reason for stop-capable codes without hiding crashes, timeouts, connection errors, completions, or breakpoints`() {
+            fun single(code: String?, key: String, outcome: String? = null, finalizeStopKey: String? = null, breakpointDetail: String? = null, errorPosted: Boolean = false) =
                 JSONObject()
                     .put("kind", "SINGLE_RUN_ENDED")
                     .put("queueEnabled", false)
                     .put("totalRuns", 1)
                     .put("reasonKey", key)
+                    .put("errorPosted", errorPosted)
                     .also { obj ->
                         if (finalizeStopKey != null) obj.put("finalizeStopKey", finalizeStopKey)
                         if (breakpointDetail != null) obj.put("breakpointDetail", breakpointDetail)
@@ -294,24 +295,47 @@ class QueueReportTextTest {
                         },
                     )
 
-            for (code in listOf("TASK_RESULT_MANUALLY_STOPPED", "TASK_RESULT_UNHANDLED_EXCEPTION", "TASK_RESULT_QUEUE_NAVIGATION_FAILED", "TASK_RESULT_CONNECTION_ERROR", "TASK_RESULT_TIMED_OUT", null)) {
+            for (code in listOf("TASK_RESULT_MANUALLY_STOPPED", "TASK_RESULT_UNHANDLED_EXCEPTION", "TASK_RESULT_QUEUE_NAVIGATION_FAILED", null)) {
                 val text = queueReportText(single(code, "GAME_UPDATE_REQUIRED"))
                 assertEquals("Run stopped", text.title, "code=$code")
                 assertEquals("The bot stopped the run: ${REPORT_REASON_KEYS.getValue("GAME_UPDATE_REQUIRED").reason}", text.reason, "code=$code")
             }
+
+            // A posted crash (errorPosted = true), timeout, or connection loss must never be hidden behind a stop message.
+            val postedCrash = queueReportText(single("TASK_RESULT_UNHANDLED_EXCEPTION", "GAME_UPDATE_REQUIRED", errorPosted = true))
+            assertEquals("Run ended with an error", postedCrash.title)
+            assertEquals("The run ended with an unexpected error.", postedCrash.reason)
+            val timedOut = queueReportText(single("TASK_RESULT_TIMED_OUT", "GAME_UPDATE_REQUIRED"))
+            assertEquals("Run ended with an error", timedOut.title)
+            assertEquals("The run timed out.", timedOut.reason)
+            val connLost = queueReportText(single("TASK_RESULT_CONNECTION_ERROR", "GAME_UPDATE_REQUIRED"))
+            assertEquals("Run ended with an error", connLost.title)
+            assertEquals("The run lost its connection to the game server.", connLost.reason)
 
             // A genuine crash without a reason key still reads as an unexpected error.
             val unkeyed = queueReportText(single("TASK_RESULT_UNHANDLED_EXCEPTION", ""))
             assertEquals("Run ended with an error", unkeyed.title)
             assertEquals("The run ended with an unexpected error.", unkeyed.reason)
 
-            // A finished career (normal, force-ended, or with a finalize stop) or breakpoint keeps its own outcome even with a reason key.
+            // A finished career (normal, force-ended, or with a finalize stop) or breakpoint keeps its own outcome even with a reason key (including ONLY_OTHER_OUTFIT).
             assertEquals("Career finished", queueReportText(single("TASK_RESULT_COMPLETE", "GAME_UPDATE_REQUIRED")).title)
+            assertEquals("Career finished", queueReportText(single("TASK_RESULT_COMPLETE", "TRAINEE_ONLY_OTHER_OUTFIT")).title)
             assertEquals("Career ended early", queueReportText(single("TASK_RESULT_COMPLETE", "NAVIGATION_UNRESPONSIVE", outcome = "FORCE_END")).title)
             assertEquals("Career not finished", queueReportText(single("TASK_RESULT_COMPLETE", "NAVIGATION_UNRESPONSIVE", finalizeStopKey = "CAREER_NOT_FINISHED")).title)
             val paused = queueReportText(single("TASK_RESULT_BREAKPOINT_REACHED", "GAME_UPDATE_REQUIRED", breakpointDetail = "Paused at turn 30."))
             assertEquals("Run paused", paused.title)
             assertTrue(paused.reason.contains("Paused at turn 30."), paused.reason)
+        }
+
+        @Test
+        fun `a single-run report never gives rotation or saved-queue advice`() {
+            for (report in sweep().filter { it.getString("kind") == SessionEnd.SINGLE_RUN_ENDED.name }) {
+                val text = queueReportText(report)
+                val all = "${text.title} ${text.body}"
+                assertFalse(all.contains("rotation", ignoreCase = true), "${report.getString("reasonKey")}: $all")
+                assertFalse(all.contains("Rotate Trainees", ignoreCase = true), "${report.getString("reasonKey")}: $all")
+                assertFalse(all.contains("saved queue", ignoreCase = true), "${report.getString("reasonKey")}: $all")
+            }
         }
     }
 
