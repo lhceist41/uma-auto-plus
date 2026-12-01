@@ -2509,6 +2509,134 @@
                 "reason": "The queue stopped before run 1 of 1: Mihono Bourbon is on your roster only as CODE: ICING, which has its own preset.",
                 "nextAction": "Apply the Mihono Bourbon (CODE: ICING) preset on Home, then press Start in UMA Auto+."
             }
+        },
+        {
+            "name": "queue paused by bot: stop before finals",
+            "report": {
+                "kind": "STOPPED_BY_BOT",
+                "queueEnabled": true,
+                "totalRuns": 3,
+                "completedRuns": 1,
+                "startFromRun": 1,
+                "runReached": 2,
+                "resumable": true,
+                "reasonKey": "STOP_BEFORE_FINALS",
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_COMPLETE"
+                    },
+                    {
+                        "run": 2,
+                        "resultCode": "TASK_RESULT_MANUALLY_STOPPED"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Queue paused",
+                "reason": "The bot stopped the queue with 1 of 3 runs done: you enabled Stop before Finals, and the career reached turn 72.",
+                "nextAction": "Press Start in UMA Auto+ within 24 hours, with Run Queue on and the same number of runs, to continue the queue."
+            }
+        },
+        {
+            "name": "queue paused by bot: stop at date",
+            "report": {
+                "kind": "STOPPED_BY_BOT",
+                "queueEnabled": true,
+                "totalRuns": 3,
+                "completedRuns": 0,
+                "startFromRun": 1,
+                "runReached": 1,
+                "resumable": true,
+                "reasonKey": "STOP_AT_DATE",
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_MANUALLY_STOPPED"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Queue paused",
+                "reason": "The bot stopped the queue with 0 of 3 runs done: you enabled Stop at Date, and the career reached the configured stop date.",
+                "nextAction": "Press Start in UMA Auto+ within 24 hours, with Run Queue on and the same number of runs, to continue the queue."
+            }
+        },
+        {
+            "name": "single run: game could not be recovered",
+            "report": {
+                "kind": "SINGLE_RUN_ENDED",
+                "totalRuns": 1,
+                "reasonKey": "GAME_UNRECOVERABLE",
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_UNHANDLED_EXCEPTION"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Run stopped",
+                "reason": "The bot stopped the run: the game stayed on a screen the bot does not know, even after UMA Auto+ tried to reopen it. Close the game fully (swipe it away in Recent apps) and open it again.",
+                "nextAction": "Press Start in UMA Auto+."
+            }
+        },
+        {
+            "name": "single run: game stuck on loading screen",
+            "report": {
+                "kind": "SINGLE_RUN_ENDED",
+                "totalRuns": 1,
+                "reasonKey": "GAME_LOADING_STALLED",
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_CONNECTION_ERROR"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Run stopped",
+                "reason": "The bot stopped the run: the game kept showing its loading or Connecting screen for 10 minutes with no error. Close the game fully (swipe it away in Recent apps) and open it again; if it stays stuck, restart the emulator or device.",
+                "nextAction": "Press Start in UMA Auto+."
+            }
+        },
+        {
+            "name": "single run: stop before finals",
+            "report": {
+                "kind": "SINGLE_RUN_ENDED",
+                "totalRuns": 1,
+                "reasonKey": "STOP_BEFORE_FINALS",
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_MANUALLY_STOPPED"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Run stopped",
+                "reason": "The bot stopped the run: you enabled Stop before Finals, and the career reached turn 72.",
+                "nextAction": "Press Start in UMA Auto+."
+            }
+        },
+        {
+            "name": "single run: stop at date",
+            "report": {
+                "kind": "SINGLE_RUN_ENDED",
+                "totalRuns": 1,
+                "reasonKey": "STOP_AT_DATE",
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_MANUALLY_STOPPED"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Run stopped",
+                "reason": "The bot stopped the run: you enabled Stop at Date, and the career reached the configured stop date.",
+                "nextAction": "Press Start in UMA Auto+."
+            }
         }
     ]
 }

@@ -290,6 +290,12 @@ internal fun selectUnhandledCriticalRace(
     return null
 }
 
+/** Stops before the finals only when the run reached turn 72 from an earlier turn, so resuming on turn 72 continues cleanly. */
+internal fun shouldStopBeforeFinals(currentDay: Int, initialTurn: Int): Boolean = currentDay == 72 && initialTurn in 0 until 72
+
+/** Stops at a configured date only when the run crossed into [targetDay] from an earlier turn, so resuming on [targetDay] continues cleanly. */
+internal fun shouldStopAtDate(currentDay: Int, targetDay: Int, initialTurn: Int): Boolean = currentDay >= targetDay && initialTurn in 0 until targetDay
+
 /**
  * Defines the base campaign class that contains all shared logic for campaign automation.
  *
@@ -2218,16 +2224,16 @@ abstract class Campaign(game: Game) : Task(game) {
 
         MessageLog.i(TAG, "\n[FINALS] Checking if bot should stop before the finals.")
 
-        // Check if turn is 72, but only stop if we progressed to turn 72 during this run.
-        if (date.day == 72 && stopBeforeFinalsInitialTurnNumber != -1) {
+        // Track initial turn number on first check so resuming on turn 72 continues instead of re-stopping.
+        if (stopBeforeFinalsInitialTurnNumber == -1) {
+            stopBeforeFinalsInitialTurnNumber = date.day
+        }
+
+        // Check if turn is 72, but only stop if we progressed to turn 72 from an earlier turn during this run.
+        if (shouldStopBeforeFinals(date.day, stopBeforeFinalsInitialTurnNumber)) {
             MessageLog.v(TAG, "\n[END] Detected turn 72. Stopping bot before the finals.")
             game.notificationMessage = "Stopping bot before the finals on turn 72."
             return true
-        }
-
-        // Track initial turn number on first check to avoid stopping if bot starts on turn 72.
-        if (stopBeforeFinalsInitialTurnNumber == -1) {
-            stopBeforeFinalsInitialTurnNumber = date.day
         }
 
         return false
@@ -2284,9 +2290,9 @@ abstract class Campaign(game: Game) : Task(game) {
 
             val targetDay = GameDate.toDay(targetYear, targetMonth, targetPhase)
 
-            if (date.day >= targetDay && stopAtDateInitialTurnNumber <= targetDay) {
+            if (shouldStopAtDate(date.day, targetDay, stopAtDateInitialTurnNumber)) {
                 MessageLog.v(TAG, "\n[END] Reached target date: $stopAtDate (Turn $targetDay). Stopping bot.")
-                game.notificationMessage = "Stopping bot at the specified date: $stopAtDate (Turn $targetDay)"
+                game.notificationMessage = "Stopping bot at the specified date: $stopAtDate (Turn $targetDay)."
                 return true
             }
         }
@@ -3840,11 +3846,17 @@ abstract class Campaign(game: Game) : Task(game) {
 
         // Check if bot should stop before the finals.
         if (checkFinalsStop()) {
+            StartModule.queueStopKey = "STOP_BEFORE_FINALS"
+            StartModule.queueStopReason = game.notificationMessage
+            StartModule.queueStopRequested = true
             throw InterruptedException(game.notificationMessage)
         }
 
         // Check if bot should stop at the user specified date.
         if (checkStopAtDate()) {
+            StartModule.queueStopKey = "STOP_AT_DATE"
+            StartModule.queueStopReason = game.notificationMessage
+            StartModule.queueStopRequested = true
             throw InterruptedException(game.notificationMessage)
         }
 

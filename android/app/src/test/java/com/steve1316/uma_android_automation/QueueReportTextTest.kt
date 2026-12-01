@@ -2,6 +2,8 @@ package com.steve1316.uma_android_automation
 
 import com.steve1316.uma_android_automation.bot.Game
 import com.steve1316.uma_android_automation.bot.TaskResultCode
+import com.steve1316.uma_android_automation.bot.shouldStopAtDate
+import com.steve1316.uma_android_automation.bot.shouldStopBeforeFinals
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -311,6 +313,31 @@ class QueueReportTextTest {
             val connLost = queueReportText(single("TASK_RESULT_CONNECTION_ERROR", "GAME_UPDATE_REQUIRED"))
             assertEquals("Run ended with an error", connLost.title)
             assertEquals("The run lost its connection to the game server.", connLost.reason)
+
+            // GAME_LOADING_STALLED is the one connection-error stop emitted by waitForLoading on a stuck loading screen.
+            val loadingStalled = queueReportText(single("TASK_RESULT_CONNECTION_ERROR", "GAME_LOADING_STALLED"))
+            assertEquals("Run stopped", loadingStalled.title)
+            assertEquals("The bot stopped the run: ${REPORT_REASON_KEYS.getValue("GAME_LOADING_STALLED").reason}", loadingStalled.reason)
+
+            // Unrecoverable game, Stop Before Finals, and Stop at Date each report their own single-run stop reason.
+            for ((code, key) in listOf(
+                "TASK_RESULT_UNHANDLED_EXCEPTION" to "GAME_UNRECOVERABLE",
+                "TASK_RESULT_MANUALLY_STOPPED" to "STOP_BEFORE_FINALS",
+                "TASK_RESULT_MANUALLY_STOPPED" to "STOP_AT_DATE",
+            )) {
+                val stopped = queueReportText(single(code, key))
+                assertEquals("Run stopped", stopped.title, "key=$key")
+                assertEquals("The bot stopped the run: ${REPORT_REASON_KEYS.getValue(key).reason}", stopped.reason, "key=$key")
+            }
+
+            // Resuming on turn 72 or on a Stop-at-Date turn continues instead of immediately re-stopping.
+            assertTrue(shouldStopBeforeFinals(currentDay = 72, initialTurn = 71))
+            assertFalse(shouldStopBeforeFinals(currentDay = 72, initialTurn = 72))
+            assertFalse(shouldStopBeforeFinals(currentDay = 71, initialTurn = 70))
+            assertTrue(shouldStopAtDate(currentDay = 49, targetDay = 49, initialTurn = 48))
+            assertTrue(shouldStopAtDate(currentDay = 50, targetDay = 49, initialTurn = 48))
+            assertFalse(shouldStopAtDate(currentDay = 49, targetDay = 49, initialTurn = 49))
+            assertFalse(shouldStopAtDate(currentDay = 50, targetDay = 49, initialTurn = 50))
 
             // A genuine crash without a reason key still reads as an unexpected error.
             val unkeyed = queueReportText(single("TASK_RESULT_UNHANDLED_EXCEPTION", ""))

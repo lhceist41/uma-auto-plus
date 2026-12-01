@@ -2934,6 +2934,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 MessageLog.e(TAG, "[QUEUE] Run $i stopped because the game could not be recovered. Pausing the queue instead of starting the next run on a dead or foreign screen.")
                                 queueHaltReason = "run $i stopped because the game could not be recovered"
                                 ledger.haltEnd = SessionEnd.GAME_UNRECOVERABLE
+                                ledger.reasonKey = "GAME_UNRECOVERABLE"
                                 queueHaltResultCode = effectiveResult.code.name
                                 queueHaltRun = i
                                 queueHaltCareerInFlight = i > startFromRun || coldStartConfirmedCareer
@@ -2952,9 +2953,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 queueHaltCareerInFlight = i > startFromRun || coldStartConfirmedCareer
                                 break
                             }
-                            if (enableRunQueue && gameLoadingStalled) {
+                            if (gameLoadingStalled) {
                                 // A replay or the next run would only wait on the same frozen loading screen: pause regardless
-                                // of stopOnError, keeping the saved queue at this run.
+                                // of stopOnError, keeping the saved queue at this run (and recording the reason for single-run reports too).
                                 MessageLog.e(TAG, "[QUEUE] Run $i stopped because the game kept loading with no error dialog. Pausing the queue.")
                                 queueHaltReason = "run $i stopped because the game kept loading with no error dialog"
                                 ledger.haltEnd = SessionEnd.RUN_HALTED

@@ -226,7 +226,7 @@ class RunRetryAndResumeTest {
 
         @Test
         fun `a game frozen on loading pauses the queue at this run, before the next trainee or any navigation`() {
-            val pause = loop.indexOf("if (enableRunQueue && gameLoadingStalled) {")
+            val pause = loop.indexOf("if (gameLoadingStalled) {")
             assertTrue(pause >= 0)
             assertTrue(pause < loop.indexOf("if (stopOnError) {"), "ahead of stopOnError, so the queue pauses whatever it says")
             val branch = loop.substring(pause, loop.indexOf("if (stopOnError) {", pause))

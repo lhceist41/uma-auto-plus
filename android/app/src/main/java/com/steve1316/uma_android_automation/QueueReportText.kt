@@ -79,8 +79,10 @@ private fun endingText(end: SessionEnd, r: JSONObject): ReportText {
         SessionEnd.SINGLE_RUN_ENDED -> {
             // A posted crash (errorPosted = true) with TASK_RESULT_UNHANDLED_EXCEPTION must never be hidden behind a stop key;
             // genuine bot stops throw InterruptedException (isCrash == false) or return directly without posting an error.
+            // GAME_LOADING_STALLED is the one connection-error stop thrown by Game.waitForLoading on a stuck loading screen.
             val canUseStopReason =
-                lastCode in SINGLE_RUN_STOP_CODES && !(lastCode == "TASK_RESULT_UNHANDLED_EXCEPTION" && r.optBoolean("errorPosted"))
+                !r.optBoolean("errorPosted") &&
+                    (lastCode in SINGLE_RUN_STOP_CODES || (lastCode == "TASK_RESULT_CONNECTION_ERROR" && key == "GAME_LOADING_STALLED"))
             when {
                 key == ONLY_OTHER_OUTFIT && canUseStopReason -> singleRunOutfitText(r)
                 key.isNotEmpty() && canUseStopReason ->
@@ -459,6 +461,8 @@ internal val REPORT_REASON_KEYS =
         "GAME_NOT_RESPONDING" to
             KeyText("the game stopped responding to taps while the bot's own taps still reached the screen, and UMA Auto+ could not get it going again. $CLOSE_FROZEN_GAME.", null),
         "PURCHASE_PROMPT" to KeyText("the game opened a Carat purchase or age check, which the bot never touches.", "Close it in the game"),
+        "STOP_BEFORE_FINALS" to KeyText("you enabled Stop before Finals, and the career reached turn 72.", null),
+        "STOP_AT_DATE" to KeyText("you enabled Stop at Date, and the career reached the configured stop date.", null),
     )
 
 private val DECK_TEXT get() = KeyText("the support deck for the next career could not be set up.", "Set up the deck in the game (or change Required Support Deck)")
