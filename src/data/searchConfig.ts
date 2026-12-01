@@ -621,7 +621,7 @@ const searchConfig: SearchOption[] = [
     {
         id: "preferred-track-surface",
         title: "Track Surface for Skills",
-        description: "Dictates which skills are considered for purchase based on the terrain.",
+        description: "Controls which track-surface skills can be bought (Auto matches the trainee's dominant surface).",
         page: "SkillSettings",
     },
     {
@@ -639,7 +639,7 @@ const searchConfig: SearchOption[] = [
     {
         id: "career-end-buy-any-skill",
         title: "Buy Any Skill at Career End",
-        description: "With the Rank objective, spend the career's last skill points on the skills that add the most to the rating, even ones the trainee's running style can never use.",
+        description: "With the Rank objective, spend the career's last skill points on the skills that add the most to the rating, even ones the trainee's running style or track surface can never use.",
         page: "SkillSettings",
     },
 

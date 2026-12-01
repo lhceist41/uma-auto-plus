@@ -22,8 +22,12 @@ import com.steve1316.uma_android_automation.bot.SkillPlan.SpendingStrategy
 import com.steve1316.uma_android_automation.types.Aptitude
 import com.steve1316.uma_android_automation.types.RunningStyle
 import com.steve1316.uma_android_automation.types.SkillData
+import com.steve1316.uma_android_automation.types.SkillScanRowTracker
 import com.steve1316.uma_android_automation.types.TrackDistance
 import com.steve1316.uma_android_automation.types.TrackSurface
+import com.steve1316.uma_android_automation.types.Trainee
+import com.steve1316.uma_android_automation.types.isSkillScanComplete
+import com.steve1316.uma_android_automation.utils.ScanTermination
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
@@ -698,6 +702,104 @@ class SkillPlanPurchasingTest {
             assertTrue(start >= 0)
             val body: String = src.substring(start, src.indexOf("\n    }", start))
             assertTrue(body.contains("resolvePreferredTrackSurface("))
+            assertTrue(body.contains("aptitudesUpdated = campaign.trainee.bHasUpdatedAptitudes"))
+        }
+
+        @Test
+        fun `partial surface read with Turf A and missing Dirt still excludes Dirt skills in normal pool and career-end tail`() {
+            val trainee = Trainee()
+            // Simulate a partial Details read where Turf matched A and Dirt missed (staying at default G).
+            trainee.trackSurfaceAptitudes[TrackSurface.TURF] = Aptitude.A
+            trainee.bHasUpdatedAptitudes = true
+
+            val resolvedSurface =
+                resolvePreferredTrackSurface(
+                    setting = "no_preference",
+                    aptitudesUpdated = trainee.bHasUpdatedAptitudes,
+                    turfAptitude = trainee.checkTrackSurfaceAptitude(TrackSurface.TURF),
+                    dirtAptitude = trainee.checkTrackSurfaceAptitude(TrackSurface.DIRT),
+                    defaultSurface = trainee.trackSurface,
+                )
+            assertEquals(TrackSurface.TURF, resolvedSurface)
+            // Normal pool excludes Dirt skills.
+            assertFalse(
+                SkillPlan.matchesPreference(
+                    skillDistance = null,
+                    skillStyle = null,
+                    skillInferredStyles = emptyList(),
+                    skillSurface = TrackSurface.DIRT,
+                    prefDistance = TrackDistance.MEDIUM,
+                    prefStyle = RunningStyle.LATE_SURGER,
+                    prefSurface = resolvedSurface,
+                ),
+            )
+            // Career-end RUNNING_STYLE tail also excludes Dirt skills.
+            assertFalse(
+                SkillPlan.knapsackTailAllows(
+                    filter = CareerEndTailFilter.RUNNING_STYLE,
+                    skillDistance = TrackDistance.MILE,
+                    skillStyle = RunningStyle.LATE_SURGER,
+                    skillInferredStyles = emptyList(),
+                    skillSurface = TrackSurface.DIRT,
+                    prefDistance = TrackDistance.MEDIUM,
+                    prefStyle = RunningStyle.LATE_SURGER,
+                    prefSurface = resolvedSurface,
+                ),
+            )
+
+            // When no surface cell was read at all (both stay default G), the filter is dropped.
+            val unreadSurfaceTrainee = Trainee().apply { bHasUpdatedAptitudes = true }
+            assertNull(
+                resolvePreferredTrackSurface(
+                    setting = "no_preference",
+                    aptitudesUpdated = unreadSurfaceTrainee.bHasUpdatedAptitudes,
+                    turfAptitude = unreadSurfaceTrainee.checkTrackSurfaceAptitude(TrackSurface.TURF),
+                    dirtAptitude = unreadSurfaceTrainee.checkTrackSurfaceAptitude(TrackSurface.DIRT),
+                    defaultSurface = unreadSurfaceTrainee.trackSurface,
+                ),
+            )
+        }
+
+        @Test
+        fun `undecodable skill rows invalidate scan completeness unless decoded on a later frame`() {
+            val clean = SkillScanRowTracker()
+            clean.record("Professor of Curvature", "Professor of Curvature")
+            clean.record(null, "Swinging Maestro")
+            assertEquals(0, clean.unresolvedCount)
+            assertTrue(isSkillScanComplete(ScanTermination.COMPLETE, clean.unresolvedCount))
+            assertFalse(isSkillScanComplete(ScanTermination.TIMED_OUT_PARTIAL, clean.unresolvedCount))
+            assertFalse(isSkillScanComplete(ScanTermination.FAILED, clean.unresolvedCount))
+
+            val unnamedFail = SkillScanRowTracker()
+            unnamedFail.record("Professor of Curvature", "Professor of Curvature")
+            unnamedFail.record(null, null)
+            assertEquals(1, unnamedFail.unresolvedCount)
+            assertFalse(isSkillScanComplete(ScanTermination.COMPLETE, unnamedFail.unresolvedCount))
+
+            val namedFailUnresolved = SkillScanRowTracker()
+            namedFailUnresolved.record("Professor of Curvature", null)
+            namedFailUnresolved.record("Swinging Maestro", "Swinging Maestro")
+            assertEquals(1, namedFailUnresolved.unresolvedCount)
+            assertFalse(isSkillScanComplete(ScanTermination.COMPLETE, namedFailUnresolved.unresolvedCount))
+
+            val namedFailLaterDecoded = SkillScanRowTracker()
+            namedFailLaterDecoded.record("Professor of Curvature", null)
+            namedFailLaterDecoded.record("Professor of Curvature", "Professor of Curvature")
+            assertEquals(0, namedFailLaterDecoded.unresolvedCount)
+            assertTrue(isSkillScanComplete(ScanTermination.COMPLETE, namedFailLaterDecoded.unresolvedCount))
+
+            var dir: java.io.File? = java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile
+            val rel = "android/app/src/main/java/com/steve1316/uma_android_automation/types/SkillList.kt"
+            while (dir != null && !java.io.File(dir, rel).isFile) dir = dir.parentFile
+            val skillListSrc: String = java.io.File(dir ?: throw AssertionError("$rel not found"), rel).readText().replace("\r\n", "\n")
+            val parseStart = skillListSrc.indexOf("fun parseSkillListEntries(")
+            val parseEnd = skillListSrc.indexOf("fun checkSkillListScreen(", parseStart)
+            val parseBody = skillListSrc.substring(parseStart, parseEnd)
+            assertTrue(parseBody.contains("lastScanTermination = ScanTermination.FAILED"))
+            assertTrue(parseBody.contains("lastScanSkippedRowCount = 0"))
+            assertTrue(parseBody.contains("rowTracker.record(cachedTitle, res?.first?.name)"))
+            assertTrue(parseBody.contains("lastScanSkippedRowCount = rowTracker.unresolvedCount"))
+            assertTrue(skillListSrc.contains("isSkillScanComplete(lastScanTermination, lastScanSkippedRowCount)"))
         }
 
         @Test

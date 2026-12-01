@@ -84,6 +84,36 @@ data class DetailsSkillsResult(val skillNames: List<String>, val uniqueLevel: In
 /** The unique scores through its level bonus, and its name matches its inherited version's row, so counting it as owned too scores it twice. */
 internal fun ownedSkillsWithoutUnique(names: Collection<String>, uniqueName: String?): List<String> = names.filter { it != uniqueName }
 
+/**
+ * Tracks rows offered during one [SkillList.parseSkillListEntries] scroll pass so completeness
+ * requires both reaching the end of the list and decoding every offered row. A named row that
+ * fails on one frame but decodes on a later frame clears itself; an unnamed row failure or a
+ * named row that never decodes stays unresolved.
+ */
+internal class SkillScanRowTracker {
+    private var unnamedFailures: Int = 0
+    private val failedTitles: MutableSet<String> = mutableSetOf()
+    private val decodedTitles: MutableSet<String> = mutableSetOf()
+
+    fun record(cachedTitle: String?, decodedName: String?) {
+        if (decodedName != null) {
+            decodedTitles.add(decodedName)
+            if (cachedTitle != null) decodedTitles.add(cachedTitle)
+        } else if (cachedTitle != null) {
+            failedTitles.add(cachedTitle)
+        } else {
+            unnamedFailures++
+        }
+    }
+
+    val unresolvedCount: Int
+        get() = unnamedFailures + failedTitles.count { it !in decodedTitles }
+}
+
+/** True only when the scroll reached the end of the list and every offered row decoded cleanly. */
+internal fun isSkillScanComplete(termination: ScanTermination, skippedRowCount: Int): Boolean =
+    termination.isComplete() && skippedRowCount == 0
+
 private val TIER_GLYPHS = listOf(" ×", " ○", " ◎")
 
 /** The read is a strict prefix of a matched name 5+ characters longer: the cell's wrapped second line was clipped. */
@@ -208,9 +238,15 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
     var lastScanTermination: ScanTermination = ScanTermination.FAILED
         private set
 
-    /** Convenience view of [lastScanTermination] for the completeness evidence. */
+    /** Offered rows in the most recent [parseSkillListEntries] scroll pass whose decoding failed
+     * without later succeeding on another frame. Non-zero means an affordable skill may have been
+     * missed even if the scroll reached the bottom. */
+    var lastScanSkippedRowCount: Int = 0
+        private set
+
+    /** Convenience view of [lastScanTermination] and [lastScanSkippedRowCount] for the completeness evidence. */
     val lastScanComplete: Boolean
-        get() = lastScanTermination.isComplete()
+        get() = isSkillScanComplete(lastScanTermination, lastScanSkippedRowCount)
 
     /** Budget for a full list read, in milliseconds. Defaults to the ordinary list budget; the
      * career-end session raises it to [CAREER_END_SCAN_BUDGET_MS] because that list is long
@@ -1149,6 +1185,9 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
             return parseMockSkillListEntries()
         }
 
+        lastScanTermination = ScanTermination.FAILED
+        lastScanSkippedRowCount = 0
+
         // Initialize the ScrollList helper.
         val list: ScrollList? = ScrollList.create(game)
         if (list == null) {
@@ -1158,6 +1197,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
 
         // Cache titles during the scan to optimize performance.
         val skillTitleMap = mutableMapOf<Int, String>()
+        val rowTracker = SkillScanRowTracker()
         list.process(
             maxTimeMs = scanBudgetMs,
             keyExtractor = { entry ->
@@ -1167,12 +1207,18 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
             },
         ) { _, entry: ScrollListEntry ->
             // Process each entry bitmap found by the ScrollList.
-            val res: Pair<SkillListEntry, Point>? = onScrollListEntry(entry, skillTitleMap[entry.index])
+            val cachedTitle: String? = skillTitleMap[entry.index]
+            val res: Pair<SkillListEntry, Point>? = onScrollListEntry(entry, cachedTitle)
+            rowTracker.record(cachedTitle, res?.first?.name)
             // Fire the callback if provided.
             if (onEntry != null && res != null) onEntry.onEntryDetected(this, res.first, res.second) else false
         }
         lastScanTermination = list.lastTermination
-        MessageLog.i(TAG, "[SKILLS] Skill list scan finished: termination=$lastScanTermination, budget=${scanBudgetMs}ms, entries=${entries.count { !it.value.bIsVirtual }}.")
+        lastScanSkippedRowCount = rowTracker.unresolvedCount
+        MessageLog.i(
+            TAG,
+            "[SKILLS] Skill list scan finished: termination=$lastScanTermination, skippedRows=$lastScanSkippedRowCount, budget=${scanBudgetMs}ms, entries=${entries.count { !it.value.bIsVirtual }}.",
+        )
 
         return entries
     }

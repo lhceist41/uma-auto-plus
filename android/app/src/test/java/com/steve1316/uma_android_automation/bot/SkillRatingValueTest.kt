@@ -57,8 +57,14 @@ class SkillRatingValueTest {
         }
 
         /** A Late Surger, Medium, Turf trainee. */
-        private fun allows(filter: CareerEndTailFilter, style: RunningStyle?, distance: TrackDistance?, prefStyle: RunningStyle? = RunningStyle.LATE_SURGER) =
-            SkillPlan.knapsackTailAllows(filter, distance, style, emptyList(), null, TrackDistance.MEDIUM, prefStyle, TrackSurface.TURF)
+        private fun allows(
+            filter: CareerEndTailFilter,
+            style: RunningStyle?,
+            distance: TrackDistance?,
+            prefStyle: RunningStyle? = RunningStyle.LATE_SURGER,
+            skillSurface: TrackSurface? = null,
+            prefSurface: TrackSurface? = TrackSurface.TURF,
+        ) = SkillPlan.knapsackTailAllows(filter, distance, style, emptyList(), skillSurface, TrackDistance.MEDIUM, prefStyle, prefSurface)
 
         @Test
         fun `only the rank objective's career-end session widens the profile filter`() {
@@ -87,9 +93,21 @@ class SkillRatingValueTest {
         }
 
         @Test
-        fun `with the setting on an other-style skill is bought`() {
+        fun `by default the career-end tail keeps the track surface filter`() {
+            val tail = rankEnd(false, true)
+            assertFalse(allows(tail, null, null, skillSurface = TrackSurface.DIRT, prefSurface = TrackSurface.TURF), "Dirt skill rejected for a Turf trainee")
+            assertFalse(allows(tail, RunningStyle.LATE_SURGER, TrackDistance.MILE, skillSurface = TrackSurface.DIRT, prefSurface = TrackSurface.TURF))
+            assertTrue(allows(tail, RunningStyle.LATE_SURGER, TrackDistance.MILE, skillSurface = TrackSurface.TURF, prefSurface = TrackSurface.TURF))
+            assertTrue(allows(tail, null, TrackDistance.MILE, skillSurface = null, prefSurface = TrackSurface.TURF))
+            assertFalse(allows(tail, null, null, skillSurface = TrackSurface.TURF, prefSurface = TrackSurface.DIRT), "Turf skill rejected for a Dirt trainee")
+            assertTrue(allows(tail, null, null, skillSurface = TrackSurface.DIRT, prefSurface = null), "dual-surface / unrestricted allows Dirt")
+        }
+
+        @Test
+        fun `with the setting on an other-style or off-surface skill is bought`() {
             assertEquals(CareerEndTailFilter.ANY_SKILL, rankEnd(true, true))
             assertTrue(allows(rankEnd(true, true), RunningStyle.FRONT_RUNNER, TrackDistance.MILE))
+            assertTrue(allows(rankEnd(true, true), null, null, skillSurface = TrackSurface.DIRT, prefSurface = TrackSurface.TURF))
         }
 
         @Test

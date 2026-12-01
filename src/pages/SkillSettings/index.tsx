@@ -371,7 +371,7 @@ const SkillSettings = () => {
                             <CustomSelect
                                 searchId="preferred-track-surface"
                                 options={[
-                                    { value: "no_preference", label: "Any" },
+                                    { value: "no_preference", label: "Auto (Trainee Surface)" },
                                     { value: "turf", label: "Turf" },
                                     { value: "dirt", label: "Dirt" },
                                 ]}
@@ -379,13 +379,13 @@ const SkillSettings = () => {
                                 defaultValue={defaultSettings.skills.preferredTrackSurface}
                                 onValueChange={(value) => updateSkillsSetting("preferredTrackSurface", value)}
                                 label="Track Surface for Skills"
-                                description="Dictates which skills are considered for purchase based on the terrain."
+                                description="Controls which track-surface skills can be bought. Auto matches the trainee's dominant surface once aptitudes are read (leaving dual-surface ties or unread surfaces unrestricted)."
                                 placeholder="Select Track Surface"
                             />
                             <InfoContainer>
                                 <Text style={styles.infoDescription}>
-                                    As of 2026-02-19, there are no skills that only apply to the Turf surface type. The only track surface specific skills are ones for Dirt. So if you choose Dirt, all
-                                    skills will still be available for purchase. However if you choose Turf, then all the Dirt skills will be ignored.
+                                    Auto uses the trainee&apos;s higher surface aptitude once aptitudes are read, so turf trainees skip Dirt-only skills and dirt trainees skip Turf-only skills.
+                                    Choose Turf or Dirt to force one surface explicitly.
                                 </Text>
                             </InfoContainer>
                         </View>
@@ -404,7 +404,7 @@ const SkillSettings = () => {
                                 checked={skillSettings.careerEndBuyAnySkill}
                                 onCheckedChange={(checked) => updateSkillsSetting("careerEndBuyAnySkill", checked)}
                                 label="Buy Any Skill at Career End"
-                                description="With the Rank objective, the points left at the end of a career go to the skills that add the most to the rating. Off: only skills the trainee's running style can use, at any distance or surface. On: any skill, even ones the trainee can never use in a race."
+                                description="With the Rank objective, the points left at the end of a career go to the skills that add the most to the rating. Off: only skills the trainee's running style and track surface can use, at any distance. On: any skill, even ones the trainee can never use in a race."
                             />
                         </View>
                     </View>

@@ -153,15 +153,15 @@ internal enum class CareerEndTailFilter {
     /** The preset's running style, distance and surface. */
     PROFILE,
 
-    /** Any skill the trainee's running style can activate, at any distance or surface. */
+    /** Any skill the trainee's running style and track surface can activate, at any distance. */
     RUNNING_STYLE,
     ANY_SKILL,
 }
 
 /**
  * Only the rank objective's CAREER_COMPLETE session widens the profile filter: after the last race a skill no longer helps this career.
- * It keeps skills the running style can activate, since an off-distance or off-surface skill still fires when the veteran races there
- * (Team Trials lets the player pick); [anySkill] drops the style check too. An unknown running style keeps the profile filter.
+ * It keeps skills the running style and track surface can activate, since an off-distance skill still fires when the veteran races there
+ * (Team Trials lets the player pick); [anySkill] drops the style and surface checks too. An unknown running style keeps the profile filter.
  */
 internal fun careerEndTailFilter(objective: SkillSpendObjective, trigger: SkillCheckTrigger?, anySkill: Boolean, runningStyleKnown: Boolean): CareerEndTailFilter =
     when {

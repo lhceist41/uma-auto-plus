@@ -40,7 +40,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
     /** When true, skip the ◎ upgrade of a skill and buy only its ○ form, stretching the budget across more distinct skills. */
     private val skipDoubleCircleUpgrades = SettingsHelper.getBooleanSetting("skills", "skipDoubleCircleUpgrades", false)
 
-    /** When true, the rank objective's career-end tail may buy any skill for rating, not only skills the trainee's running style can activate. */
+    /** When true, the rank objective's career-end tail may buy any skill for rating, not only skills the trainee's running style and track surface can activate. */
     private val careerEndBuyAnySkill = SettingsHelper.getBooleanSetting("skills", "careerEndBuyAnySkill", false)
 
     /** The preferred track distance override for training. */
@@ -255,7 +255,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         ): Boolean =
             when (filter) {
                 CareerEndTailFilter.ANY_SKILL -> true
-                CareerEndTailFilter.RUNNING_STYLE -> matchesPreference(skillDistance, skillStyle, skillInferredStyles, skillSurface, null, prefStyle, null)
+                CareerEndTailFilter.RUNNING_STYLE -> matchesPreference(skillDistance, skillStyle, skillInferredStyles, skillSurface, null, prefStyle, prefSurface)
                 CareerEndTailFilter.PROFILE -> matchesPreference(skillDistance, skillStyle, skillInferredStyles, skillSurface, prefDistance, prefStyle, prefSurface)
             }
 
@@ -1404,7 +1404,12 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         val (preferredRunningStyle, preferredTrackDistance, preferredTrackSurface) = resolvePreferredAxes()
         val tailFilter = careerEndTailFilter(campaign.skillSpendObjective, sessionEffectiveTrigger, careerEndBuyAnySkill, preferredRunningStyle != null)
         when (tailFilter) {
-            CareerEndTailFilter.RUNNING_STYLE -> MessageLog.i(TAG, "[KNAPSACK] Career end with the rank objective: the tail may buy $preferredRunningStyle skills at any distance or surface.")
+            CareerEndTailFilter.RUNNING_STYLE ->
+                MessageLog.i(
+                    TAG,
+                    "[KNAPSACK] Career end with the rank objective: the tail may buy $preferredRunningStyle skills at any distance" +
+                        (preferredTrackSurface?.let { " on $it" } ?: "") + ".",
+                )
             CareerEndTailFilter.ANY_SKILL -> MessageLog.i(TAG, "[KNAPSACK] Career end with the rank objective: the tail may buy any skill by rating (setting on).")
             CareerEndTailFilter.PROFILE -> Unit
         }
