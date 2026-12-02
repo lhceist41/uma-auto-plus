@@ -1401,6 +1401,37 @@ class SkillPlanPurchasingTest {
             scrolledMidOverlap.record("D", "D")
             scrolledMidOverlap.endFrame()
             assertEquals(0, scrolledMidOverlap.unresolvedCount)
+
+            // A single decoded row Y between A and B resolves at most one of two adjacent prior unnamed failures X and Y,
+            // leaving the still-missing row X unresolved.
+            val singleSlotOneResolution = SkillScanRowTracker()
+            singleSlotOneResolution.record("A", "A")
+            singleSlotOneResolution.record(null, null, rawKey = "x")
+            singleSlotOneResolution.record(null, null, rawKey = "y")
+            singleSlotOneResolution.record("B", "B")
+            singleSlotOneResolution.endFrame()
+            singleSlotOneResolution.record("A", "A")
+            singleSlotOneResolution.record("Y", "Y", rawKey = "y")
+            singleSlotOneResolution.record("B", "B")
+            singleSlotOneResolution.endFrame()
+            assertEquals(1, singleSlotOneResolution.unresolvedCount)
+            assertEquals(setOf(UnnamedRowSignature(1, "A", null)), singleSlotOneResolution.unresolvedUnnamedRows)
+            assertTrue(singleSlotOneResolution.shouldRetryOverlap("x", null))
+            assertFalse(singleSlotOneResolution.shouldRetryOverlap("y", "Y"))
+
+            // Control: decoding both X and Y on the second frame resolves both unnamed failures.
+            val bothAdjacentDecoded = SkillScanRowTracker()
+            bothAdjacentDecoded.record("A", "A")
+            bothAdjacentDecoded.record(null, null, rawKey = "x")
+            bothAdjacentDecoded.record(null, null, rawKey = "y")
+            bothAdjacentDecoded.record("B", "B")
+            bothAdjacentDecoded.endFrame()
+            bothAdjacentDecoded.record("A", "A")
+            bothAdjacentDecoded.record("X", "X", rawKey = "x")
+            bothAdjacentDecoded.record("Y", "Y", rawKey = "y")
+            bothAdjacentDecoded.record("B", "B")
+            bothAdjacentDecoded.endFrame()
+            assertEquals(0, bothAdjacentDecoded.unresolvedCount)
         }
 
         @Test
