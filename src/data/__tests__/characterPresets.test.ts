@@ -1548,9 +1548,18 @@ describe("Twin Turbo presets", () => {
         const byTurn = [...planned].sort((a, b) => a.turnNumber - b.turnNumber)
         expect(planned.map((r) => r.priority)).toEqual(byTurn.map((_, i) => i + 1))
         expect(planned).toEqual(byTurn)
+        // Turn 57 goal (turns 43 to 57 window): place top 3 in 3 G3 or higher races; plan at least 3 with margin before turn 57.
+        const t57WindowGraded = planned.filter(
+            (r) => r.turnNumber >= 43 && r.turnNumber < 57 && ["G1", "G2", "G3"].includes(entry(r).grade),
+        )
+        expect(t57WindowGraded.length).toBeGreaterThanOrEqual(4)
+        for (let i = 1; i < byTurn.length; i++) {
+            expect(byTurn[i].turnNumber - byTurn[i - 1].turnNumber).toBeGreaterThanOrEqual(2)
+        }
         for (const p of all.filter((x) => x.scenario !== "URA Finale")) {
             expect(p.settings.racing!.enableRacingPlan).toBe(false)
             expect(p.settings.racing!.racingPlan).toBe("")
+            expect(p.settings.racing!.preferredGrades).toEqual(expect.arrayContaining(["G1", "G2", "G3"]))
         }
     })
 

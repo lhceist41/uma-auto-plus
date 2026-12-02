@@ -939,9 +939,10 @@ export const trainerAdvisories: Record<string, { recommended?: string[]; avoid?:
         recommended: [],
     },
     "Twin Turbo": {
-        // Turf=A, Mile=A/Medium=A, Front=A (Pace/Late/End=G, Sprint=G, Long=E); Speed +30%. Sparse 5-race goal chain with
-        // a t29 5000-fan goal and a t72 Arima Kinen 25000-fan entry gate; URA ships a curated Mile/Medium G1 plan that clears
-        // both gates and hits her Satsuki Sho and Japanese Derby secret events while fencing off Sprint=G and Long=E.
+        // Turf=A, Mile=A/Medium=A, Front=A (Pace/Late/End=G, Sprint=G, Long=E); Speed +30%. 5-race mandatory chain plus a
+        // t29 5000-fan goal, a t57 "top 3 in 3 G3 or higher races" goal (turns 43-57 window), and a t72 Arima Kinen 25000-fan
+        // entry gate; URA ships an 8-race Mile/Medium G1/G2 plan clearing all three plus her Satsuki Sho and Japanese Derby
+        // secret events, while Unity Cup and Grand Concert rely on Racing.kt's trophy-criteria detector on Turf Mile/Medium G3+.
         recommended: [],
     },
 }
@@ -72087,7 +72088,8 @@ const basePresets: CharacterPreset[] = [
         },
     },
     // Twin Turbo [Turbo Engine! Full Throttle!] (card 106601, 1-star, 2026-12-01 Global): Turf A / Dirt F, Sprint G / Mile A / Medium A / Long E,
-    // Front A / Pace G / Late G / End G; growth Speed +30%. Sparse 5-race mandatory chain plus a t29 5000-fan goal and t72 Arima Kinen (25000 fans).
+    // Front A / Pace G / Late G / End G; growth Speed +30%. 5-race mandatory chain plus a t29 5000-fan goal, a t57 "top 3 in 3 G3 or higher races"
+    // goal (turns 43-57 window), and t72 Arima Kinen (25000 fans).
     // Heavy Stamina targets and double gold recovery (Swinging Maestro + Restless) offset the stamina drain on her unique and Givin' It 1000%.
     {
         name: "Twin Turbo",
@@ -72117,9 +72119,10 @@ const basePresets: CharacterPreset[] = [
                 skipSummerTrainingForAgenda: false,
                 selectedUserAgenda: "Agenda 1",
                 customAgendaTitle: "",
-                // Curated Turf Mile/Medium G1 agenda (mandatory mode): Asahi Hai clears the t29 5000-fan goal;
+                // Curated Turf Mile/Medium G1/G2 agenda (mandatory mode): Asahi Hai clears the t29 5000-fan goal;
                 // Satsuki Sho and Japanese Derby hit her optional secret events and clear the t72 Arima Kinen 25000-fan gate;
-                // Classic/Senior Tenno Sho Autumn and Osaka Hai add on-aptitude G1 fans without bordering any mandatory turn.
+                // Classic Tenno Sho Autumn, Mile Championship, Nakayama Kinen, and Osaka Hai give 4 spaced G3+ entries in turns
+                // 43-56 to clear the t57 "top 3 in 3 G3 or higher races" goal with 1 race of margin; Senior Tenno Sho Autumn adds G1 fans.
                 enableRacingPlan: true,
                 enableMandatoryRacingPlan: true,
                 racingPlan: JSON.stringify([
@@ -72127,8 +72130,10 @@ const basePresets: CharacterPreset[] = [
                     { raceName: "Satsuki Sho", date: "Classic Class April, First Half", priority: 2, turnNumber: 31 },
                     { raceName: "Tokyo Yushun (Japanese Derby)", date: "Classic Class May, Second Half", priority: 3, turnNumber: 34 },
                     { raceName: "Tenno Sho (Autumn)", date: "Classic Class October, Second Half", priority: 4, turnNumber: 44 },
-                    { raceName: "Osaka Hai", date: "Senior Class March, Second Half", priority: 5, turnNumber: 54 },
-                    { raceName: "Tenno Sho (Autumn)", date: "Senior Class October, Second Half", priority: 6, turnNumber: 68 },
+                    { raceName: "Mile Championship", date: "Classic Class November, Second Half", priority: 5, turnNumber: 46 },
+                    { raceName: "Nakayama Kinen", date: "Senior Class February, Second Half", priority: 6, turnNumber: 52 },
+                    { raceName: "Osaka Hai", date: "Senior Class March, Second Half", priority: 7, turnNumber: 54 },
+                    { raceName: "Tenno Sho (Autumn)", date: "Senior Class October, Second Half", priority: 8, turnNumber: 68 },
                 ]),
                 minFansThreshold: 0,
                 preferredTerrain: "Turf",
