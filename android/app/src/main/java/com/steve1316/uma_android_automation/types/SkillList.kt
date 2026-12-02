@@ -279,7 +279,7 @@ internal class SkillScanRowTracker {
                     isOverlapRetry,
                     isOverlapRetry,
                     assignedPosition,
-                    consumedAtRecord = resolvedNamedFailure || alreadySeen,
+                    consumedAtRecord = resolvedNamedFailure,
                 ),
             )
         } else if (isObtained) {
