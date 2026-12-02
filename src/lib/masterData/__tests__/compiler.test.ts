@@ -6,6 +6,7 @@ import { join } from "node:path"
 import process from "node:process"
 import { compileMasterData } from "../compiler.ts"
 import { createMasterDataReader } from "../reader.ts"
+import { COMPILER_VERSION } from "../types.ts"
 import type { RawFamily, RawInput, MasterDataManifest } from "../types.ts"
 
 // Jest runs with cwd = repo root (jest.config.js lives there). import.meta is unavailable under the
@@ -457,6 +458,8 @@ describe("real committed dataset", () => {
         const normalized = text.replace(/\r\n/g, "\n")
         const manifest = JSON.parse(readFileSync(join(DATA_DIR, "compiled/manifest.json"), "utf8")) as MasterDataManifest
         const source = manifest.source.find((entry) => entry.family === "supports")
+        expect(COMPILER_VERSION).toBe("1.0.1")
+        expect(manifest.compiler.version).toBe(COMPILER_VERSION)
         expect(source?.sha256).toBe(createHash("sha256").update(normalized, "utf8").digest("hex"))
         expect(source?.recordCount).toBe(Object.keys(JSON.parse(normalized)).length)
     })

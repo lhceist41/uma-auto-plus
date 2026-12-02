@@ -1,12 +1,12 @@
 {
   "manifestSchemaVersion": 1,
   "compiler": {
-    "version": "1.0.0",
+    "version": "1.0.1",
     "normalizationVersion": 1,
     "skillsSchemaVersion": 1,
     "racesSchemaVersion": 1
   },
-  "fingerprint": "dbd3dbebf2f59e71cab4d791f5cf96b10199a0db0fcc24414429c04ae2e13f8c",
+  "fingerprint": "f862645d0e50a5f871ee0ac97b1e889fa0c4271df55ce8cc0cb4d2c94d8c53d5",
   "knownProvenance": {
     "generator": "scripts/data-scraper",
     "recordedSourceVersion": null,

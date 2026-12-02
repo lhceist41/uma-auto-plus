@@ -14,7 +14,7 @@ export const RACES_SCHEMA_VERSION = 1
  * Compiler implementation identity, recorded in the manifest. A hand-maintained constant, not a git SHA,
  * so a normal compile never requires git to be installed (Part A). Bump on any change to compiled output.
  */
-export const COMPILER_VERSION = "1.0.0"
+export const COMPILER_VERSION = "1.0.1"
 /** Normalization identity: the field-mapping/sorting rules. Part of the deterministic fingerprint. */
 export const NORMALIZATION_VERSION = 1
 
@@ -31,12 +31,12 @@ export const EXIT_STALE = 3
 /** The six authoritative raw families. Only skills + races are compiled; all six are integrity-checked. */
 export type RawFamily = "skills" | "races" | "characters" | "supports" | "scenarios" | "objectives"
 
-/** One raw input file, as read by the CLI and handed to the pure compiler (exact bytes preserved for hashing). */
+/** One raw input file, as read by the CLI and handed to the pure compiler (LF-normalized before hashing). */
 export interface RawInput {
     family: RawFamily
     /** Normalized repository-relative path, e.g. `src/data/skills.json`. */
     path: string
-    /** Exact file contents (used verbatim for the SHA256; never reformatted). */
+    /** Raw file contents as read from disk (line endings are normalized to LF before the SHA256; never reformatted). */
     bytes: string
 }
 
