@@ -73,6 +73,10 @@ class DebugTestGateTest {
                 val body = startModule.substring(start, end)
                 assertTrue(body.contains("runOnUiThread"), "$fnName must show its AlertDialog on the UI thread:\n$body")
                 assertTrue(
+                    body.contains("activity.isFinishing || activity.isDestroyed"),
+                    "$fnName must skip showing an AlertDialog if the activity is finishing or destroyed:\n$body",
+                )
+                assertTrue(
                     !body.contains("AlertDialog.Builder(this.reactApplicationContext.currentActivity)"),
                     "$fnName must pass a non-null local activity into AlertDialog.Builder:\n$body",
                 )
@@ -143,6 +147,37 @@ class DebugTestGateTest {
                 assertEquals(false, DebugTestGate.isPending())
                 val thirdToken = DebugTestGate.prepare(payload)
                 assertTrue(thirdToken.isNotBlank())
+            } finally {
+                DebugTestGate.cancel()
+                DebugTestGate.finish()
+            }
+        }
+
+        @Test
+        fun `stopForLostCapture revokes a pending launch when capture stops before the overlay starts a session`() {
+            val payload =
+                org.json.JSONObject()
+                    .put("key", org.json.JSONObject.NULL)
+                    .put("scenario", "URA Finale")
+                    .put("veteranRosterScanLimit", 0)
+                    .put("veteranRosterScanEvidence", false)
+                    .put("veteranInspirationScanLimit", 0)
+                    .put("veteranInspirationScanStartIndex", 0)
+                    .toString()
+            try {
+                DebugTestGate.cancel()
+                DebugTestGate.finish()
+                val token = DebugTestGate.prepare(payload)
+                DebugTestGate.start(token)
+                assertTrue(DebugTestGate.isPending())
+
+                // Capture stopped from the notification before the overlay button started a session.
+                StartModule.stopForLostCapture()
+                assertEquals(false, DebugTestGate.isPending())
+
+                // The next Start press must be able to prepare cleanly instead of seeing "already pending".
+                val nextToken = DebugTestGate.prepare(payload)
+                assertTrue(nextToken.isNotBlank())
             } finally {
                 DebugTestGate.cancel()
                 DebugTestGate.finish()

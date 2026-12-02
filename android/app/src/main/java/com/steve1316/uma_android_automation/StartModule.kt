@@ -103,6 +103,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          * flag before logging, and logs with android.util.Log so a blocked message log cannot delay the stop.
          */
         internal fun stopForLostCapture() {
+            DebugTestGate.revokePending()
             if (!shouldStopForLostCapture(sessionActive.get(), queueStopRequested)) return
             queueStopRequested = true
             Log.w(TAG, "[STOP] Screen capture stopped while the bot was running (for example the notification's Stop). Stopping the run.")
@@ -1628,6 +1629,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             Log.d(TAG, "Application is missing overlay permission.")
             val activity = this.reactApplicationContext.currentActivity
             activity?.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 val builder = AlertDialog.Builder(activity)
                 builder.setTitle(R.string.overlay_disabled)
                 builder.setMessage(R.string.overlay_disabled_message)
@@ -1672,6 +1674,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         // The dialog provides options to navigate to App Info or Accessibility Settings to complete the setup.
         val activity = this.reactApplicationContext.currentActivity
         activity?.runOnUiThread {
+            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
             AlertDialog.Builder(activity).apply {
                 setTitle(R.string.accessibility_disabled)
                 setMessage(
@@ -1719,6 +1722,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
 
         val activity = this.reactApplicationContext.currentActivity
         activity?.runOnUiThread {
+            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
             AlertDialog.Builder(activity).apply {
                 setTitle(R.string.battery_optimization_title)
                 setMessage(R.string.battery_optimization_message)
