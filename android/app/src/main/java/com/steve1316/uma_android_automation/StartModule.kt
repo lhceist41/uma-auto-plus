@@ -95,7 +95,32 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
 
         private const val SAVE_FILE_REQUEST = 4207
 
+        /** Launch token awaiting the MediaProjection permission prompt result. */
+        private val pendingProjectionLaunchToken = java.util.concurrent.atomic.AtomicReference<String?>(null)
+
+        /** Launch token that actually started the currently armed MediaProjectionService. */
+        private val captureLaunchToken = java.util.concurrent.atomic.AtomicReference<String?>(null)
+
         internal fun isSessionActive(): Boolean = sessionActive.get()
+
+        @PublishedApi
+        internal fun setPendingProjectionLaunchToken(token: String?) {
+            pendingProjectionLaunchToken.set(token)
+        }
+
+        @PublishedApi
+        internal fun clearPendingProjectionLaunchToken(token: String) {
+            pendingProjectionLaunchToken.compareAndSet(token, null)
+        }
+
+        internal fun markProjectionStartedForLaunch(token: String?) {
+            captureLaunchToken.set(token)
+        }
+
+        internal fun clearProjectionLaunchTokens() {
+            pendingProjectionLaunchToken.set(null)
+            captureLaunchToken.set(null)
+        }
 
         /**
          * Requests the same stop as [stop] when screen capture ends under a running session, so the
@@ -103,7 +128,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          * flag before logging, and logs with android.util.Log so a blocked message log cannot delay the stop.
          */
         internal fun stopForLostCapture() {
-            DebugTestGate.revokePending()
+            captureLaunchToken.getAndSet(null)?.let { DebugTestGate.revoke(it) }
             if (!shouldStopForLostCapture(sessionActive.get(), queueStopRequested)) return
             queueStopRequested = true
             Log.w(TAG, "[STOP] Screen capture stopped while the bot was running (for example the notification's Stop). Stopping the run.")
@@ -1068,6 +1093,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         StartModule.reactContext = reactContext
         StartModule.reactContext?.addActivityEventListener(this)
         // A request acknowledged by a previous JS instance can no longer be revoked from the UI.
+        clearProjectionLaunchTokens()
         DebugTestGate.revokePending()
         Log.d(TAG, "StartModule is now initialized.")
     }
@@ -1112,10 +1138,13 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             return
         }
         if (requestCode == 100 && (resultCode != Activity.RESULT_OK || data == null)) {
+            setPendingProjectionLaunchToken(null)
             DebugTestGate.cancel()
             return
         }
         if (requestCode == 100 && resultCode == Activity.RESULT_OK) {
+            // Associate this capture service instance with the launch token that opened the prompt.
+            markProjectionStartedForLaunch(pendingProjectionLaunchToken.getAndSet(null))
             // Start up the MediaProjection service after the user accepts the onscreen prompt.
             reactContext?.startService(
                 MediaProjectionService.getStartIntent(reactContext!!, resultCode, data!!),
@@ -1175,15 +1204,18 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             logStartError("[DEBUG-TEST] Launch request rejected", e)
             return false
         }
+        setPendingProjectionLaunchToken(launchId)
         return try {
             if (checkReady()) {
                 launch()
                 true
             } else {
+                clearPendingProjectionLaunchToken(launchId)
                 DebugTestGate.cancel()
                 false
             }
         } catch (t: Throwable) {
+            clearPendingProjectionLaunchToken(launchId)
             DebugTestGate.cancel()
             logStartError("[START] Start aborted due to unexpected error.", t)
             false
@@ -1230,6 +1262,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             // Before the foundation's settings helper opens the file: its default error handler
             // deletes a corrupt database outright. Repair only ever happens at process start.
             if (!SettingsDatabase.checkBeforeStart(context)) {
+                clearPendingProjectionLaunchToken(launchId)
                 refuseStartForDatabase()
                 DebugTestGate.cancel()
                 return
@@ -1298,7 +1331,10 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         ctx.startActivityForResult(screenCaptureIntent, 100, null)
                     }
                 },
-                cancelGate = { DebugTestGate.cancel() },
+                cancelGate = {
+                    setPendingProjectionLaunchToken(null)
+                    DebugTestGate.cancel()
+                },
             )
         if (!launched) {
             Log.e(TAG, "[START] Could not open screen-capture permission prompt (no active Activity); cancelled pending launch.")
@@ -1307,6 +1343,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
 
     /** Unregister this module with EventBus and then stops the MediaProjection service. */
     private fun stopProjection() {
+        clearProjectionLaunchTokens()
         EventBus.getDefault().unregister(this)
         Log.d(TAG, "Event Bus unregistered for StartModule")
         reactContext?.startService(MediaProjectionService.getStopIntent(reactContext!!))

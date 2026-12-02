@@ -226,7 +226,7 @@ class DebugTestGateTest {
         }
 
         @Test
-        fun `stopForLostCapture revokes a pending launch when capture stops before the overlay starts a session`() {
+        fun `stopForLostCapture revokes only the pending launch of the session that lost capture`() {
             val payload =
                 org.json.JSONObject()
                     .put("key", org.json.JSONObject.NULL)
@@ -239,18 +239,51 @@ class DebugTestGateTest {
             try {
                 DebugTestGate.cancel()
                 DebugTestGate.finish()
-                val token = DebugTestGate.prepare(payload)
-                DebugTestGate.start(token)
+                StartModule.clearProjectionLaunchTokens()
+
+                // Capture stopped from the notification for token1 before the overlay started a session.
+                val token1 = DebugTestGate.prepare(payload)
+                DebugTestGate.start(token1)
+                StartModule.markProjectionStartedForLaunch(token1)
                 assertTrue(DebugTestGate.isPending())
 
-                // Capture stopped from the notification before the overlay button started a session.
                 StartModule.stopForLostCapture()
                 assertEquals(false, DebugTestGate.isPending())
 
-                // The next Start press must be able to prepare cleanly instead of seeing "already pending".
-                val nextToken = DebugTestGate.prepare(payload)
-                assertTrue(nextToken.isNotBlank())
+                // Quick Stop then Start: a late "Not Running" after stopProjection cleared token1 must not revoke token2.
+                val stoppedToken = DebugTestGate.prepare(payload)
+                DebugTestGate.start(stoppedToken)
+                StartModule.markProjectionStartedForLaunch(stoppedToken)
+                DebugTestGate.cancel()
+                StartModule.clearProjectionLaunchTokens()
+
+                val token2 = DebugTestGate.prepare(payload)
+                DebugTestGate.start(token2)
+                assertTrue(DebugTestGate.isPending())
+
+                StartModule.stopForLostCapture()
+                assertTrue(DebugTestGate.isPending(), "Late Not Running from the prior capture must not revoke the new Start request")
+                assertTrue(DebugTestGate.revoke(token2), "New Start token must remain intact until explicitly revoked or consumed")
+
+                // Even if the prior capture token was still recorded when a newer Start replaced the gate, revoke(oldToken) leaves token3 untouched.
+                val token3 = DebugTestGate.prepare(payload)
+                DebugTestGate.start(token3)
+                StartModule.markProjectionStartedForLaunch(stoppedToken)
+                StartModule.stopForLostCapture()
+                assertTrue(DebugTestGate.isPending(), "Revoking a stale capture token must leave the newer Start request pending")
+                assertTrue(DebugTestGate.revoke(token3))
+
+                // Wiring check: stopForLostCapture uses token-scoped revoke, never unconditional revokePending.
+                val stopStart = startModule.indexOf("internal fun stopForLostCapture()")
+                val stopEnd = startModule.indexOf("\n        }", stopStart)
+                assertTrue(stopStart >= 0 && stopEnd > stopStart)
+                val stopBody = startModule.substring(stopStart, stopEnd)
+                assertTrue(stopBody.contains("DebugTestGate.revoke("), "stopForLostCapture must revoke only the lost capture's token:\n$stopBody")
+                assertTrue(!stopBody.contains("DebugTestGate.revokePending()"), "stopForLostCapture must not call bare revokePending():\n$stopBody")
+                assertTrue(startModule.contains("markProjectionStartedForLaunch(pendingProjectionLaunchToken.getAndSet(null))"))
+                assertTrue(startModule.contains("clearProjectionLaunchTokens()"))
             } finally {
+                StartModule.clearProjectionLaunchTokens()
                 DebugTestGate.cancel()
                 DebugTestGate.finish()
             }
