@@ -483,20 +483,21 @@ class GameDateTest {
         }
 
         @Test
-        fun `pre-debut dates are exact only when remaining turns are positive and mark zero or failed reads inexact`() {
-            for (remainingTurns in 11 downTo 1) {
+        fun `pre-debut dates stay exact for positive turns and debut race day 0 while marking failed reads inexact`() {
+            for (remainingTurns in 11 downTo 0) {
                 val expectedTurn = 12 - remainingTurns
                 val parsed = GameDate.parsePreDebutDate(remainingTurns)
                 assertEquals(expectedTurn, parsed.day, "remainingTurns=$remainingTurns")
-                assertTrue(parsed.lastUpdateDayExact, "Pre-Debut turn $expectedTurn must be exact")
+                assertTrue(parsed.lastUpdateDayExact, "Pre-Debut turn $expectedTurn (remainingTurns=$remainingTurns) must be exact")
 
                 val live = GameDate(day = 1)
                 assertTrue(live.applyParsedDay(parsed.day, exact = parsed.lastUpdateDayExact))
                 assertEquals(expectedTurn, live.day.takeIf { live.lastUpdateDayExact })
 
+                val stopAtLabel = if (expectedTurn == 12) "Junior Year Late Jun" else "Junior Year Early Mar"
                 val msg =
                     com.steve1316.uma_android_automation.bot.stopAtDateNotificationMessage(
-                        stopAtDate = "Junior Year Early Mar",
+                        stopAtDate = stopAtLabel,
                         targetDay = expectedTurn,
                         currentDay = live.day,
                         exactTurnKnown = live.lastUpdateDayExact,
@@ -504,14 +505,16 @@ class GameDateTest {
                 assertTrue(msg.contains("Turn $expectedTurn"), msg)
                 assertFalse(msg.contains("at the finals"), msg)
                 assertFalse(msg.contains("finale turn could not be read"), msg)
+                assertFalse(msg.contains("exact pre-debut turn could not be read"), msg)
             }
 
-            // Failed read (-1) or zero remaining turns (including Grand Concert pre-debut) keeps day 12
-            // so stop decisions stay unchanged, but is marked inexact so Turn 12 is not reported as exact.
-            for (inexactRemaining in listOf(0, -1)) {
-                val parsed = GameDate.parsePreDebutDate(inexactRemaining)
-                assertEquals(12, parsed.day, "remainingTurns=$inexactRemaining")
-                assertFalse(parsed.lastUpdateDayExact, "remainingTurns=$inexactRemaining must not be marked exact")
+            // Failed read (-1, including Grand Concert pre-debut where determineTurnsRemainingBeforeNextGoal
+            // returns -1) keeps day 12 so stop decisions stay unchanged, but is marked inexact so Turn 12
+            // is not reported as an exact read.
+            for (failedRemaining in listOf(-1, -2)) {
+                val parsed = GameDate.parsePreDebutDate(failedRemaining)
+                assertEquals(12, parsed.day, "remainingTurns=$failedRemaining")
+                assertFalse(parsed.lastUpdateDayExact, "remainingTurns=$failedRemaining must not be marked exact")
 
                 val live = GameDate(day = 1)
                 assertTrue(live.applyParsedDay(parsed.day, exact = parsed.lastUpdateDayExact))

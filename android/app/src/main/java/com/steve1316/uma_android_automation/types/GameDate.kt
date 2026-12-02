@@ -215,14 +215,19 @@ class GameDate {
 
         /**
          * Computes the Pre-Debut [GameDate] from remaining turns until Debut (turns 1-12).
-         * Marks the day exact only when [remainingTurns] > 0; a failed read (-1) or 0
-         * (including Grand Concert pre-debut where no countdown exists) keeps day 12 for
-         * existing stop logic without claiming an exact Turn 12 read.
+         * Marks the day exact when [remainingTurns] >= 0 (11 down to 1 for turns 1-11, and 0 for a
+         * genuine Race Day read on the debut turn). A failed read (-1, including Grand Concert
+         * pre-debut where [CustomImageUtils.determineTurnsRemainingBeforeNextGoal] returns -1)
+         * keeps day 12 for existing stop logic without claiming an exact Turn 12 read.
          */
         internal fun parsePreDebutDate(remainingTurns: Int): GameDate {
-            if (remainingTurns <= 0) {
-                // Turn 12 is the Debut race (Junior Year Late June); not exact because failed reads (-1) and Grand Concert pre-debut also land here.
+            if (remainingTurns < 0) {
+                // Failed read (-1, including Grand Concert pre-debut): keep day 12 for stop logic without claiming an exact Turn 12 read.
                 return GameDate(DateYear.JUNIOR, DateMonth.JUNE, DatePhase.LATE).apply { lastUpdateDayExact = false }
+            }
+            if (remainingTurns == 0) {
+                // Genuine Race Day read on the debut turn (Junior Year Late June, Turn 12).
+                return GameDate(DateYear.JUNIOR, DateMonth.JUNE, DatePhase.LATE).apply { lastUpdateDayExact = true }
             }
             val turnsInPreDebut = 12
             val currTurn = (turnsInPreDebut - remainingTurns).coerceIn(1, 11)
