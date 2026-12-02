@@ -77,6 +77,7 @@ class SkillEvolutionTest {
         private val pages: MutableList<MutableList<FakeBlock>>,
         private val readableCards: Boolean = true,
         private val hasFollowUpConfirm: Boolean = false,
+        private val confirmCloseDelayFrames: Int = 0,
     ) : SkillEvolutionDevice {
         data class FakeBlock(
             val skillName: String,
@@ -89,6 +90,8 @@ class SkillEvolutionTest {
         var currentPage = 0
         var dialogOpen = true
         var followUpOpen = false
+        var remainingCloseDelayFrames = 0
+        var totalWaitSeconds = 0.0
         val taps = mutableListOf<Triple<Double, Double, String>>()
         var confirmTaps = 0
         var followUpTaps = 0
@@ -98,6 +101,13 @@ class SkillEvolutionTest {
         private fun allSelected(): Boolean = pages.flatten().all { it.selectedOption || it.selectedDontEvolve }
 
         override fun captureFrame(): SkillEvolutionFrame {
+            if (remainingCloseDelayFrames > 0) {
+                remainingCloseDelayFrames--
+                if (remainingCloseDelayFrames == 0) {
+                    dialogOpen = false
+                    if (hasFollowUpConfirm) followUpOpen = true
+                }
+            }
             if (!dialogOpen) {
                 return SkillEvolutionFrame(
                     isSkillEvolutionDialog = false,
@@ -147,8 +157,13 @@ class SkillEvolutionTest {
         override fun tapConfirm(): Boolean {
             confirmTaps++
             if (allSelected()) {
-                dialogOpen = false
-                if (hasFollowUpConfirm) followUpOpen = true
+                if (confirmCloseDelayFrames > 0) {
+                    // Add 1 so N captures see the dialog still open and capture N+1 sees it closed.
+                    remainingCloseDelayFrames = confirmCloseDelayFrames + 1
+                } else {
+                    dialogOpen = false
+                    if (hasFollowUpConfirm) followUpOpen = true
+                }
             }
             return true
         }
@@ -171,7 +186,9 @@ class SkillEvolutionTest {
             return true
         }
 
-        override fun waitSeconds(seconds: Double) {}
+        override fun waitSeconds(seconds: Double) {
+            totalWaitSeconds += seconds
+        }
 
         var stopRequested = false
 
@@ -405,6 +422,34 @@ class SkillEvolutionTest {
             assertEquals(SkillEvolutionOutcome.LeftDialog, outcome)
             assertTrue(device.taps.isEmpty())
             assertEquals(0, device.confirmTaps)
+        }
+
+        @Test
+        fun `delayed close after Confirm waits through server latency and succeeds`() {
+            val device =
+                FakeSkillEvolutionDevice(
+                    pages = mutableListOf(mutableListOf(FakeSkillEvolutionDevice.FakeBlock("Glittering Star", optionY = 500.0, dontEvolveY = 720.0))),
+                    confirmCloseDelayFrames = 14,
+                )
+            val outcome = SkillEvolutionRunner.resolve(device) {}
+            assertEquals(SkillEvolutionOutcome.Confirmed, outcome)
+            assertEquals(1, device.confirmTaps)
+            assertTrue(device.totalWaitSeconds >= 7.0, "Expected >= 7s wait, got ${device.totalWaitSeconds}")
+        }
+
+        @Test
+        fun `dialog stuck open after Confirm fails after roughly ten seconds of bounded polling`() {
+            val device =
+                FakeSkillEvolutionDevice(
+                    pages = mutableListOf(mutableListOf(FakeSkillEvolutionDevice.FakeBlock("Glittering Star", optionY = 500.0, dontEvolveY = 720.0))),
+                    confirmCloseDelayFrames = 100,
+                )
+            val outcome = SkillEvolutionRunner.resolve(device) {}
+            assertTrue(outcome is SkillEvolutionOutcome.Failed, "Expected failure, got $outcome")
+            assertEquals(1, device.confirmTaps)
+            // Initial option tap (0.6s) + post-Confirm wait (~10s).
+            val postConfirmWait = device.totalWaitSeconds - 0.6
+            assertTrue(postConfirmWait in 9.5..11.5, "Expected ~10s post-Confirm wait, got $postConfirmWait")
         }
     }
 

@@ -374,7 +374,8 @@ internal fun analyzeSkillEvolutionFrame(
 internal object SkillEvolutionRunner {
     private const val MAX_SCROLLS = 6
     private const val MAX_STEPS = 24
-    private const val FOLLOW_UP_POLLS = 4
+    // 0.8s initial pause + 19 * 0.5s = 10.3s max wait for server response after Confirm.
+    private const val FOLLOW_UP_POLLS = 19
 
     fun resolve(device: SkillEvolutionDevice, log: (String) -> Unit): SkillEvolutionOutcome {
         var fallbackMode = false
