@@ -547,6 +547,7 @@ object DialogObjects {
             DialogSessionVerificationError,
             DialogShop,
             DialogSkillDetails,
+            DialogSkillEvolution,
             DialogSkillListConfirmation,
             DialogSkillListConfirmExit,
             DialogSkillsLearned,
@@ -1735,6 +1736,19 @@ object DialogSkillDetails : DialogInterface {
     override val buttons: List<BaseComponentInterface> =
         listOf(
             ButtonClose,
+        )
+}
+
+/** Post-career Skill Evolution dialog (game 1.36.0+): Cancel and Confirm (enabled once every evolvable skill has a selection). */
+object DialogSkillEvolution : DialogInterface {
+    override val name: String = "skill_evolution"
+    override val title: String = "Skill Evolution"
+    override val closeButton: BaseComponentInterface = ButtonCancel
+    override val okButton: BaseComponentInterface = ButtonConfirm
+    override val buttons: List<BaseComponentInterface> =
+        listOf(
+            ButtonCancel,
+            ButtonConfirm,
         )
 }
 

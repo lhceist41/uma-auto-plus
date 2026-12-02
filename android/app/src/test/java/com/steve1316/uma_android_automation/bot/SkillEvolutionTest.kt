@@ -1,0 +1,435 @@
+package com.steve1316.uma_android_automation.bot
+
+import com.steve1316.uma_android_automation.components.ButtonCancel
+import com.steve1316.uma_android_automation.components.ButtonConfirm
+import com.steve1316.uma_android_automation.components.DialogObjects
+import com.steve1316.uma_android_automation.components.DialogSkillEvolution
+import com.steve1316.uma_android_automation.components.DialogUtils
+import com.steve1316.uma_android_automation.utils.SparkPixelSampler
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.DisplayName
+import org.junit.jupiter.api.Nested
+import org.junit.jupiter.api.Test
+import java.io.File
+import kotlin.math.abs
+
+@DisplayName("Skill Evolution dialog")
+class SkillEvolutionTest {
+    private val white = rgb(248, 248, 248)
+    private val green = rgb(120, 200, 20)
+    private val grey = rgb(175, 175, 175)
+    private val orange = rgb(245, 185, 70)
+    private val pink = rgb(245, 170, 210)
+
+    private fun rgb(r: Int, g: Int, b: Int): Int = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+
+    private fun canvas(width: Int = 1080, height: Int = 1920, fill: Int = white): IntArray = IntArray(width * height) { fill }
+
+    private fun fillRect(buf: IntArray, width: Int, height: Int, x0: Int, y0: Int, x1: Int, y1: Int, color: Int) {
+        val sx0 = x0.coerceIn(0, width - 1)
+        val sx1 = x1.coerceIn(0, width - 1)
+        val sy0 = y0.coerceIn(0, height - 1)
+        val sy1 = y1.coerceIn(0, height - 1)
+        for (y in sy0..sy1) {
+            val row = y * width
+            for (x in sx0..sx1) buf[row + x] = color
+        }
+    }
+
+    private fun samplerOf(buf: IntArray, width: Int): SparkPixelSampler = SparkPixelSampler { x, y -> buf[y * width + x] }
+
+    private fun drawBlock(
+        buf: IntArray,
+        width: Int,
+        height: Int,
+        topY: Int,
+        optionCount: Int,
+        selectedOptionIndex: Int? = null,
+        dontEvolveSelected: Boolean = false,
+    ): List<Int> {
+        // Current skill orange card.
+        fillRect(buf, width, height, 120, topY, 960, topY + 95, orange)
+        // Green down arrows centred below the current skill.
+        fillRect(buf, width, height, 495, topY + 110, 585, topY + 145, green)
+        val optionCenters = mutableListOf<Int>()
+        var y = topY + 165
+        for (i in 0 until optionCount) {
+            fillRect(buf, width, height, 240, y, 950, y + 95, pink)
+            val cy = y + 48
+            optionCenters += cy
+            if (selectedOptionIndex == i) {
+                fillRect(buf, width, height, 155, cy - 18, 191, cy + 18, green)
+            }
+            y += 115
+        }
+        // "Don't evolve" row at the end of the block.
+        val dontCy = y + 40
+        if (dontEvolveSelected) {
+            fillRect(buf, width, height, 155, dontCy - 18, 191, dontCy + 18, green)
+        }
+        optionCenters += dontCy
+        return optionCenters
+    }
+
+    private class FakeSkillEvolutionDevice(
+        private val pages: MutableList<MutableList<FakeBlock>>,
+        private val readableCards: Boolean = true,
+        private val hasFollowUpConfirm: Boolean = false,
+    ) : SkillEvolutionDevice {
+        data class FakeBlock(
+            val skillName: String,
+            val optionY: Double,
+            val dontEvolveY: Double,
+            var selectedOption: Boolean = false,
+            var selectedDontEvolve: Boolean = false,
+        )
+
+        var currentPage = 0
+        var dialogOpen = true
+        var followUpOpen = false
+        val taps = mutableListOf<Triple<Double, Double, String>>()
+        var confirmTaps = 0
+        var followUpTaps = 0
+        var scrollDowns = 0
+        var scrollToTops = 0
+
+        private fun allSelected(): Boolean = pages.flatten().all { it.selectedOption || it.selectedDontEvolve }
+
+        override fun captureFrame(): SkillEvolutionFrame {
+            if (!dialogOpen) {
+                return SkillEvolutionFrame(
+                    isSkillEvolutionDialog = false,
+                    isFollowUpConfirmDialog = followUpOpen,
+                    confirmEnabled = false,
+                    blocks = emptyList(),
+                    dontEvolveRows = emptyList(),
+                )
+            }
+            val visible = pages[currentPage]
+            val blocks =
+                if (readableCards) {
+                    visible.map { EvolutionBlockOption(173.0, it.optionY, it.selectedOption, it.skillName) }
+                } else {
+                    emptyList()
+                }
+            val dontRows = visible.map { DontEvolveRow(173.0, it.dontEvolveY, it.selectedDontEvolve) }
+            val sig = "p=$currentPage|en=${allSelected()}|" + visible.joinToString(",") { "${it.skillName}:${it.selectedOption}:${it.selectedDontEvolve}" }
+            return SkillEvolutionFrame(
+                isSkillEvolutionDialog = true,
+                isFollowUpConfirmDialog = false,
+                confirmEnabled = allSelected(),
+                blocks = blocks,
+                dontEvolveRows = dontRows,
+                frameSignature = sig,
+            )
+        }
+
+        override fun pressOption(x: Double, y: Double, label: String): Boolean {
+            taps += Triple(x, y, label)
+            val visible = pages[currentPage]
+            val opt = visible.firstOrNull { abs(it.optionY - y) <= 25.0 }
+            if (opt != null) {
+                opt.selectedOption = true
+                opt.selectedDontEvolve = false
+                return true
+            }
+            val dont = visible.firstOrNull { abs(it.dontEvolveY - y) <= 25.0 }
+            if (dont != null) {
+                dont.selectedDontEvolve = true
+                dont.selectedOption = false
+                return true
+            }
+            return true
+        }
+
+        override fun tapConfirm(): Boolean {
+            confirmTaps++
+            if (allSelected()) {
+                dialogOpen = false
+                if (hasFollowUpConfirm) followUpOpen = true
+            }
+            return true
+        }
+
+        override fun tapFollowUpConfirm(): Boolean {
+            followUpTaps++
+            followUpOpen = false
+            return true
+        }
+
+        override fun scrollDown(): Boolean {
+            scrollDowns++
+            if (currentPage + 1 < pages.size) currentPage++
+            return true
+        }
+
+        override fun scrollToTop(): Boolean {
+            scrollToTops++
+            currentPage = 0
+            return true
+        }
+
+        override fun waitSeconds(seconds: Double) {}
+
+        var stopRequested = false
+
+        override fun shouldStop(): Boolean = stopRequested
+    }
+
+    @Nested
+    @DisplayName("Recognition and button state")
+    inner class RecognitionTests {
+        @Test
+        fun `DialogSkillEvolution is registered and does not collide with any other dialog title`() {
+            assertEquals(DialogSkillEvolution, DialogObjects.map["skill_evolution"])
+            assertEquals("Skill Evolution", DialogSkillEvolution.title)
+            assertEquals(ButtonCancel, DialogSkillEvolution.closeButton)
+            assertEquals(ButtonConfirm, DialogSkillEvolution.okButton)
+            assertEquals(listOf(ButtonCancel, ButtonConfirm), DialogSkillEvolution.buttons)
+            assertEquals(DialogSkillEvolution.title, DialogUtils.matchDialogTitle("Skill Evolution"))
+            for (other in DialogObjects.items.filter { it != DialogSkillEvolution }) {
+                assertFalse(DialogUtils.matchDialogTitle(other.title) == DialogSkillEvolution.title, other.title)
+            }
+        }
+
+        @Test
+        fun `isSkillEvolutionTitle accepts OCR variations and rejects unrelated titles`() {
+            for (good in listOf("Skill Evolution", "SKILL EVOLUTION", "Skill Ev0lution", "Skil Evolution")) {
+                assertTrue(isSkillEvolutionTitle(good), good)
+            }
+            for (bad in listOf(null, "", "Skill Details", "Skills Learned", "Confirmation", "Career Complete")) {
+                assertFalse(isSkillEvolutionTitle(bad), "$bad")
+            }
+        }
+
+        @Test
+        fun `isDontEvolveText matches the fallback row and ignores skill names`() {
+            for (good in listOf("Don't evolve", "Dont evolve", "Do not evolve", "Don't evoIve")) {
+                assertTrue(isDontEvolveText(good), good)
+            }
+            for (bad in listOf("", "Glittering Star", "Skill Evolution", "Select skill evolutions.")) {
+                assertFalse(isDontEvolveText(bad), bad)
+            }
+        }
+
+        @Test
+        fun `Confirm button classifier tells enabled green from greyed out`() {
+            val enabledBuf = canvas()
+            fillRect(enabledBuf, 1080, 1920, 560, 1680, 960, 1775, green)
+            assertTrue(isSkillEvolutionConfirmEnabled(samplerOf(enabledBuf, 1080), 1080, 1920, 760.0, 1728.0))
+
+            val disabledBuf = canvas()
+            fillRect(disabledBuf, 1080, 1920, 560, 1680, 960, 1775, grey)
+            assertFalse(isSkillEvolutionConfirmEnabled(samplerOf(disabledBuf, 1080), 1080, 1920, 760.0, 1728.0))
+        }
+    }
+
+    @Nested
+    @DisplayName("Layout analysis")
+    inner class LayoutAnalysisTests {
+        @Test
+        fun `picks the first pink evolution option directly under the green arrows and never Don't evolve`() {
+            val buf = canvas()
+            val ys = drawBlock(buf, 1080, 1920, topY = 300, optionCount = 2)
+            val ocr =
+                listOf(
+                    EvolutionOcrBlock(320, 370, 260, "Original Gold Skill"),
+                    EvolutionOcrBlock(ys[0] - 20, ys[0] + 20, 260, "Glittering Star"),
+                    EvolutionOcrBlock(ys[1] - 20, ys[1] + 20, 260, "Alternate Evolution"),
+                    EvolutionOcrBlock(ys[2] - 20, ys[2] + 20, 260, "Don't evolve"),
+                )
+            val (blocks, dontRows) = analyzeSkillEvolutionFrame(samplerOf(buf, 1080), 1080, 1920, ocr, listTopY = 260, listBottomY = 1470)
+            assertEquals(1, blocks.size)
+            assertEquals("Glittering Star", blocks[0].skillName)
+            assertFalse(blocks[0].selected)
+            assertTrue(abs(blocks[0].tapY - ys[0]) <= 12.0, "expected first option y=${ys[0]}, got ${blocks[0].tapY}")
+            assertEquals(1, dontRows.size)
+            assertTrue(abs(dontRows[0].tapY - ys[2]) <= 12.0)
+        }
+
+        @Test
+        fun `detects two blocks on one frame with independent selection states`() {
+            val buf = canvas()
+            val ys1 = drawBlock(buf, 1080, 1920, topY = 280, optionCount = 1, selectedOptionIndex = 0)
+            val ys2 = drawBlock(buf, 1080, 1920, topY = 760, optionCount = 1, selectedOptionIndex = null)
+            val ocr =
+                listOf(
+                    EvolutionOcrBlock(ys1[0] - 20, ys1[0] + 20, 260, "Glittering Star"),
+                    EvolutionOcrBlock(ys1[1] - 20, ys1[1] + 20, 260, "Don't evolve"),
+                    EvolutionOcrBlock(ys2[0] - 20, ys2[0] + 20, 260, "Lightning Step"),
+                    EvolutionOcrBlock(ys2[1] - 20, ys2[1] + 20, 260, "Don't evolve"),
+                )
+            val (blocks, dontRows) = analyzeSkillEvolutionFrame(samplerOf(buf, 1080), 1080, 1920, ocr, listTopY = 260, listBottomY = 1470)
+            assertEquals(2, blocks.size)
+            assertEquals("Glittering Star", blocks[0].skillName)
+            assertTrue(blocks[0].selected)
+            assertEquals("Lightning Step", blocks[1].skillName)
+            assertFalse(blocks[1].selected)
+            assertEquals(2, dontRows.size)
+        }
+
+        @Test
+        fun `unreadable cards still surface Don't evolve rows for the fallback and ignore tall merged OCR blocks`() {
+            val buf = canvas()
+            val ocr =
+                listOf(
+                    EvolutionOcrBlock(620, 660, 260, "Don't evolve"),
+                    EvolutionOcrBlock(1120, 1160, 260, "Don't evolve"),
+                    // Merged paragraph / full-crop block taller than a single row must be ignored.
+                    EvolutionOcrBlock(300, 1400, 260, "Don't evolve\nSelect skill evolutions."),
+                )
+            val (blocks, dontRows) = analyzeSkillEvolutionFrame(samplerOf(buf, 1080), 1080, 1920, ocr, listTopY = 260, listBottomY = 1470)
+            assertTrue(blocks.isEmpty())
+            assertEquals(2, dontRows.size)
+        }
+
+        @Test
+        fun `radio selection detection works across horizontal offsets in the left radio strip`() {
+            val buf = canvas()
+            // Place a green selected radio at x = 115 (58px left of default 173px) and another at x = 215 (42px right).
+            fillRect(buf, 1080, 1920, 97, 482, 133, 518, green)
+            fillRect(buf, 1080, 1920, 197, 782, 233, 818, green)
+            assertTrue(isEvolutionRadioSelected(samplerOf(buf, 1080), 1080, 1920, 173.0, 500))
+            assertTrue(isEvolutionRadioSelected(samplerOf(buf, 1080), 1080, 1920, 173.0, 800))
+            assertFalse(isEvolutionRadioSelected(samplerOf(buf, 1080), 1080, 1920, 173.0, 1100))
+        }
+
+        @Test
+        fun `follow-up filter rejects managed between-run dialogs and purchase prompts`() {
+            assertTrue(isAllowedSkillEvolutionFollowUpTitle("Confirmation"))
+            assertTrue(isAllowedSkillEvolutionFollowUpTitle(null))
+            assertFalse(isAllowedSkillEvolutionFollowUpTitle("Skill Evolution"))
+            assertFalse(isAllowedSkillEvolutionFollowUpTitle("Data Update"))
+            assertFalse(isAllowedSkillEvolutionFollowUpTitle("Application Updated"))
+            assertFalse(isAllowedSkillEvolutionFollowUpTitle("Date Changed"))
+            assertFalse(isAllowedSkillEvolutionFollowUpTitle("Session Error"))
+            assertFalse(isAllowedSkillEvolutionFollowUpTitle("Purchase Carats"))
+            assertFalse(isAllowedSkillEvolutionFollowUpTitle("Age Confirmation"))
+        }
+    }
+
+    @Nested
+    @DisplayName("Runner flows")
+    inner class RunnerTests {
+        @Test
+        fun `one-skill case selects the first evolution option, confirms, handles follow-up, and logs CAREER_END`() {
+            val device =
+                FakeSkillEvolutionDevice(
+                    pages = mutableListOf(mutableListOf(FakeSkillEvolutionDevice.FakeBlock("Glittering Star", optionY = 510.0, dontEvolveY = 740.0))),
+                    hasFollowUpConfirm = true,
+                )
+            val logs = mutableListOf<String>()
+            val outcome = SkillEvolutionRunner.resolve(device) { logs += it }
+            assertEquals(SkillEvolutionOutcome.Confirmed, outcome)
+            assertEquals(1, device.taps.size)
+            assertEquals("skill_evolution_option", device.taps[0].third)
+            assertEquals(510.0, device.taps[0].second)
+            assertEquals(1, device.confirmTaps)
+            assertEquals(1, device.followUpTaps)
+            assertTrue(logs.any { it.contains("[CAREER_END]") && it.contains("Glittering Star") }, logs.toString())
+            assertTrue(logs.any { it.contains("[CAREER_END]") && it.contains("follow-up") }, logs.toString())
+        }
+
+        @Test
+        fun `two-skill case on one screen selects both evolution options before confirming`() {
+            val device =
+                FakeSkillEvolutionDevice(
+                    pages =
+                        mutableListOf(
+                            mutableListOf(
+                                FakeSkillEvolutionDevice.FakeBlock("Glittering Star", optionY = 480.0, dontEvolveY = 620.0),
+                                FakeSkillEvolutionDevice.FakeBlock("Lightning Step", optionY = 980.0, dontEvolveY = 1120.0),
+                            ),
+                        ),
+                )
+            val logs = mutableListOf<String>()
+            val outcome = SkillEvolutionRunner.resolve(device) { logs += it }
+            assertEquals(SkillEvolutionOutcome.Confirmed, outcome)
+            assertEquals(listOf(480.0, 980.0), device.taps.map { it.second })
+            assertEquals(0, device.scrollDowns)
+            assertEquals(1, device.confirmTaps)
+            assertTrue(logs.any { it.contains("[CAREER_END]") && it.contains("Glittering Star") })
+            assertTrue(logs.any { it.contains("[CAREER_END]") && it.contains("Lightning Step") })
+        }
+
+        @Test
+        fun `two-skill case across scroll selects block 1, scrolls, selects block 2, and confirms`() {
+            val device =
+                FakeSkillEvolutionDevice(
+                    pages =
+                        mutableListOf(
+                            mutableListOf(FakeSkillEvolutionDevice.FakeBlock("Glittering Star", optionY = 500.0, dontEvolveY = 720.0)),
+                            mutableListOf(FakeSkillEvolutionDevice.FakeBlock("Lightning Step", optionY = 520.0, dontEvolveY = 740.0)),
+                        ),
+                )
+            val logs = mutableListOf<String>()
+            val outcome = SkillEvolutionRunner.resolve(device) { logs += it }
+            assertEquals(SkillEvolutionOutcome.Confirmed, outcome)
+            assertEquals(1, device.scrollDowns)
+            assertEquals(listOf(500.0, 520.0), device.taps.map { it.second })
+            assertEquals(1, device.confirmTaps)
+            assertTrue(logs.any { it.contains("[CAREER_END]") && it.contains("Glittering Star") })
+            assertTrue(logs.any { it.contains("[CAREER_END]") && it.contains("Lightning Step") })
+        }
+
+        @Test
+        fun `unreadable evolution cards fall back to Don't evolve across blocks and still confirm`() {
+            val device =
+                FakeSkillEvolutionDevice(
+                    pages =
+                        mutableListOf(
+                            mutableListOf(FakeSkillEvolutionDevice.FakeBlock("Hidden 1", optionY = 500.0, dontEvolveY = 720.0)),
+                            mutableListOf(FakeSkillEvolutionDevice.FakeBlock("Hidden 2", optionY = 520.0, dontEvolveY = 740.0)),
+                        ),
+                    readableCards = false,
+                )
+            val logs = mutableListOf<String>()
+            val outcome = SkillEvolutionRunner.resolve(device) { logs += it }
+            assertEquals(SkillEvolutionOutcome.FallbackConfirmed, outcome)
+            assertEquals(listOf(720.0, 740.0), device.taps.map { it.second })
+            assertTrue(device.taps.all { it.third == "skill_evolution_dont_evolve" })
+            assertEquals(1, device.confirmTaps)
+            assertTrue(logs.any { it.contains("[CAREER_END]") && it.contains("falling back to \"Don't evolve\"") }, logs.toString())
+            assertEquals(2, logs.count { it.contains("[CAREER_END]") && it.contains("selected \"Don't evolve\"") })
+        }
+
+        @Test
+        fun `user stop exits immediately without tapping or confirming`() {
+            val device =
+                FakeSkillEvolutionDevice(
+                    pages = mutableListOf(mutableListOf(FakeSkillEvolutionDevice.FakeBlock("Glittering Star", optionY = 500.0, dontEvolveY = 720.0))),
+                ).apply { stopRequested = true }
+            val outcome = SkillEvolutionRunner.resolve(device) {}
+            assertEquals(SkillEvolutionOutcome.LeftDialog, outcome)
+            assertTrue(device.taps.isEmpty())
+            assertEquals(0, device.confirmTaps)
+        }
+    }
+
+    @Test
+    fun `CareerLaunchNavigator detects SKILL_EVOLUTION_DIALOG before POST_RUN_RESULTS and taps through CoordinateTap`() {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var navFile: File? = null
+        repeat(8) {
+            val candidate =
+                listOf(
+                    File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/CareerLaunchNavigator.kt"),
+                    File(dir, "app/src/main/java/com/steve1316/uma_android_automation/CareerLaunchNavigator.kt"),
+                    File(dir, "src/main/java/com/steve1316/uma_android_automation/CareerLaunchNavigator.kt"),
+                ).firstOrNull { it.isFile }
+            if (candidate != null && navFile == null) navFile = candidate
+            dir = dir?.parentFile
+        }
+        val src = requireNotNull(navFile) { "CareerLaunchNavigator.kt not found" }.readText().replace("\r\n", "\n")
+        val detect = src.substringAfter("private fun detectScreenState(").substringBefore("private fun handleState(")
+        val betweenRunIdx = detect.indexOf("readBetweenRunDialog(")
+        val evoIdx = detect.indexOf("return LaunchScreenState.SKILL_EVOLUTION_DIALOG")
+        val postRunIdx = detect.indexOf("return LaunchScreenState.POST_RUN_RESULTS")
+        assertTrue(betweenRunIdx in 0 until evoIdx && evoIdx < postRunIdx, "SKILL_EVOLUTION_DIALOG must sit between readBetweenRunDialog and POST_RUN_RESULTS")
+        assertTrue(src.contains("LaunchScreenState.SKILL_EVOLUTION_DIALOG -> handleSkillEvolutionDialog()"))
+        val handler = src.substringAfter("private fun handleSkillEvolutionDialog()").substringBefore("private fun isTrainingSelection(")
+        assertTrue(handler.contains("CoordinateTap.tap(gestureUtils, x, y, label)"))
+    }
+}

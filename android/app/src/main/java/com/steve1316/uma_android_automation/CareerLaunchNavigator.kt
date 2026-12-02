@@ -12,7 +12,18 @@ import com.steve1316.automation_library.utils.SettingsHelper
 import com.steve1316.uma_android_automation.bot.CareerFinalizeGate
 import com.steve1316.uma_android_automation.bot.ConnectionOutageBudget
 import com.steve1316.uma_android_automation.bot.OwnUiForeground
+import com.steve1316.uma_android_automation.bot.STUCK_ON_SCREEN
 import com.steve1316.uma_android_automation.bot.navigatorStuckKey
+import com.steve1316.uma_android_automation.bot.EvolutionOcrBlock
+import com.steve1316.uma_android_automation.bot.SkillEvolutionDevice
+import com.steve1316.uma_android_automation.bot.SkillEvolutionFrame
+import com.steve1316.uma_android_automation.bot.SkillEvolutionOutcome
+import com.steve1316.uma_android_automation.bot.SkillEvolutionRunner
+import com.steve1316.uma_android_automation.bot.analyzeSkillEvolutionFrame
+import com.steve1316.uma_android_automation.bot.isAllowedSkillEvolutionFollowUpTitle
+import com.steve1316.uma_android_automation.bot.isSkillEvolutionConfirmEnabled
+import com.steve1316.uma_android_automation.bot.isSkillEvolutionTitle
+import com.steve1316.uma_android_automation.types.BoundingBox
 import com.steve1316.uma_android_automation.bot.GAME_NOT_RESPONDING
 import com.steve1316.uma_android_automation.bot.GameReopen
 import com.steve1316.uma_android_automation.bot.reopenOutcomeWords
@@ -616,6 +627,9 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
 
         /** Post-career result screens with Next/OK/Close/Confirm buttons. */
         POST_RUN_RESULTS,
+
+        /** Post-career "Skill Evolution" dialog where Confirm stays disabled until every evolvable skill has a selection. */
+        SKILL_EVOLUTION_DIALOG,
 
         /** Career-end SPARKS screen: the generated spark set with "Reroll Sparks" + Confirm. */
         SPARKS_SCREEN,
@@ -2006,6 +2020,12 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             return LaunchScreenState.UMA_OUTING_POPUP
         }
 
+        // Post-career "Skill Evolution" dialog (game 1.36.0+): Confirm stays greyed until every
+        // evolvable skill has a selection, so POST_RUN_RESULTS would tap greyed Confirm 15 times.
+        if (!careerLaunchInitiated && isSkillEvolutionDialog(bitmap)) {
+            return LaunchScreenState.SKILL_EVOLUTION_DIALOG
+        }
+
         // POST_RUN_RESULTS - generic post-run / between-screens dialog with Next, OK, Confirm,
         // or Close (wide or compact-pill style) as the primary advance button. This is the most
         // common state during between-run navigation (10-20 iterations per career), so we check it early.
@@ -2315,6 +2335,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             LaunchScreenState.SPARK_SELECTION_PAGER -> handleSparkSelectionPager()
             LaunchScreenState.SPARK_SELECTION_CONFIRMATION -> handleSparkSelectionConfirmation()
             LaunchScreenState.SPARKS_KEEP_CONFIRMATION -> handleSparksKeepConfirmation()
+            LaunchScreenState.SKILL_EVOLUTION_DIALOG -> handleSkillEvolutionDialog()
             LaunchScreenState.POST_RUN_RESULTS -> handlePostRunResults()
             LaunchScreenState.VETERAN_UMAMUSUME_MAX -> handleVeteranUmamusumeMax()
             LaunchScreenState.CAREER_COMPLETE_DIALOG -> handleCareerCompleteDialog()
@@ -2435,6 +2456,145 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         betweenRunRecovery.tappedToStart(now)
         waitSafe(3.0)
         return TransitionResult.Continue
+    }
+
+    /** True when [bitmap] shows the post-career "Skill Evolution" dialog. */
+    private fun isSkillEvolutionDialog(bitmap: Bitmap): Boolean {
+        if (!ButtonConfirm.check(iu, sourceBitmap = bitmap)) return false
+        val dialogTitle = DialogUtils.getTitle(iu, bitmap, logOnMiss = false)
+        if (isSkillEvolutionTitle(dialogTitle)) return true
+        if (!ButtonCancel.check(iu, sourceBitmap = bitmap)) return false
+        val top = gameY(100.0, ScreenBand.DIALOG, bitmap.width, bitmap.height).toInt().coerceIn(0, (bitmap.height - 1).coerceAtLeast(0))
+        val bottom = gameY(320.0, ScreenBand.DIALOG, bitmap.width, bitmap.height).toInt().coerceIn(top + 1, bitmap.height)
+        val left = (bitmap.width * 0.10).toInt()
+        val width = (bitmap.width * 0.80).toInt().coerceAtLeast(1)
+        val height = (bottom - top).coerceAtLeast(1)
+        val headerText =
+            iu.performOCROnRegion(
+                bitmap,
+                left,
+                top,
+                width,
+                height,
+                useThreshold = false,
+                useGrayscale = true,
+                scale = 1.5,
+                ocrEngine = "mlkit",
+                debugName = "skill_evolution_title",
+            )
+        return isSkillEvolutionTitle(headerText)
+    }
+
+    /**
+     * SKILL_EVOLUTION_DIALOG: selects the first evolution option for every evolvable skill (scrolling
+     * if needed), confirms once Confirm enables, and handles any follow-up confirmation dialog.
+     * Falls back to "Don't evolve" if evolution options cannot be read.
+     */
+    private fun handleSkillEvolutionDialog(): TransitionResult {
+        val device =
+            object : SkillEvolutionDevice {
+                override fun captureFrame(): SkillEvolutionFrame {
+                    val bitmap = iu.getSourceBitmap()
+                    val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
+                    val isEvo = isSkillEvolutionDialog(bitmap)
+                    val confirmPt = ButtonConfirm.findImageWithBitmap(iu, bitmap)
+                    if (!isEvo) {
+                        val confirmReady = confirmPt != null && isSkillEvolutionConfirmEnabled(sampler, bitmap.width, bitmap.height, confirmPt.x, confirmPt.y)
+                        val hasDialog = DialogUtils.check(iu, sourceBitmap = bitmap)
+                        val title = if (hasDialog) DialogUtils.getTitle(iu, bitmap, logOnMiss = false) else null
+                        val followUp = hasDialog && isAllowedSkillEvolutionFollowUpTitle(title) && (confirmReady || ButtonOk.check(iu, sourceBitmap = bitmap))
+                        return SkillEvolutionFrame(
+                            isSkillEvolutionDialog = false,
+                            isFollowUpConfirmDialog = followUp,
+                            confirmEnabled = false,
+                            blocks = emptyList(),
+                            dontEvolveRows = emptyList(),
+                        )
+                    }
+                    val confirmEnabled = confirmPt != null && isSkillEvolutionConfirmEnabled(sampler, bitmap.width, bitmap.height, confirmPt.x, confirmPt.y)
+                    val listTopY = gameY(260.0, ScreenBand.DIALOG, bitmap.width, bitmap.height).toInt().coerceIn(0, (bitmap.height - 2).coerceAtLeast(0))
+                    val listBottomY = gameY(1470.0, ScreenBand.DIALOG, bitmap.width, bitmap.height).toInt().coerceIn(listTopY + 1, bitmap.height)
+                    val crop = iu.createSafeBitmap(bitmap, BoundingBox(0, listTopY, bitmap.width, (listBottomY - listTopY).coerceAtLeast(1)), "skill_evolution_list")
+                    val ocrBlocks =
+                        crop?.let {
+                            iu.readAllTextBlocks(it, scale = 1.5, lineLevel = true).map { b ->
+                                EvolutionOcrBlock(top = b.top + listTopY, bottom = b.bottom + listTopY, left = b.left, text = b.text)
+                            }
+                        } ?: emptyList()
+                    val (blocks, dontEvolveRows) = analyzeSkillEvolutionFrame(sampler, bitmap.width, bitmap.height, ocrBlocks, listTopY, listBottomY)
+                    val sig =
+                        buildString {
+                            append(confirmEnabled)
+                            append('|')
+                            append(blocks.joinToString(",") { "${it.tapY.toInt()}:${it.selected}:${it.skillName.orEmpty()}" })
+                            append('|')
+                            append(dontEvolveRows.joinToString(",") { "${it.tapY.toInt()}:${it.selected}" })
+                            append('|')
+                            append(ocrBlocks.take(4).joinToString(";") { "${it.top}:${it.text.trim()}" })
+                        }
+                    return SkillEvolutionFrame(
+                        isSkillEvolutionDialog = true,
+                        isFollowUpConfirmDialog = false,
+                        confirmEnabled = confirmEnabled,
+                        blocks = blocks,
+                        dontEvolveRows = dontEvolveRows,
+                        frameSignature = sig,
+                    )
+                }
+
+                override fun pressOption(x: Double, y: Double, label: String): Boolean {
+                    OwnUiForeground.waitForGame()
+                    CoordinateTap.tap(gestureUtils, x, y, label)
+                    return true
+                }
+
+                override fun tapConfirm(): Boolean = ButtonConfirm.click(iu)
+
+                override fun tapFollowUpConfirm(): Boolean = ButtonConfirm.click(iu) || ButtonOk.click(iu) || ButtonClose.click(iu)
+
+                override fun scrollDown(): Boolean {
+                    val x = CanonicalScreen.width * 0.5f
+                    val startY = gameY(1220.0, ScreenBand.DIALOG, CanonicalScreen.width, CanonicalScreen.height).toFloat()
+                    val endY = gameY(700.0, ScreenBand.DIALOG, CanonicalScreen.width, CanonicalScreen.height).toFloat()
+                    OwnUiForeground.waitForGame()
+                    gestureUtils.swipeCanonical(x, startY, x, endY, 700L)
+                    return true
+                }
+
+                override fun scrollToTop(): Boolean {
+                    val x = CanonicalScreen.width * 0.5f
+                    val startY = gameY(480.0, ScreenBand.DIALOG, CanonicalScreen.width, CanonicalScreen.height).toFloat()
+                    val endY = gameY(1320.0, ScreenBand.DIALOG, CanonicalScreen.width, CanonicalScreen.height).toFloat()
+                    repeat(3) {
+                        if (shouldStop()) return false
+                        OwnUiForeground.waitForGame()
+                        gestureUtils.swipeCanonical(x, startY, x, endY, 500L)
+                        waitSafe(0.4)
+                    }
+                    return true
+                }
+
+                override fun waitSeconds(seconds: Double) {
+                    waitSafe(seconds)
+                }
+
+                override fun shouldStop(): Boolean = !BotService.isRunning || StartModule.queueStopRequested
+            }
+
+        return when (val outcome = SkillEvolutionRunner.resolve(device) { MessageLog.i(TAG, it) }) {
+            SkillEvolutionOutcome.Confirmed,
+            SkillEvolutionOutcome.FallbackConfirmed,
+            SkillEvolutionOutcome.LeftDialog,
+            -> TransitionResult.Continue
+            is SkillEvolutionOutcome.Failed ->
+                TransitionResult.Failed(
+                    reason = outcome.reason,
+                    transition = "SKILL_EVOLUTION_DIALOG -> next screen",
+                    isRecoverable = true,
+                    recommendedAction = "Select skill evolutions in the game and confirm, then restart the queue.",
+                    reasonKey = STUCK_ON_SCREEN,
+                )
+        }
     }
 
     /** True when [bitmap] is the in-career Training selection screen ([TrainingSelectionProbe]). */

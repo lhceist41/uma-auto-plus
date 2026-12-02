@@ -3490,7 +3490,7 @@ class CustomImageUtils(context: Context, private val game: Game) : ImageUtils(co
      * @return The blocks found (in [bitmap]'s pixels), a single Tesseract block when ML Kit read nothing or timed out, or an empty list.
      * @throws InterruptedException When the thread is interrupted while ML Kit reads.
      */
-    internal fun readAllTextBlocks(bitmap: Bitmap, scale: Double = 2.0): List<OcrTextBlock> =
+    internal fun readAllTextBlocks(bitmap: Bitmap, scale: Double = 2.0, lineLevel: Boolean = false): List<OcrTextBlock> =
         withEngines(emptyList()) {
             val rgba = Mat()
             val gray = Mat()
@@ -3509,18 +3509,32 @@ class CustomImageUtils(context: Context, private val game: Game) : ImageUtils(co
                 awaitWholeResult<OcrTextBlock>(5_000L) { publish, fail ->
                     googleTextRecognizer.process(InputImage.fromBitmap(input, 0))
                         .addOnSuccessListener { text ->
-                            publish(
-                                text.textBlocks.map { block ->
-                                    val box = block.boundingBox
-                                    OcrTextBlock(((box?.top ?: 0) / scale).toInt(), ((box?.bottom ?: 0) / scale).toInt(), ((box?.left ?: 0) / scale).toInt(), block.text)
-                                },
-                            )
+                            val items =
+                                if (lineLevel) {
+                                    text.textBlocks.flatMap { block ->
+                                        block.lines.map { line ->
+                                            val box = line.boundingBox
+                                            OcrTextBlock(
+                                                ((box?.top ?: 0) / scale).toInt(),
+                                                ((box?.bottom ?: 0) / scale).toInt(),
+                                                ((box?.left ?: 0) / scale).toInt(),
+                                                line.text,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    text.textBlocks.map { block ->
+                                        val box = block.boundingBox
+                                        OcrTextBlock(((box?.top ?: 0) / scale).toInt(), ((box?.bottom ?: 0) / scale).toInt(), ((box?.left ?: 0) / scale).toInt(), block.text)
+                                    }
+                                }
+                            publish(items)
                         }.addOnFailureListener { exception ->
                             Log.e(TAG, "[ERROR] readAllTextBlocks:: ML Kit failed: ${exception.message}")
                             fail()
                         }
                 } ?: emptyList<OcrTextBlock>().also { Log.e(TAG, "[ERROR] readAllTextBlocks:: ML Kit timed out.") }
-            if (read.isNotEmpty()) return@withEngines read
+            if (read.isNotEmpty() || lineLevel) return@withEngines read
 
             val text =
                 try {
