@@ -4973,6 +4973,123 @@
             }
         ]
     },
+    "Mr. C.B.": {
+        "name": "Mr. C.B.",
+        "mandatoryRaces": [
+            {
+                "turn": 27,
+                "isChoice": false,
+                "options": [
+                    {
+                        "raceName": "Kyodo News Hai",
+                        "grade": "G3",
+                        "surface": "Turf",
+                        "distanceType": "Mile",
+                        "fans": 3800,
+                        "fansNeeded": 1000
+                    }
+                ]
+            },
+            {
+                "turn": 31,
+                "isChoice": false,
+                "options": [
+                    {
+                        "raceName": "Satsuki Sho",
+                        "grade": "G1",
+                        "surface": "Turf",
+                        "distanceType": "Medium",
+                        "fans": 11000,
+                        "fansNeeded": 4500
+                    }
+                ]
+            },
+            {
+                "turn": 34,
+                "isChoice": false,
+                "options": [
+                    {
+                        "raceName": "Tokyo Yushun (Japanese Derby)",
+                        "grade": "G1",
+                        "surface": "Turf",
+                        "distanceType": "Medium",
+                        "fans": 20000,
+                        "fansNeeded": 6000
+                    }
+                ]
+            },
+            {
+                "turn": 44,
+                "isChoice": false,
+                "options": [
+                    {
+                        "raceName": "Kikuka Sho",
+                        "grade": "G1",
+                        "surface": "Turf",
+                        "distanceType": "Long",
+                        "fans": 12000,
+                        "fansNeeded": 7500
+                    }
+                ]
+            },
+            {
+                "turn": 60,
+                "isChoice": false,
+                "options": [
+                    {
+                        "raceName": "Takarazuka Kinen",
+                        "grade": "G1",
+                        "surface": "Turf",
+                        "distanceType": "Medium",
+                        "fans": 15000,
+                        "fansNeeded": 20000
+                    }
+                ]
+            },
+            {
+                "turn": 68,
+                "isChoice": false,
+                "options": [
+                    {
+                        "raceName": "Tenno Sho (Autumn)",
+                        "grade": "G1",
+                        "surface": "Turf",
+                        "distanceType": "Medium",
+                        "fans": 15000,
+                        "fansNeeded": 20000
+                    }
+                ]
+            },
+            {
+                "turn": 70,
+                "isChoice": false,
+                "options": [
+                    {
+                        "raceName": "Japan Cup",
+                        "grade": "G1",
+                        "surface": "Turf",
+                        "distanceType": "Medium",
+                        "fans": 30000,
+                        "fansNeeded": 25000
+                    }
+                ]
+            },
+            {
+                "turn": 72,
+                "isChoice": false,
+                "options": [
+                    {
+                        "raceName": "Arima Kinen",
+                        "grade": "G1",
+                        "surface": "Turf",
+                        "distanceType": "Long",
+                        "fans": 30000,
+                        "fansNeeded": 25000
+                    }
+                ]
+            }
+        ]
+    },
     "Nakayama Festa": {
         "name": "Nakayama Festa",
         "mandatoryRaces": [
@@ -7728,6 +7845,81 @@
                         "distanceType": "Medium",
                         "fans": 15000,
                         "fansNeeded": 20000
+                    }
+                ]
+            }
+        ]
+    },
+    "Twin Turbo": {
+        "name": "Twin Turbo",
+        "mandatoryRaces": [
+            {
+                "turn": 37,
+                "isChoice": false,
+                "options": [
+                    {
+                        "raceName": "Radio Nikkei Sho",
+                        "grade": "G3",
+                        "surface": "Turf",
+                        "distanceType": "Mile",
+                        "fans": 3800,
+                        "fansNeeded": 1250
+                    }
+                ]
+            },
+            {
+                "turn": 42,
+                "isChoice": false,
+                "options": [
+                    {
+                        "raceName": "St. Lite Kinen",
+                        "grade": "G2",
+                        "surface": "Turf",
+                        "distanceType": "Medium",
+                        "fans": 5400,
+                        "fansNeeded": 1750
+                    }
+                ]
+            },
+            {
+                "turn": 61,
+                "isChoice": false,
+                "options": [
+                    {
+                        "raceName": "Tanabata Sho",
+                        "grade": "G3",
+                        "surface": "Turf",
+                        "distanceType": "Medium",
+                        "fans": 4100,
+                        "fansNeeded": 1500
+                    }
+                ]
+            },
+            {
+                "turn": 66,
+                "isChoice": false,
+                "options": [
+                    {
+                        "raceName": "All Comers",
+                        "grade": "G2",
+                        "surface": "Turf",
+                        "distanceType": "Medium",
+                        "fans": 6700,
+                        "fansNeeded": 2000
+                    }
+                ]
+            },
+            {
+                "turn": 72,
+                "isChoice": false,
+                "options": [
+                    {
+                        "raceName": "Arima Kinen",
+                        "grade": "G1",
+                        "surface": "Turf",
+                        "distanceType": "Long",
+                        "fans": 30000,
+                        "fansNeeded": 25000
                     }
                 ]
             }

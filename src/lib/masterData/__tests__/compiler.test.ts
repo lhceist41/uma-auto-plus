@@ -406,17 +406,16 @@ describe("real committed dataset", () => {
 
     it("current snapshot counts (update intentionally when the scrape changes)", () => {
         const r = compileMasterData(inputs())
-        expect(r.stats.skillCompiledCount).toBe(634)
-        expect(r.stats.uniqueSkillIdCount).toBe(634)
+        expect(r.stats.skillCompiledCount).toBe(884)
+        expect(r.stats.uniqueSkillIdCount).toBe(884)
         expect(r.stats.raceCompiledCount).toBe(402)
         expect(r.stats.uniqueRaceKeyCount).toBe(402)
         expect(r.stats.distinctBareRaceNameCount).toBe(296)
         expect(r.stats.bareNameCollisionCount).toBe(106)
-        expect(r.stats.objectiveReferencesChecked).toBe(567)
+        expect(r.stats.objectiveReferencesChecked).toBe(580)
     })
 
-    // Event names and ordered outcomes from steve1316/uma-android-automation src/data/supports.json,
-    // revision 6e3c185ed8bc91523b2dd9d133deab49401d1c0f.
+    // Event names and ordered outcomes from src/data/supports.json.
     const supportEvents = {
         "Symboli Kris S": {
             "A Professional's Feelings": ["Guts +25\nSymboli Kris S bond +5", "Energy +15\nSymboli Kris S bond +5"],
@@ -424,6 +423,9 @@ describe("real committed dataset", () => {
             "(❯)\nA Day off with Kris S": ["Maximum Energy +4\nMood +1\nSymboli Kris S bond +5", "Stamina +7\nPower +7\nGuts +7\nSymboli Kris S bond +5"],
             "(❯❯)\nProud and Polar Opposites": ["Energy +15\nGuts +10\nCompetitive Spirit ○ hint +2\nSymboli Kris S bond +5"],
             "(❯❯❯)\nKris S the Coachinator": ["Stamina +15\nGuts +15\nSkill points +10\nClaw Forward hint +1\nSymboli Kris S bond +5"],
+            "(❯)\nA Strange Day at Tracen Academy": ["Energy +10\nSymboli Kris S bond +5", "Stamina +5\nGuts +10\nSymboli Kris S bond +5"],
+            "(❯❯)\nAn Unexpected Day at Tracen Academy": ["Stamina +7\nGuts +7\nHawkeye hint +1\nSymboli Kris S bond +5"],
+            "(❯❯❯)\nWelcome to Tracen Academy": ["Stamina +7\nGuts +7\nSkill points +10\nBurning Soul hint +1\nSymboli Kris S bond +5"],
         },
         "Tanino Gimlet": {
             "The Euphoria of Destruction!": ["Energy +15\nTanino Gimlet bond +5", "Skill points +30\nTanino Gimlet bond +5"],

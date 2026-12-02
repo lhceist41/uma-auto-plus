@@ -564,6 +564,16 @@
             }
         ]
     },
+    "Mr. C.B.": {
+        "name": "Mr. C.B.",
+        "outfits": [
+            {
+                "title": "Clear Bliss",
+                "cardId": 105701,
+                "releasedEn": "2026-12-01"
+            }
+        ]
+    },
     "Nakayama Festa": {
         "name": "Nakayama Festa",
         "outfits": [
@@ -906,6 +916,16 @@
                 "title": "Aurore☆Vacances",
                 "cardId": 104802,
                 "releasedEn": null
+            }
+        ]
+    },
+    "Twin Turbo": {
+        "name": "Twin Turbo",
+        "outfits": [
+            {
+                "title": "Turbo Engine! Full Throttle!",
+                "cardId": 106601,
+                "releasedEn": "2026-12-01"
             }
         ]
     },

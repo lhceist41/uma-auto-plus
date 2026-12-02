@@ -6,7 +6,7 @@
     "skillsSchemaVersion": 1,
     "racesSchemaVersion": 1
   },
-  "fingerprint": "b9ec60824d84d00b9cf70ab07ce22e8a05f93120b09f3eb0004f1bc08bd5dc59",
+  "fingerprint": "90d17fbb2b66edeef89f43780a0a2af887d66260fbddfab9ce98663e8535f748",
   "knownProvenance": {
     "generator": "scripts/data-scraper",
     "recordedSourceVersion": null,
@@ -17,8 +17,8 @@
     {
       "family": "objectives",
       "path": "src/data/character_objectives.json",
-      "sha256": "fba767c5def4d3d26913d3a0e0118e016e2b1c92f5540d651357184287c1c958",
-      "recordCount": 72,
+      "sha256": "8ab13a7a68992674fa115c65c59c9d3dabfc6757015e067f27b44bee1c2e364e",
+      "recordCount": 74,
       "provenance": {
         "origin": "data-scraper",
         "sourceVersion": null
@@ -27,8 +27,8 @@
     {
       "family": "characters",
       "path": "src/data/characters.json",
-      "sha256": "a3c8f0b323fb9385d5dd7686dbf7361ab10cf105847f9c915b512cdc395067f6",
-      "recordCount": 72,
+      "sha256": "024f38537cc3d14a692fa4258a2fbc749ccdfeb1c77b4fdb54f1d0193b7858ea",
+      "recordCount": 74,
       "provenance": {
         "origin": "data-scraper",
         "sourceVersion": null
@@ -37,7 +37,7 @@
     {
       "family": "races",
       "path": "src/data/races.json",
-      "sha256": "5d5f1df4fcf5c689cab2a6f7d86ea8909dbe0021658c6b7267daab3870e1f538",
+      "sha256": "74fef8cc5cb2a306e1187b87d2394fed7ccebd430bd8734a827dc7a616a894ff",
       "recordCount": 402,
       "provenance": {
         "origin": "data-scraper",
@@ -57,8 +57,8 @@
     {
       "family": "skills",
       "path": "src/data/skills.json",
-      "sha256": "eda1cfcc9f1aff7c5425e138534a9b6050b8a4c894e487a2bd95c004346bf291",
-      "recordCount": 634,
+      "sha256": "10e6c8e261d6d763534fb63e24a9ac252c9a84b66d26741cb2b9b359005662ff",
+      "recordCount": 884,
       "provenance": {
         "origin": "data-scraper",
         "sourceVersion": null
@@ -67,8 +67,8 @@
     {
       "family": "supports",
       "path": "src/data/supports.json",
-      "sha256": "73cf74fd90ba1b59436438bd5e302337bf31bb659922aa645416ec1e8f99ce5a",
-      "recordCount": 89,
+      "sha256": "cb65448866a31bf9352d067576cec7968ac15d3dd7c3551a05e7fccaca2e970f",
+      "recordCount": 93,
       "provenance": {
         "origin": "data-scraper",
         "sourceVersion": null
@@ -83,12 +83,17 @@
     },
     {
       "path": "src/data/compiled/skills.json",
-      "sha256": "9389efeda1b7c46c6c214f9dfd361417c1482c97ea3ae58fb3bcd3ba8b0a8622",
-      "recordCount": 634
+      "sha256": "677e36fe752cee6c96805408dc67e835badde98cfde809d598d4f4d62031484f",
+      "recordCount": 884
     }
   ],
   "validation": {
-    "warnings": [],
+    "warnings": [
+      {
+        "code": "largeCountChange",
+        "detail": "skills: record count changed 634 -> 884 (delta 250)"
+      }
+    ],
     "info": [
       {
         "code": "bareRaceNameCollision",
@@ -100,7 +105,7 @@
       },
       {
         "code": "nullFieldPrevalence",
-        "detail": "skills: tier is null on 85/634 records"
+        "detail": "skills: tier is null on 320/884 records"
       },
       {
         "code": "provenanceUnavailable",
