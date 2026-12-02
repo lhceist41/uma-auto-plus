@@ -1538,6 +1538,35 @@ class SkillPlanPurchasingTest {
             obtainedRowConsumesSlot.record("B", "B")
             obtainedRowConsumesSlot.endFrame()
             assertEquals(1, obtainedRowConsumesSlot.unresolvedCount)
+
+            // Merging an overlap retry into a prior unnamed failure keeps the newest non-null anchors
+            // so an interior row reports its real neighbour instead of top/bottom.
+            val mergedRightAnchor = SkillScanRowTracker()
+            mergedRightAnchor.record("A", "A")
+            mergedRightAnchor.record("B", "B")
+            mergedRightAnchor.record(null, null, rawKey = "blur")
+            mergedRightAnchor.endFrame()
+            assertEquals(UnnamedRowSignature(2, "B", null), mergedRightAnchor.waiverCandidateUnnamedRow(ScanTermination.COMPLETE))
+            mergedRightAnchor.recordOverlapAnchor("B")
+            mergedRightAnchor.record(null, null, rawKey = "blur", isOverlapRetry = true)
+            mergedRightAnchor.record("C", "C")
+            mergedRightAnchor.endFrame()
+            val interiorCandidate = mergedRightAnchor.waiverCandidateUnnamedRow(ScanTermination.COMPLETE)
+            assertEquals(UnnamedRowSignature(2, "B", "C"), interiorCandidate)
+            val rightAnchorLog = formatWaiverCandidateLog(interiorCandidate!!, waived = false)
+            assertTrue(rightAnchorLog.contains("left=B, right=C"), "Expected left=B, right=C in log, got: $rightAnchorLog")
+            assertFalse(rightAnchorLog.contains("right=bottom"), "Interior row must not log right=bottom: $rightAnchorLog")
+
+            val mergedLeftAnchor = SkillScanRowTracker()
+            mergedLeftAnchor.record(null, null, rawKey = "first")
+            mergedLeftAnchor.record(null, null, rawKey = "blur")
+            mergedLeftAnchor.record("B", "B")
+            mergedLeftAnchor.endFrame()
+            mergedLeftAnchor.record("First", "First", rawKey = "first", isOverlapRetry = true)
+            mergedLeftAnchor.record(null, null, rawKey = "blur", isOverlapRetry = true)
+            mergedLeftAnchor.recordOverlapAnchor("B")
+            mergedLeftAnchor.endFrame()
+            assertEquals(UnnamedRowSignature(1, "First", "B"), mergedLeftAnchor.waiverCandidateUnnamedRow(ScanTermination.COMPLETE))
         }
 
         @Test

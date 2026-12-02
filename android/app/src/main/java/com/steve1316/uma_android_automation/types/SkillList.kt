@@ -508,6 +508,8 @@ internal class SkillScanRowTracker {
                         null
                     }
             if (duplicate != null) {
+                if (candidate.leftAnchor != null) duplicate.leftAnchor = candidate.leftAnchor
+                if (candidate.rightAnchor != null) duplicate.rightAnchor = candidate.rightAnchor
                 candidate.resolved = true
                 currentFrameSlots[i] = FrameSlot.UnnamedFailed(duplicate, slot.isOverlapRetry)
                 decrementPositionsAfter(initialFramePositions.getValue(candidate), frameUnnamedSet, initialFramePositions)
