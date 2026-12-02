@@ -1841,16 +1841,37 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         sessionRecoveryObservedPrice = null
         sessionVerifiedBuys.clear()
 
-        val bitmap: Bitmap = game.imageUtils.getSourceBitmap()
+        val initialBitmap: Bitmap = game.imageUtils.getSourceBitmap()
 
         val skillList = SkillList(game, campaign)
 
-        // Verify that the bot is currently at the skill list screen.
-        val bIsCareerComplete: Boolean = skillList.checkCareerCompleteSkillListScreen(bitmap)
+        // Verify that the bot is currently at the skill list screen, retrying briefly if the screen is still fading in.
+        var bIsCareerComplete: Boolean = skillList.checkCareerCompleteSkillListScreen(initialBitmap)
+        var onSkillList: Boolean = bIsCareerComplete || skillList.checkSkillListScreen(initialBitmap)
+        val bitmap: Bitmap =
+            if (onSkillList) {
+                initialBitmap
+            } else {
+                com.steve1316.uma_android_automation.types.awaitSkillListReady(
+                    maxAttempts = 3,
+                    create = {
+                        val fresh = game.imageUtils.getSourceBitmap()
+                        val careerEnd = skillList.checkCareerCompleteSkillListScreen(fresh)
+                        if (careerEnd || skillList.checkSkillListScreen(fresh)) {
+                            bIsCareerComplete = careerEnd
+                            onSkillList = true
+                            fresh
+                        } else {
+                            null
+                        }
+                    },
+                    waitBetween = { game.wait(com.steve1316.uma_android_automation.types.SKILL_LIST_LOAD_RETRY_DELAY_S, skipWaitingForLoading = true) },
+                ) ?: initialBitmap
+            }
         // The career-end Learn list is too long for the ordinary list budget and the finalization guard approves
         // only a read proven to reach the end, so it gets the dedicated budget.
         if (bIsCareerComplete) skillList.scanBudgetMs = CAREER_END_SCAN_BUDGET_MS
-        if (!bIsCareerComplete && !skillList.checkSkillListScreen(bitmap)) {
+        if (!onSkillList) {
             MessageLog.e(TAG, "[ERROR] start:: Not at skill list screen. Aborting...")
             recordSkillSpend(SkillSpendOutcome.FAILED, trigger, skillPlanName, null)
             return shouldReturnHandledOnAbort(trigger)
@@ -1865,6 +1886,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
                     // A degraded/empty plans map must abort gracefully, not crash.
                     MessageLog.e(TAG, "[ERROR] start:: No '$resolvedPlanName' skill plan found (plans map empty or missing the key). Aborting skill purchase.")
                     recordSkillSpend(SkillSpendOutcome.FAILED, trigger, resolvedPlanName, null)
+                    skillList.cancelAndExit()
                     return shouldReturnHandledOnAbort(trigger)
                 }
                 resolvedPlan
@@ -1873,6 +1895,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
                 if (tmpPlan == null) {
                     MessageLog.e(TAG, "[ERROR] start:: Invalid skill plan name: $skillPlanName")
                     recordSkillSpend(SkillSpendOutcome.FAILED, trigger, skillPlanName, null)
+                    skillList.cancelAndExit()
                     return shouldReturnHandledOnAbort(trigger)
                 }
                 tmpPlan
@@ -2105,6 +2128,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
                 skillList = skillList,
             )
             campaign.trainee.skillPoints = skillList.skillPoints
+            skillList.cancelAndExit()
             return shouldReturnHandledOnAbort(effectiveTrigger)
         }
 

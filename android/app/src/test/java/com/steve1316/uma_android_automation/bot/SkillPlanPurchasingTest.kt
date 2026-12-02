@@ -28,10 +28,13 @@ import com.steve1316.uma_android_automation.types.TrackDistance
 import com.steve1316.uma_android_automation.types.TrackSurface
 import com.steve1316.uma_android_automation.types.Trainee
 import com.steve1316.uma_android_automation.types.UnnamedRowSignature
+import com.steve1316.uma_android_automation.types.awaitSkillListReady
+import com.steve1316.uma_android_automation.types.cancelAndExitSkillList
 import com.steve1316.uma_android_automation.types.formatWaiverCandidateLog
 import com.steve1316.uma_android_automation.types.isObtainedOnlySkillRow
 import com.steve1316.uma_android_automation.types.isSkillScanComplete
 import com.steve1316.uma_android_automation.utils.ScanTermination
+import java.io.File
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
@@ -2367,6 +2370,142 @@ class SkillPlanPurchasingTest {
         fun `the Long axis keeps Long-gated recoveries for a Medium-preferred trainee`() {
             assertTrue(isRecoveryInjectionCandidate(deepBreaths, TrackDistance.LONG, RunningStyle.PACE_CHASER, TrackSurface.TURF))
             assertFalse(isRecoveryInjectionCandidate(deepBreaths, TrackDistance.MEDIUM, RunningStyle.PACE_CHASER, TrackSurface.TURF), "why the session passes Long")
+        }
+    }
+
+    @Nested
+    @DisplayName("Skill list load wait, abort exit, and misc check guard")
+    inner class SkillListLoadAndExitTests {
+        @Test
+        fun `awaitSkillListReady retries transient load misses before giving up`() {
+            var calls = 0
+            var waits = 0
+            val immediate = awaitSkillListReady(maxAttempts = 5, create = { calls++; "ready" }, waitBetween = { waits++ })
+            assertEquals("ready", immediate)
+            assertEquals(1, calls)
+            assertEquals(0, waits)
+
+            calls = 0
+            waits = 0
+            val delayed =
+                awaitSkillListReady(
+                    maxAttempts = 5,
+                    create = {
+                        calls++
+                        if (calls >= 3) "ready_on_3" else null
+                    },
+                    waitBetween = { waits++ },
+                )
+            assertEquals("ready_on_3", delayed)
+            assertEquals(3, calls)
+            assertEquals(2, waits)
+
+            calls = 0
+            waits = 0
+            val exhausted = awaitSkillListReady(maxAttempts = 4, create = { calls++; null }, waitBetween = { waits++ })
+            assertNull(exhausted)
+            assertEquals(4, calls)
+            assertEquals(3, waits)
+        }
+
+        @Test
+        fun `cancelAndExitSkillList retries swallowed Back taps and verifies the screen stayed gone`() {
+            // Attempt 1 Back is swallowed while the screen is still animating; attempt 2 exits cleanly.
+            var backs = 0
+            var checks = 0
+            val retries = mutableListOf<Int>()
+            val exitedOnRetry =
+                cancelAndExitSkillList(
+                    maxAttempts = 4,
+                    clickReset = { true },
+                    clickBack = { backs++; true },
+                    drainDialogs = {},
+                    waitAfterReset = {},
+                    waitAfterBack = {},
+                    waitSettle = {},
+                    isStillOnSkillList = {
+                        checks++
+                        backs < 2
+                    },
+                    onRetry = { retries += it },
+                )
+            assertTrue(exitedOnRetry)
+            assertEquals(2, backs)
+            assertEquals(listOf(1), retries)
+            assertEquals(3, checks, "attempt 1 sees still-on-screen once; attempt 2 checks twice across settle")
+
+            // A transient gone-read on a transition frame followed by still-on-screen forces a retry.
+            val checkScript = ArrayDeque(listOf(false, true, false, false))
+            var scriptBacks = 0
+            val exitedAfterTransient =
+                cancelAndExitSkillList(
+                    maxAttempts = 3,
+                    clickReset = { false },
+                    clickBack = { scriptBacks++; true },
+                    drainDialogs = {},
+                    waitAfterReset = {},
+                    waitAfterBack = {},
+                    waitSettle = {},
+                    isStillOnSkillList = { checkScript.removeFirst() },
+                )
+            assertTrue(exitedAfterTransient)
+            assertEquals(2, scriptBacks)
+
+            // Never leaving returns false after exhausting maxAttempts.
+            var stuckBacks = 0
+            val stuck =
+                cancelAndExitSkillList(
+                    maxAttempts = 3,
+                    clickReset = { true },
+                    clickBack = { stuckBacks++; true },
+                    drainDialogs = {},
+                    waitAfterReset = {},
+                    waitAfterBack = {},
+                    waitSettle = {},
+                    isStillOnSkillList = { true },
+                )
+            assertFalse(stuck)
+            assertEquals(3, stuckBacks)
+        }
+
+        @Test
+        fun `misc checks suppress Next matching on the Skill List screen and SkillPlan exits on every abort`() {
+            assertFalse(shouldCheckMiscNextOnScreen(onSkillListScreen = true))
+            assertTrue(shouldCheckMiscNextOnScreen(onSkillListScreen = false))
+
+            fun source(relative: String): String {
+                var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+                repeat(8) {
+                    val file = File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/$relative")
+                    if (file.isFile) return file.readText().replace("\r\n", "\n")
+                    dir = dir?.parentFile
+                }
+                throw AssertionError("$relative not found")
+            }
+
+            val skillListSrc = source("types/SkillList.kt")
+            val parseFn = skillListSrc.substringAfter("internal fun parseSkillListEntries(").substringBefore("val skillTitleMap")
+            assertTrue(parseFn.contains("awaitSkillListReady(") && parseFn.contains("ScrollList.create(game)"))
+            val cancelFn = skillListSrc.substringAfter("fun cancelAndExit(): Boolean {").substringBefore("fun checkStats()")
+            assertTrue(cancelFn.contains("cancelAndExitSkillList(") && cancelFn.contains("isSkillListScreenVisible()"))
+
+            val skillPlanSrc = source("bot/SkillPlan.kt")
+            val startBody = skillPlanSrc.substringAfter("// Determine which skill plan to execute").substringBefore("val committed: Boolean = skillList.confirmAndExit()")
+            val abortReturns = Regex("return shouldReturnHandledOnAbort\\(").findAll(startBody).toList()
+            assertEquals(5, abortReturns.size, "expected all 5 post-screen-check abort paths in start(), got ${abortReturns.size}")
+            // Every post-screen-check abort path must call skillList.cancelAndExit() before returning.
+            for (match in abortReturns) {
+                val windowStart = (match.range.first - 400).coerceAtLeast(0)
+                val beforeReturn = startBody.substring(windowStart, match.range.first)
+                assertTrue(beforeReturn.contains("skillList.cancelAndExit()"), "abort return without cancelAndExit:\n$beforeReturn")
+            }
+
+            val campaignSrc = source("bot/Campaign.kt")
+            val miscFn = campaignSrc.substringAfter("open fun performMiscChecks(): Boolean {").substringBefore("open fun handleMainScreen(): Boolean {")
+            assertTrue(miscFn.contains("val onSkillListScreen = isSkillListScreenBitmap(sourceBitmap)"))
+            assertTrue(miscFn.contains("shouldCheckMiscNextOnScreen(onSkillListScreen) && ButtonNext.click("))
+            assertTrue(miscFn.contains("shouldCheckMiscNextOnScreen(onSkillListScreen) && ButtonNextRaceEnd.click("))
+            assertTrue(miscFn.contains("shouldCheckMiscNextOnScreen(onSkillListScreen) && ButtonSkip.click("))
         }
     }
 }

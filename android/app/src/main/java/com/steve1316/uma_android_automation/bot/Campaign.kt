@@ -43,6 +43,7 @@ import com.steve1316.uma_android_automation.components.ButtonNextRaceEnd
 import com.steve1316.uma_android_automation.components.ButtonOk
 import com.steve1316.uma_android_automation.components.ButtonRace
 import com.steve1316.uma_android_automation.components.ButtonRaceExclamation
+import com.steve1316.uma_android_automation.components.ButtonSkillListFullStats
 import com.steve1316.uma_android_automation.components.ButtonRaceStrategyEnd
 import com.steve1316.uma_android_automation.components.ButtonRaceStrategyFront
 import com.steve1316.uma_android_automation.components.ButtonRaceStrategyLate
@@ -81,6 +82,8 @@ import com.steve1316.uma_android_automation.components.LabelRecreationUmamusume
 import com.steve1316.uma_android_automation.components.LabelScheduledRace
 import com.steve1316.uma_android_automation.components.LabelStatTableHeaderSkillPoints
 import com.steve1316.uma_android_automation.components.LabelUmamusumeClassFans
+import com.steve1316.uma_android_automation.components.LabelSkillListScreenSkillPoints
+import com.steve1316.uma_android_automation.components.LabelSkillListScreenSkillPointsV2
 import com.steve1316.uma_android_automation.types.Aptitude
 import com.steve1316.uma_android_automation.types.BoundingBox
 import com.steve1316.uma_android_automation.types.DateMonth
@@ -308,6 +311,9 @@ internal fun finalsStopNotificationMessage(currentDay: Int, exactTurnKnown: Bool
         currentDay >= 74 -> "Stopping bot at the finals (turn $currentDay); the turn 72 date was not read."
         else -> "Stopping bot before the finals on turn $currentDay."
     }
+
+/** The Skill List screen's green Confirm pill shares most of Next's template pixels; never match Next, NextRaceEnd, or Skip there so misc checks exit via Back instead. */
+internal fun shouldCheckMiscNextOnScreen(onSkillListScreen: Boolean): Boolean = !onSkillListScreen
 
 /** Notification and log wording for Stop at Date: reports the actual stop turn, noting when it fired after passing the target turn or on an unreadable finale round. */
 internal fun stopAtDateNotificationMessage(
@@ -3234,6 +3240,14 @@ abstract class Campaign(game: Game) : Task(game) {
         return RaceFallbackOutcome(shouldStopForMandatoryRace = false, turnAdvanced = trainingOutcome.turnAdvanced)
     }
 
+    /** Read-only check for the Skill List screen so misc checks never mistake its green Confirm pill for Next. */
+    private fun isSkillListScreenBitmap(bitmap: Bitmap): Boolean =
+        ButtonSkillListFullStats.check(game.imageUtils, sourceBitmap = bitmap) &&
+            (
+                LabelSkillListScreenSkillPoints.check(game.imageUtils, sourceBitmap = bitmap, confidence = 0.60) ||
+                    LabelSkillListScreenSkillPointsV2.check(game.imageUtils, sourceBitmap = bitmap, confidence = 0.60)
+            )
+
     /**
      * Performs miscellaneous checks to resolve instances where the bot might be stuck.
      *
@@ -3243,6 +3257,7 @@ abstract class Campaign(game: Game) : Task(game) {
         MessageLog.i(TAG, "\n[MISC] Beginning check for misc cases...")
 
         val sourceBitmap = game.imageUtils.getSourceBitmap()
+        val onSkillListScreen = isSkillListScreenBitmap(sourceBitmap)
 
         if (game.enablePopupCheck && ButtonCancel.check(game.imageUtils, sourceBitmap = sourceBitmap)) {
             MessageLog.v(TAG, "\n[END] Bot may have encountered a warning popup. Exiting now...")
@@ -3251,7 +3266,7 @@ abstract class Campaign(game: Game) : Task(game) {
                 DiscordUtils.queue.add("```diff\n- ${MessageLog.getSystemTimeString()} Bot may have encountered a warning popup. Exiting now...\n```")
             }
             throw CampaignBreakpointException(game.notificationMessage)
-        } else if (ButtonNext.click(game.imageUtils, sourceBitmap = sourceBitmap)) {
+        } else if (shouldCheckMiscNextOnScreen(onSkillListScreen) && ButtonNext.click(game.imageUtils, sourceBitmap = sourceBitmap)) {
             // Now confirm the completion of a Training Goal popup.
             MessageLog.i(TAG, "[MISC] Popup detected that needs to be dismissed with the \"Next\" button.")
             recordMiscNextOrBack(nextNow = true)
@@ -3280,7 +3295,7 @@ abstract class Campaign(game: Game) : Task(game) {
             game.waitForLoading()
             MessageLog.v(TAG, "[CRANE_GAME] Event exited.")
             return true
-        } else if (ButtonNextRaceEnd.click(game.imageUtils, sourceBitmap = sourceBitmap)) {
+        } else if (shouldCheckMiscNextOnScreen(onSkillListScreen) && ButtonNextRaceEnd.click(game.imageUtils, sourceBitmap = sourceBitmap)) {
             MessageLog.i(TAG, "[MISC] Ended a leftover race.")
             // Clicking this button triggers connection to server.
             game.waitForLoading()
@@ -3349,7 +3364,7 @@ abstract class Campaign(game: Game) : Task(game) {
             // ButtonBack.click does not auto-wait (Components.tap bypasses Game.tap). 0.5s settles the animation; game.wait() still polls waitForLoading().
             game.wait(0.5)
             return true
-        } else if (ButtonSkip.click(game.imageUtils, sourceBitmap = sourceBitmap)) {
+        } else if (shouldCheckMiscNextOnScreen(onSkillListScreen) && ButtonSkip.click(game.imageUtils, sourceBitmap = sourceBitmap)) {
             MessageLog.i(TAG, "[MISC] Clicked skip button.")
             return true
         } else if (!BotService.isRunning) {

@@ -639,6 +639,56 @@ internal fun formatWaiverCandidateLog(candidate: UnnamedRowSignature, waived: Bo
     return "[SKILLS] Skill scan waiver candidate: pos=${candidate.listPosition} (neighbours: left=$leftDesc, right=$rightDesc, waived=$waived)."
 }
 
+internal const val SKILL_LIST_LOAD_MAX_ATTEMPTS = 5
+internal const val SKILL_LIST_LOAD_RETRY_DELAY_S = 0.5
+internal const val CANCEL_AND_EXIT_MAX_ATTEMPTS = 4
+
+/** Retries [create] up to [maxAttempts] times with [waitBetween] between misses while the skill list finishes animating in. */
+internal fun <T : Any> awaitSkillListReady(
+    maxAttempts: Int = SKILL_LIST_LOAD_MAX_ATTEMPTS,
+    create: () -> T?,
+    waitBetween: () -> Unit,
+): T? {
+    val attempts = maxAttempts.coerceAtLeast(1)
+    for (attempt in 1..attempts) {
+        create()?.let { return it }
+        if (attempt < attempts) waitBetween()
+    }
+    return null
+}
+
+/**
+ * Resets selections, taps Back, drains dialogs, and verifies the skill list screen actually left
+ * (with a settle re-check so a transition frame cannot masquerade as an exit), retrying up to
+ * [maxAttempts] times.
+ */
+internal fun cancelAndExitSkillList(
+    maxAttempts: Int = CANCEL_AND_EXIT_MAX_ATTEMPTS,
+    clickReset: () -> Boolean,
+    clickBack: () -> Boolean,
+    drainDialogs: () -> Unit,
+    waitAfterReset: () -> Unit,
+    waitAfterBack: () -> Unit,
+    waitSettle: () -> Unit,
+    isStillOnSkillList: () -> Boolean,
+    onRetry: (Int) -> Unit = {},
+): Boolean {
+    val attempts = maxAttempts.coerceAtLeast(1)
+    for (attempt in 1..attempts) {
+        if (clickReset()) waitAfterReset()
+        clickBack()
+        waitAfterBack()
+        drainDialogs()
+        waitSettle()
+        if (!isStillOnSkillList()) {
+            waitSettle()
+            if (!isStillOnSkillList()) return true
+        }
+        if (attempt < attempts) onRetry(attempt)
+    }
+    return false
+}
+
 private val TIER_GLYPHS = listOf(" ×", " ○", " ◎")
 
 /** The read is a strict prefix of a matched name 5+ characters longer: the cell's wrapped second line was clipped. */
@@ -1100,15 +1150,32 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
         return false
     }
 
-    /** Resets all unconfirmed skill purchases and exits the [SkillList] screen. */
-    fun cancelAndExit() {
-        // Reset selections to prevent a popup from appearing when exiting.
-        ButtonReset.click(game.imageUtils)
-        ButtonBack.click(game.imageUtils)
-        game.wait(game.dialogWaitDelay, skipWaitingForLoading = true)
-
-        // Handle any remaining dialogs as a failsafe.
-        campaign.handleDialogs()
+    /** Resets all unconfirmed skill purchases and exits the [SkillList] screen, retrying until the screen leaves. */
+    fun cancelAndExit(): Boolean {
+        val exited =
+            cancelAndExitSkillList(
+                clickReset = { ButtonReset.click(game.imageUtils) },
+                clickBack = { ButtonBack.click(game.imageUtils) },
+                drainDialogs = {
+                    var rounds = 0
+                    while (rounds < 4 && campaign.handleDialogs() is DialogHandlerResult.Handled) {
+                        rounds++
+                        game.wait(game.dialogWaitDelay, skipWaitingForLoading = true)
+                    }
+                },
+                waitAfterReset = { game.wait(0.3, skipWaitingForLoading = true) },
+                waitAfterBack = { game.wait(game.dialogWaitDelay, skipWaitingForLoading = true) },
+                waitSettle = { game.wait(0.5, skipWaitingForLoading = true) },
+                isStillOnSkillList = { isSkillListScreenVisible() },
+                onRetry = { attempt ->
+                    MessageLog.w(TAG, "[WARN] cancelAndExit:: Still on the skill list screen after attempt $attempt; retrying...")
+                },
+            )
+        if (!exited) {
+            game.imageUtils.saveBitmap(filename = "cancel_and_exit_stuck", fullRes = true)
+            MessageLog.e(TAG, "[ERROR] cancelAndExit:: Failed to exit the skill list screen after $CANCEL_AND_EXIT_MAX_ATTEMPTS attempts.")
+        }
+        return exited
     }
 
     /**
@@ -1733,8 +1800,15 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
         lastScanSkippedRowCount = 0
         lastScanWaivedUnnamedRow = null
 
-        // Initialize the ScrollList helper.
-        val list: ScrollList? = ScrollList.create(game)
+        // Wait briefly for the list frame to finish animating in before giving up on bounds detection.
+        val list: ScrollList? =
+            awaitSkillListReady(
+                create = { ScrollList.create(game) },
+                waitBetween = {
+                    MessageLog.w(TAG, "[SKILLS] parseSkillListEntries:: ScrollList bounds not ready yet; waiting before retry.")
+                    game.wait(SKILL_LIST_LOAD_RETRY_DELAY_S, skipWaitingForLoading = true)
+                },
+            )
         if (list == null) {
             MessageLog.e(TAG, "[ERROR] parseSkillListEntries:: Failed to instantiate ScrollList.")
             return emptyMap()
@@ -1836,6 +1910,20 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
         return entries
     }
 
+    /** Read-only check for the [SkillList] screen without dismissing dialogs. */
+    fun isSkillListScreenVisible(bitmap: Bitmap? = null): Boolean {
+        val srcBitmap: Bitmap = bitmap ?: game.imageUtils.getSourceBitmap()
+
+        // Full Stats button stays at the global confidence threshold so the dual check still rejects
+        // unrelated screens. The Skill Points label can match below threshold across its yellow-green
+        // vs teal/mint variants, so use a lowered threshold and try the v2 (teal) template too.
+        val labelConfidence = 0.60
+        val labelMatched =
+            LabelSkillListScreenSkillPoints.check(game.imageUtils, sourceBitmap = srcBitmap, confidence = labelConfidence) ||
+                LabelSkillListScreenSkillPointsV2.check(game.imageUtils, sourceBitmap = srcBitmap, confidence = labelConfidence)
+        return ButtonSkillListFullStats.check(game.imageUtils, sourceBitmap = srcBitmap) && labelMatched
+    }
+
     /**
      * Checks whether the current screen is the [SkillList] screen.
      *
@@ -1845,16 +1933,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
     fun checkSkillListScreen(bitmap: Bitmap? = null): Boolean {
         val srcBitmap: Bitmap = bitmap ?: game.imageUtils.getSourceBitmap()
 
-        // Full Stats button stays at the global confidence threshold so the dual check still rejects
-        // unrelated screens. The Skill Points label can match below threshold across its yellow-green
-        // vs teal/mint variants, so use a lowered threshold and try the v2 (teal) template too.
-        val labelConfidence = 0.60
-        val labelMatched = {
-            LabelSkillListScreenSkillPoints.check(game.imageUtils, sourceBitmap = srcBitmap, confidence = labelConfidence) ||
-                LabelSkillListScreenSkillPointsV2.check(game.imageUtils, sourceBitmap = srcBitmap, confidence = labelConfidence)
-        }
-
-        if (ButtonSkillListFullStats.check(game.imageUtils, sourceBitmap = srcBitmap) && labelMatched()) {
+        if (isSkillListScreenVisible(srcBitmap)) {
             return true
         }
 
@@ -1864,11 +1943,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
         }
 
         // Re-check if we are at the SkillList screen after handling dialogs.
-        val freshBitmap: Bitmap = game.imageUtils.getSourceBitmap()
-        val freshLabelMatched =
-            LabelSkillListScreenSkillPoints.check(game.imageUtils, sourceBitmap = freshBitmap, confidence = labelConfidence) ||
-                LabelSkillListScreenSkillPointsV2.check(game.imageUtils, sourceBitmap = freshBitmap, confidence = labelConfidence)
-        return ButtonSkillListFullStats.check(game.imageUtils, sourceBitmap = freshBitmap) && freshLabelMatched
+        return isSkillListScreenVisible(game.imageUtils.getSourceBitmap())
     }
 
     /**
