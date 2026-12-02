@@ -473,6 +473,26 @@ class TrackblazerCharmSuppressionTest {
         assertTrue(fallbackBody.contains("if (!advanced) turnAdvancedThisAction = false"))
     }
 
+    @Test
+    fun `stopped item use falls back to normal mood recovery instead of deferring to cupcakes`() {
+        // When item use is stopped for the turn, item mood recovery is unavailable (null lets Campaign.shouldRecoverMood decide).
+        assertEquals(null, trackblazerMoodRecoveryDecision(stopItemUseThisTurn = true, energy = 40, hasMoodItems = true))
+        assertEquals(null, trackblazerMoodRecoveryDecision(stopItemUseThisTurn = true, energy = 80, hasMoodItems = true))
+        assertEquals(null, trackblazerMoodRecoveryDecision(stopItemUseThisTurn = true, energy = 40, hasMoodItems = false))
+
+        // Normal turns preserve item-aware mood recovery behavior.
+        assertEquals(false, trackblazerMoodRecoveryDecision(stopItemUseThisTurn = false, energy = 40, hasMoodItems = true))
+        assertEquals(true, trackblazerMoodRecoveryDecision(stopItemUseThisTurn = false, energy = 40, hasMoodItems = false))
+        assertEquals(true, trackblazerMoodRecoveryDecision(stopItemUseThisTurn = false, energy = 70, hasMoodItems = true))
+
+        val source = source("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Trackblazer.kt")
+        val moodStart = source.indexOf("override fun shouldRecoverMoodFromItems(")
+        val moodEnd = source.indexOf("override fun handleRaceEventFallback()", moodStart)
+        assertTrue(moodStart > 0 && moodEnd > moodStart)
+        val moodBody = source.substring(moodStart, moodEnd)
+        assertTrue(moodBody.contains("trackblazerMoodRecoveryDecision(bStopItemUseThisTurn, trainee.energy, hasMoodItems)"))
+    }
+
     private fun source(relative: String): String {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {

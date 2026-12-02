@@ -608,18 +608,21 @@ class Trackblazer(game: Game) : Campaign(game) {
                 count > 0 && (name == "Berry Sweet Cupcake" || name == "Plain Cupcake")
             }
 
-        if (trainee.energy >= 70) {
-            // If energy is high, we prefer to rest/recover mood naturally to save items.
-            MessageLog.i(TAG, "[TRACKBLAZER] Mood is ${trainee.mood} and energy is ${trainee.energy}% (>= 70%). Attempting to recover mood via rest/recreation (saving items).")
-            return true
-        } else if (!hasMoodItems) {
-            // If energy is low, we prefer to use items. If no items are available, we must rest/recover mood manually as a fallback.
-            MessageLog.i(TAG, "[TRACKBLAZER] Mood is ${trainee.mood} and energy is ${trainee.energy}% (< 70%). No mood items are available. Attempting to recover mood via rest/recreation...")
-            return true
+        val decision = trackblazerMoodRecoveryDecision(bStopItemUseThisTurn, trainee.energy, hasMoodItems)
+        when {
+            decision == null ->
+                MessageLog.i(
+                    TAG,
+                    "[TRACKBLAZER] Item use is stopped for this turn; falling back to normal mood recovery check (mood=${trainee.mood}, energy=${trainee.energy}%).",
+                )
+            trainee.energy >= 70 ->
+                // If energy is high, we prefer to rest/recover mood naturally to save items.
+                MessageLog.i(TAG, "[TRACKBLAZER] Mood is ${trainee.mood} and energy is ${trainee.energy}% (>= 70%). Attempting to recover mood via rest/recreation (saving items).")
+            !hasMoodItems ->
+                // If energy is low, we prefer to use items. If no items are available, we must rest/recover mood manually as a fallback.
+                MessageLog.i(TAG, "[TRACKBLAZER] Mood is ${trainee.mood} and energy is ${trainee.energy}% (< 70%). No mood items are available. Attempting to recover mood via rest/recreation...")
         }
-
-        // Has mood items and energy is low - skip recovery, items will handle mood in useItems().
-        return false
+        return decision
     }
 
     override fun handleRaceEventFallback(): RaceFallbackOutcome {
@@ -2826,6 +2829,23 @@ internal fun shouldAdvanceTrackblazerTurnCounters(
     energyRecoveryFailed: Boolean,
     turnAdvanced: Boolean,
 ): Boolean = actionExecuted && action != MainScreenAction.NONE && !energyRecoveryFailed && turnAdvanced
+
+/**
+ * Trackblazer's item-aware mood recovery decision: returns `null` when item use is stopped for
+ * the turn so the normal [Campaign.shouldRecoverMood] path decides, `true` when energy is high
+ * or no mood cupcakes are stocked, and `false` when stocked cupcakes will handle low-energy mood.
+ */
+internal fun trackblazerMoodRecoveryDecision(
+    stopItemUseThisTurn: Boolean,
+    energy: Int,
+    hasMoodItems: Boolean,
+): Boolean? =
+    when {
+        stopItemUseThisTurn -> null
+        energy >= 70 -> true
+        !hasMoodItems -> true
+        else -> false
+    }
 
 /**
  * Only an explicit [DialogConfirmUse] call (from Exchange Complete quick-use) may confirm items
