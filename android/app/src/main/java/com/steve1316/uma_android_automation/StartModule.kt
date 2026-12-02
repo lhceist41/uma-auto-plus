@@ -2693,6 +2693,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                     ledger.reasonTrainee = navResult.reasonTrainee
                                     ledger.reasonOutfit = navResult.reasonOutfit
                                     ledger.reasonRotation = navResult.reasonRotation
+                                    ledger.reasonScreen = navResult.lastDetectedState.takeIf { it.isNotEmpty() && it != "UNKNOWN" && it != "STOPPED" }.orEmpty()
                                     queueHaltResultCode = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name
                                     queueHaltRun = startFromRun - 1
                                     queueHaltCareerInFlight = navigationLeftCareer(resumeReEntersCareer || navResult.careerResumed, navResult)
@@ -2854,6 +2855,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         ledger.reasonKey = runError.reasonKey
                         ledger.reasonTrainee = runError.reasonTrainee
                         ledger.reasonOutfit = runError.reasonOutfit
+                        ledger.reasonScreen = runError.reasonScreen
                     }
                     val runCareerEndSeq = recordRun(ledger, i, runStartedAt, careerEndSeqBeforeRun, effectiveResult.code, retried)
                     launchStop?.let { attachLaunchStop(ledger, i, it, it.reasonTrainee.ifEmpty { rotationTraineeFor(rotation, i) }) }
@@ -3055,6 +3057,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         } else {
                             logNavigationFailure(finalizeResult)
                             if (finalizeResult.lastDetectedState != "STOPPED") ledger.finalizeStopKey = finalizeResult.reasonKey
+                            if (finalizeResult.lastDetectedState != "STOPPED") ledger.finalizeStopScreen = finalizeResult.lastDetectedState.takeIf { it.isNotEmpty() && it != "UNKNOWN" }
                             MessageLog.w(TAG, "[QUEUE] Career-end finalize did not reach the home screen; the game stays where it stopped.")
                         }
                     }
@@ -3106,6 +3109,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                         ledger.reasonTrainee = navResult.reasonTrainee
                                         ledger.reasonOutfit = navResult.reasonOutfit
                                         ledger.reasonRotation = navResult.reasonRotation
+                                        ledger.reasonScreen = navResult.lastDetectedState.takeIf { it.isNotEmpty() && it != "UNKNOWN" && it != "STOPPED" }.orEmpty()
                                         queueHaltResultCode = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name
                                         queueHaltRun = i
                                         queueHaltCareerInFlight = false
@@ -3186,6 +3190,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                     ledger.reasonTrainee = navResult.reasonTrainee
                                     ledger.reasonOutfit = navResult.reasonOutfit
                                     ledger.reasonRotation = navResult.reasonRotation
+                                    ledger.reasonScreen = navResult.lastDetectedState.takeIf { it.isNotEmpty() && it != "UNKNOWN" && it != "STOPPED" }.orEmpty()
                                     queueHaltResultCode = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name
                                     queueHaltRun = i
                                     queueHaltCareerInFlight = navigationLeftCareer(!careerFinished || navResult.careerResumed, navResult)

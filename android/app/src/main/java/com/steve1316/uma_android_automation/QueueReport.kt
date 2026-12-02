@@ -356,10 +356,14 @@ internal data class QueueReport(
     val reasonRotation: Boolean = false,
     /** Turn number for a turn-gated stop (such as STOP_BEFORE_FINALS); written only when set. */
     val reasonTurn: Int? = null,
+    /** Between-run navigator screen state where a navigation halt got stuck; written only when set. */
+    val reasonScreen: String? = null,
     /** A resumed queue's earlier sessions ([earlierQueueFor]); written only for a resumed queue. */
     val earlier: JSONObject? = null,
     /** The reason key of a career-end finalize that stopped before Home after the last career finished; written only then. */
     val finalizeStopKey: String? = null,
+    /** The navigator screen state where a career-end finalize stopped before Home; written only when set. */
+    val finalizeStopScreen: String? = null,
     /** The reason key of a post-career Rewards and Club step that stopped after Home was reached; written only then. */
     val dailyExtrasStopKey: String? = null,
 ) {
@@ -390,8 +394,10 @@ internal data class QueueReport(
             .apply { reasonOutfit?.let { put("reasonOutfit", it) } }
             .apply { if (reasonRotation) put("reasonRotation", true) }
             .apply { reasonTurn?.let { put("reasonTurn", it) } }
+            .apply { reasonScreen?.let { put("reasonScreen", it) } }
             .apply { earlier?.let { put("earlier", it) } }
             .apply { finalizeStopKey?.let { put("finalizeStopKey", it) } }
+            .apply { finalizeStopScreen?.let { put("finalizeStopScreen", it) } }
             .apply { dailyExtrasStopKey?.let { put("dailyExtrasStopKey", it) } }
 
     /** The history line appended to the ledger file. */
@@ -457,6 +463,8 @@ internal class SessionLedger(val sessionId: String, val startedAt: Long, val app
 
     @Volatile var reasonTurn: Int? = null
 
+    @Volatile var reasonScreen = ""
+
     /** Whether the last run ended by posting an ExceptionEvent (splits an error from an overlay Stop). */
     @Volatile var errorPosted = false
 
@@ -465,6 +473,9 @@ internal class SessionLedger(val sessionId: String, val startedAt: Long, val app
 
     /** Set when the last career's finalize stopped before Home: the navigation's reason key. */
     @Volatile var finalizeStopKey: String? = null
+
+    /** Set when the last career's finalize stopped before Home: the navigation's last detected screen state. */
+    @Volatile var finalizeStopScreen: String? = null
 
     /** Set when the post-career Rewards and Club step stopped after Home was reached: the stop's reason key. */
     @Volatile var dailyExtrasStopKey: String? = null
@@ -586,8 +597,10 @@ internal class SessionLedger(val sessionId: String, val startedAt: Long, val app
             reasonOutfit = reasonOutfit.takeIf { verdict.end in ENDINGS_WITH_REASON_KEY && reasonKey.isNotEmpty() && it.isNotEmpty() },
             reasonRotation = reasonRotation && verdict.end in ENDINGS_WITH_REASON_KEY && reasonKey.isNotEmpty() && reasonTrainee.isNotEmpty() && reasonOutfit.isNotEmpty(),
             reasonTurn = reasonTurn?.takeIf { verdict.end in ENDINGS_WITH_REASON_KEY && reasonKey.isNotEmpty() && it > 0 },
+            reasonScreen = reasonScreen.takeIf { verdict.end in ENDINGS_WITH_REASON_KEY && it.isNotEmpty() },
             earlier = earlier,
             finalizeStopKey = finalizeStopKey.takeIf { verdict.end == SessionEnd.COMPLETED || verdict.end == SessionEnd.SINGLE_RUN_ENDED },
+            finalizeStopScreen = finalizeStopScreen?.takeIf { (verdict.end == SessionEnd.COMPLETED || verdict.end == SessionEnd.SINGLE_RUN_ENDED) && finalizeStopKey != null && it.isNotEmpty() },
             dailyExtrasStopKey = dailyExtrasStopKey.takeIf { verdict.end == SessionEnd.COMPLETED || verdict.end == SessionEnd.SINGLE_RUN_ENDED },
         )
 }

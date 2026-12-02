@@ -71,6 +71,7 @@ sealed interface TaskResult {
         val reasonKey: String = "",
         val reasonTrainee: String = "",
         val reasonOutfit: String = "",
+        val reasonScreen: String = "",
     ) : TaskResult
 }
 

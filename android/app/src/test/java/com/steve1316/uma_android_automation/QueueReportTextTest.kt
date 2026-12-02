@@ -604,6 +604,111 @@ class QueueReportTextTest {
         }
 
         @Test
+        fun `between-run stuck-screen halts name the stuck screen instead of claiming the game stopped responding`() {
+            val code = Regex("[A-Z]{2,}_[A-Z]")
+            for (kind in listOf("NAVIGATION_FAILED_BETWEEN_RUNS", "LAUNCH_FAILED_BEFORE_RUN")) {
+                for (key in listOf("GAME_NOT_RESPONDING", "STUCK_ON_SCREEN", "")) {
+                    val report =
+                        JSONObject()
+                            .put("kind", kind)
+                            .put("queueEnabled", true)
+                            .put("totalRuns", 3)
+                            .put("completedRuns", 1)
+                            .put("startFromRun", 1)
+                            .put("runReached", 1)
+                            .put("resumable", true)
+                            .put("reasonKey", key)
+                            .put("reasonScreen", "POST_RUN_RESULTS")
+                    val text = queueReportText(report)
+                    assertTrue(text.reason.endsWith("it got stuck on a post-career results screen and could not move past it."), "$kind/$key: ${text.reason}")
+                    assertTrue(text.nextAction!!.startsWith("Open the game and clear the screen it stopped on, then press Start"), "$kind/$key: ${text.nextAction}")
+                    assertFalse(text.body.contains("stopped responding"), "$kind/$key: ${text.body}")
+                    assertFalse(text.body.contains("Close the game fully"), "$kind/$key: ${text.body}")
+                    assertFalse(code.containsMatchIn(text.body), "$kind/$key: ${text.body}")
+                }
+            }
+
+            // Skill Evolution dialog stuck-screen wording.
+            val evoReport =
+                JSONObject()
+                    .put("kind", "NAVIGATION_FAILED_BETWEEN_RUNS")
+                    .put("queueEnabled", true)
+                    .put("totalRuns", 2)
+                    .put("runReached", 1)
+                    .put("resumable", true)
+                    .put("reasonKey", "STUCK_ON_SCREEN")
+                    .put("reasonScreen", "SKILL_EVOLUTION_DIALOG")
+            assertTrue(queueReportText(evoReport).reason.endsWith("it got stuck on the Skill Evolution dialog and could not move past it."))
+
+            // Final-run finalize stop also names the stuck screen.
+            val finalizeReport =
+                JSONObject()
+                    .put("kind", "COMPLETED")
+                    .put("queueEnabled", true)
+                    .put("totalRuns", 1)
+                    .put("completedRuns", 1)
+                    .put("finalizeStopKey", "GAME_NOT_RESPONDING")
+                    .put("finalizeStopScreen", "POST_RUN_RESULTS")
+            val finalizeText = queueReportText(finalizeReport)
+            assertTrue(finalizeText.reason.contains("it got stuck on a post-career results screen and could not move past it."), finalizeText.reason)
+            assertFalse(finalizeText.body.contains("stopped responding"), finalizeText.body)
+
+            // Specific failure keys keep their own cause even when reasonScreen is present.
+            val lostTaps =
+                JSONObject()
+                    .put("kind", "NAVIGATION_FAILED_BETWEEN_RUNS")
+                    .put("queueEnabled", true)
+                    .put("totalRuns", 3)
+                    .put("runReached", 1)
+                    .put("resumable", true)
+                    .put("reasonKey", "A11Y_TAPS_STOPPED")
+                    .put("reasonScreen", "POST_RUN_RESULTS")
+            assertTrue(queueReportText(lostTaps).reason.contains("Android stopped delivering its taps."))
+
+            // In-career frozen game without reasonScreen keeps GAME_NOT_RESPONDING wording.
+            val inCareerFrozen =
+                JSONObject()
+                    .put("kind", "RUN_HALTED")
+                    .put("queueEnabled", true)
+                    .put("totalRuns", 3)
+                    .put("runReached", 1)
+                    .put("resumable", true)
+                    .put("reasonKey", "GAME_NOT_RESPONDING")
+            assertTrue(queueReportText(inCareerFrozen).reason.contains("the game stopped responding to taps"))
+
+            // Every navigator LaunchScreenState except ACTIVE_TRAINING_MENU and UNKNOWN has a clean plain-English label.
+            val expectedStates =
+                CareerLaunchNavigator.LaunchScreenState.entries
+                    .map { it.name }
+                    .filter { it != "ACTIVE_TRAINING_MENU" && it != "UNKNOWN" }
+                    .toSet()
+            assertEquals(expectedStates, STUCK_SCREEN_LABELS.keys)
+            for ((state, label) in STUCK_SCREEN_LABELS) {
+                assertTrue(label.isNotBlank(), state)
+                assertFalse(code.containsMatchIn(label), "$state -> $label")
+            }
+
+            // SessionLedger persists reasonScreen and finalizeStopScreen into JSON and StartModule wires all navigation halts.
+            val ledger =
+                SessionLedger("sess-stuck-screen", 1_000L, "1.10.0", 123).apply {
+                    queueEnabled = true
+                    totalRuns = 2
+                    haltEnd = SessionEnd.NAVIGATION_FAILED_BETWEEN_RUNS
+                    haltRun = 1
+                    reasonKey = "GAME_NOT_RESPONDING"
+                    reasonScreen = "POST_RUN_RESULTS"
+                }
+            val json = ledger.report(SessionEndVerdict(SessionEnd.NAVIGATION_FAILED_BETWEEN_RUNS, resumable = true, careerInFlight = false), 2_000L).toJson()
+            assertEquals("POST_RUN_RESULTS", json.getString("reasonScreen"))
+            assertTrue(queueReportText(json).reason.contains("post-career results screen"))
+
+            val startSrc = source("$main/StartModule.kt")
+            assertEquals(3, Regex("ledger\\.reasonScreen = navResult\\.lastDetectedState").findAll(startSrc).count())
+            assertTrue(startSrc.contains("ledger.finalizeStopScreen = finalizeResult.lastDetectedState"))
+            assertTrue(startSrc.contains("ledger.reasonScreen = runError.reasonScreen"))
+        }
+
+        @Test
         fun `a single-run report never gives rotation or saved-queue advice`() {
             for (report in sweep().filter { it.getString("kind") == SessionEnd.SINGLE_RUN_ENDED.name }) {
                 val text = queueReportText(report)

@@ -296,7 +296,11 @@ private fun resumedSentence(r: JSONObject): String {
 /** The careers finished, but either the career-end steps stopped before Home or the post-career Rewards and Club step stopped after reaching Home. */
 private fun withFinalizeStop(text: ReportText, r: JSONObject): ReportText {
     if (r.has("finalizeStopKey")) {
-        val why = keyText(r.optString("finalizeStopKey"), JSONObject())
+        val screenObj =
+            JSONObject().apply {
+                r.optString("finalizeStopScreen").trim().takeIf { it.isNotEmpty() && !r.isNull("finalizeStopScreen") }?.let { put("reasonScreen", it) }
+            }
+        val why = keyText(r.optString("finalizeStopKey"), screenObj)
         if (r.optString("finalizeStopKey") == CAREER_NOT_FINISHED) return ReportText("Career not finished", "The career was played to its end, but ${why.reason}", "Press Start in UMA Auto+.")
         return ReportText(text.title, "${text.reason} The bot then stopped before the game was back on its home screen: ${why.reason}", why.fix?.let { "$it." } ?: text.nextAction)
     }
@@ -510,7 +514,57 @@ private fun keyText(key: String, r: JSONObject): KeyText =
                 "Apply the $trainee ($outfit) preset on Home"
             }
         KeyText("$trainee is on your roster only as $outfit, which has its own preset.", fix)
-    } ?: turnStopText(key, r) ?: REPORT_REASON_KEYS[key] ?: STUCK_TEXT
+    } ?: turnStopText(key, r) ?: stuckScreenText(key, r) ?: REPORT_REASON_KEYS[key] ?: STUCK_TEXT
+
+/** Plain-English names for [CareerLaunchNavigator.LaunchScreenState] values when the between-run navigator halts stuck on a screen. */
+internal val STUCK_SCREEN_LABELS: Map<String, String> =
+    mapOf(
+        "CAREER_SUMMARY" to "the career summary screen",
+        "CAREER_END_SKILL_SCREEN" to "the career-end Learn skills screen",
+        "COMPLETE_CAREER_CONFIRMATION" to "the Complete Career confirmation dialog",
+        "POST_RUN_RESULTS" to "a post-career results screen",
+        "SKILL_EVOLUTION_DIALOG" to "the Skill Evolution dialog",
+        "SPARKS_SCREEN" to "the Sparks screen",
+        "CONFIRM_REROLL_DIALOG" to "the Confirm Reroll dialog",
+        "SPARKS_REROLLED_RESULT" to "the Sparks Rerolled screen",
+        "SPARK_SELECTION_INTRO" to "the Spark Selection intro dialog",
+        "SPARK_SELECTION_PAGER" to "the Spark Selection screen",
+        "SPARK_SELECTION_CONFIRMATION" to "the Spark Selection confirmation dialog",
+        "SPARKS_KEEP_CONFIRMATION" to "the Sparks confirmation dialog",
+        "CAREER_COMPLETE_DIALOG" to "the Career Complete dialog",
+        "CONTINUE_CAREER_DIALOG" to "the Continue Career dialog",
+        "VETERAN_UMAMUSUME_MAX" to "the Veteran Umamusume Max popup",
+        "HOME_SCREEN" to "the home screen",
+        "SCENARIO_SELECT" to "Scenario Select",
+        "TRAINEE_SELECT_SCREEN" to "Trainee Select",
+        "LEGACY_SELECT_SCREEN" to "Legacy Select",
+        "SUPPORT_DECK_SCREEN" to "Support Deck selection",
+        "PRE_RUN_CONFIRMATION" to "the Start Career confirmation screen",
+        "QUICK_MODE_PROMPT" to "the Quick Mode prompt",
+        "TAP_TO_CONTINUE" to "a cutscene or tap-to-continue screen",
+        "CINEMATIC_INTRO" to "the opening intro screen",
+        "TP_RESTORE_DIALOG" to "the Restore TP dialog",
+        "RECOVER_TP_QUANTITY" to "the Recover TP dialog",
+        "DIALOG_HANDLED" to "a game dialog",
+        "GAME_LOADING" to "the game's loading screen",
+        "TITLE_SCREEN" to "the title screen",
+        "UMA_OUTING_POPUP" to "the Uma Outing popup",
+        "TRAINING_SELECTION_SCREEN" to "the Training selection screen",
+    )
+
+private val STUCK_SCREEN_KEYS = setOf("", "STUCK_ON_SCREEN", "GAME_NOT_RESPONDING")
+
+/**
+ * When the between-run navigator halts stuck on a known screen, name that screen instead of
+ * claiming the game stopped responding to taps (a disabled button or unhandled dialog passes the
+ * own-input probe even while the game is alive).
+ */
+private fun stuckScreenText(key: String, r: JSONObject): KeyText? {
+    if (key !in STUCK_SCREEN_KEYS) return null
+    val screen = r.optString("reasonScreen").trim()
+    val label = STUCK_SCREEN_LABELS[screen] ?: return null
+    return KeyText("it got stuck on $label and could not move past it.", "Open the game and clear the screen it stopped on")
+}
 
 private fun turnStopText(key: String, r: JSONObject): KeyText? {
     val turn = r.optInt("reasonTurn", 0)

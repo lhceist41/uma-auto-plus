@@ -1164,6 +1164,7 @@ class Game(
                         reasonKey = navResult.reasonKey,
                         reasonTrainee = navResult.reasonTrainee,
                         reasonOutfit = navResult.reasonOutfit,
+                        reasonScreen = navResult.lastDetectedState.takeIf { it.isNotEmpty() && it != "UNKNOWN" && it != "STOPPED" }.orEmpty(),
                     )
                 }
                 if (navResult.careerLaunched) careerLaunched = true
