@@ -203,6 +203,78 @@ class TrackblazerCharmSuppressionTest {
         assertTrue(manageBody.contains("shouldAbortUncharmedItemPass(requireCharmForTraining, bUsedCharmToday, itemsUsedCount)"))
     }
 
+    @Test
+    fun `manageInventoryItems abort branch, follow-up useItems passes, and force-training restricted guard are wired`() {
+        val source = source("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Trackblazer.kt")
+
+        // A failed required charm discards staged items and restores state without confirming, and useItems forwards the flag.
+        val manageStart = source.indexOf("fun manageInventoryItems(")
+        val manageEnd = source.indexOf("private fun getStatusEffectName(", manageStart)
+        val manageBody = source.substring(manageStart, manageEnd)
+        val abortHeader = "if (!bDryRun && shouldAbortUncharmedItemPass(requireCharmForTraining, bUsedCharmToday, itemsUsedCount)) {"
+        val confirmElseHeader = "} else if (itemsUsedCount > 0 && !bDryRun) {"
+        val abortIdx = manageBody.indexOf(abortHeader)
+        val confirmElseIdx = manageBody.indexOf(confirmElseHeader, abortIdx.coerceAtLeast(0))
+        assertTrue(abortIdx > 0 && confirmElseIdx > abortIdx, "abort branch must sit in an exclusive if/else-if ahead of item confirmation")
+        val abortBranch = manageBody.substring(abortIdx, confirmElseIdx)
+        assertTrue(abortBranch.contains("ButtonClose.click("))
+        assertFalse(abortBranch.contains("confirmAndCloseItemDialog("))
+        assertFalse(abortBranch.contains("traceItemsUsed("))
+        assertFalse(abortBranch.contains("clearAnalysisCache("))
+        assertTrue(abortBranch.contains("currentInventory = TrackblazerShopList.returnItemsToInventory(currentInventory, itemsUsedWithReasons.map { it.first })"))
+        assertTrue(abortBranch.contains("trainee?.energy = initialEnergy"))
+        assertTrue(abortBranch.contains("trainee?.mood = initialMood"))
+        assertTrue(abortBranch.contains("trainee?.megaphoneTurnCounter = initialMegaphoneTurnCounter"))
+        assertTrue(abortBranch.contains("bUsedCharmToday = initialUsedCharmToday"))
+
+        val useItemsStart = source.indexOf("private fun useItems(")
+        val useItemsEnd = source.indexOf("fun getInventorySummary(", useItemsStart)
+        assertTrue(useItemsStart > 0 && useItemsEnd > useItemsStart)
+        val useItemsBody = source.substring(useItemsStart, useItemsEnd)
+        assertTrue(useItemsBody.contains("manageInventoryItems(trainee, trainingSelected, requireCharmForTraining = requireCharmForTraining)"))
+
+        // After a safe revalidated pick when no charm applied, all three training paths run a follow-up useItems pass.
+        val trainStart = source.indexOf("private fun handleTrackblazerTraining(): Boolean {")
+        val trainEnd = source.indexOf("override fun onScheduledRacePrepScreen()", trainStart)
+        val trainBody = source.substring(trainStart, trainEnd)
+        assertTrue(trainBody.contains("val irregularRequireCharm = irregularExceededLimit && !bUsedCharmToday"))
+        assertTrue(trainBody.contains("val initialRequireCharm = initialExceededLimit && !bUsedCharmToday"))
+        assertTrue(trainBody.contains("val whistleRequireCharm = (if (whistleWasForced) forcedFailBeforeItems >= 50 else whistleExceededLimit) && !bUsedCharmToday"))
+
+        val irregularRevalIdx = trainBody.indexOf("trainingSelected = revalidateIfUncharmed(trainingSelected, irregularExceededLimit, irregularFail, isIrregularEvaluation = true)")
+        val irregularFollowUpIdx =
+            trainBody.indexOf(
+                "if (date.day >= 13 && irregularRequireCharm && !bUsedCharmToday && trainingSelected != null) {\n                useItems(trainee, trainingSelected)\n            }",
+            )
+        assertTrue(irregularRevalIdx > 0 && irregularFollowUpIdx > irregularRevalIdx, "irregular path must run follow-up useItems after revalidation")
+
+        val initialRevalIdx = trainBody.indexOf("trainingSelected = revalidateIfUncharmed(trainingSelected, initialExceededLimit, initialFail)")
+        val initialFollowUpIdx =
+            trainBody.indexOf(
+                "if (date.day >= 13 && initialRequireCharm && !bUsedCharmToday && trainingSelected != null) {\n            useItems(trainee, trainingSelected)\n        }",
+            )
+        assertTrue(initialRevalIdx > 0 && initialFollowUpIdx > initialRevalIdx, "initial path must run follow-up useItems after revalidation")
+
+        val whistleRevalIdx = trainBody.indexOf("trainingSelected = revalidateIfUncharmed(trainingSelected, whistleExceededLimit, whistleFail)")
+        val whistleFollowUpIdx =
+            trainBody.indexOf(
+                "if (whistleRequireCharm && !bUsedCharmToday && trainingSelected != null) {\n                                useItems(trainee, trainingSelected)\n                            }",
+            )
+        assertTrue(whistleRevalIdx > 0 && whistleFollowUpIdx > whistleRevalIdx, "whistle path must run follow-up useItems after revalidation")
+
+        // Force-training checks skipped reason, blacklist, restricted facilities, and analysis freshness before executing.
+        val refusalIdx = trainBody.indexOf("forceTrainingRefusalReason(")
+        val refusalCheckIdx = trainBody.indexOf("if (forceRefusal != null) {", refusalIdx.coerceAtLeast(0))
+        val forcedExecIdx = trainBody.indexOf("training.executeTraining(forcedStat)", refusalCheckIdx.coerceAtLeast(0))
+        assertTrue(refusalIdx > 0 && refusalCheckIdx > refusalIdx && forcedExecIdx > refusalCheckIdx)
+        val refusalCall = trainBody.substring(refusalIdx, refusalCheckIdx)
+        assertTrue(refusalCall.contains("skippedReason = training.skippedTrainingMap[forcedStat]?.skipReason"))
+        assertTrue(refusalCall.contains("isBlacklisted = forcedStat in training.blacklist"))
+        assertTrue(refusalCall.contains("isRestricted = forcedStat in training.restrictedTrainingNames"))
+        assertTrue(refusalCall.contains("analysisCompleted = training.analysisCompleted"))
+        assertTrue(refusalCall.contains("hasCachedAnalysis = training.cachedAnalysisResults != null"))
+    }
+
     private fun source(relative: String): String {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
