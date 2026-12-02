@@ -2253,7 +2253,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             val verdict = classifySessionEnd(facts)
             if (verdict.end == SessionEnd.STOPPED_BY_BOT) ledger.reasonKey = queueStopKey.orEmpty()
             if (verdict.end == SessionEnd.SINGLE_RUN_ENDED && facts.stopByBot && ledger.reasonKey.isEmpty()) ledger.reasonKey = queueStopKey.orEmpty()
-            if ((verdict.end == SessionEnd.STOPPED_BY_BOT || (verdict.end == SessionEnd.SINGLE_RUN_ENDED && facts.stopByBot)) && ledger.reasonKey == "STOP_BEFORE_FINALS") {
+            if ((verdict.end == SessionEnd.STOPPED_BY_BOT || (verdict.end == SessionEnd.SINGLE_RUN_ENDED && facts.stopByBot)) &&
+                ledger.reasonKey in setOf("STOP_BEFORE_FINALS", "STOP_AT_DATE")
+            ) {
                 ledger.reasonTurn = queueStopTurn
             }
             if (verdict.end == SessionEnd.SINGLE_RUN_ENDED && dailyExtrasStopKey != null) ledger.dailyExtrasStopKey = dailyExtrasStopKey

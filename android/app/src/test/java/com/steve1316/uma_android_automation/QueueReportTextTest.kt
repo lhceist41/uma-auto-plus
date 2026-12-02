@@ -6,6 +6,7 @@ import com.steve1316.uma_android_automation.bot.finalsStopNotificationMessage
 import com.steve1316.uma_android_automation.bot.seedStopInitialTurn
 import com.steve1316.uma_android_automation.bot.shouldStopAtDate
 import com.steve1316.uma_android_automation.bot.shouldStopBeforeFinals
+import com.steve1316.uma_android_automation.bot.stopAtDateNotificationMessage
 import com.steve1316.uma_android_automation.types.GameDate
 import org.json.JSONArray
 import org.json.JSONObject
@@ -534,7 +535,72 @@ class QueueReportTextTest {
             val startSrc = source("$main/StartModule.kt")
             assertTrue(startSrc.contains("queueStopTurn = null"))
             val writer = startSrc.substringAfter("private fun writeSessionReport(ledger: SessionLedger): QueueReport? {").substringBefore("\n    }\n")
-            assertTrue(writer.contains("ledger.reasonKey == \"STOP_BEFORE_FINALS\"") && writer.contains("ledger.reasonTurn = queueStopTurn"))
+            assertTrue(writer.contains("\"STOP_BEFORE_FINALS\"") && writer.contains("\"STOP_AT_DATE\"") && writer.contains("ledger.reasonTurn = queueStopTurn"))
+        }
+
+        @Test
+        fun `STOP_AT_DATE records and reports the actual stop turn`() {
+            assertEquals(
+                "Stopping bot at the specified date: SENIOR DECEMBER LATE (Turn 72).",
+                stopAtDateNotificationMessage("SENIOR DECEMBER LATE", targetDay = 72, currentDay = 72),
+            )
+            assertEquals(
+                "Stopping bot on turn 74 after passing the specified date: SENIOR DECEMBER LATE (Turn 72).",
+                stopAtDateNotificationMessage("SENIOR DECEMBER LATE", targetDay = 72, currentDay = 74),
+            )
+            val unreadableMsg = stopAtDateNotificationMessage("SENIOR DECEMBER LATE", targetDay = 72, currentDay = 73, exactTurnKnown = false)
+            assertEquals(
+                "Stopping bot at the finals after passing the specified date: SENIOR DECEMBER LATE (Turn 72); the exact finale turn could not be read.",
+                unreadableMsg,
+            )
+            assertFalse(unreadableMsg.contains("73"))
+
+            fun dateReport(kind: String, turn: Int?) =
+                JSONObject()
+                    .put("kind", kind)
+                    .put("queueEnabled", kind == "STOPPED_BY_BOT")
+                    .put("totalRuns", if (kind == "STOPPED_BY_BOT") 3 else 1)
+                    .put("completedRuns", 0)
+                    .put("startFromRun", 1)
+                    .put("runReached", 1)
+                    .put("resumable", kind == "STOPPED_BY_BOT")
+                    .put("reasonKey", "STOP_AT_DATE")
+                    .also { obj -> if (turn != null) obj.put("reasonTurn", turn) }
+                    .put("runs", JSONArray().put(JSONObject().put("run", 1).put("resultCode", "TASK_RESULT_MANUALLY_STOPPED")))
+
+            assertTrue(
+                queueReportText(dateReport("STOPPED_BY_BOT", null)).reason.endsWith(
+                    "you enabled Stop at Date, and the career reached the configured stop date.",
+                ),
+            )
+            assertTrue(
+                queueReportText(dateReport("STOPPED_BY_BOT", 51)).reason.endsWith(
+                    "you enabled Stop at Date, and the bot stopped on turn 51.",
+                ),
+            )
+            assertTrue(
+                queueReportText(dateReport("SINGLE_RUN_ENDED", 74)).reason.endsWith(
+                    "you enabled Stop at Date, and the bot stopped on turn 74.",
+                ),
+            )
+
+            val ledger = SessionLedger("sess-stop-date-74", 1_000L, "1.10.0", 123).apply {
+                queueEnabled = true
+                totalRuns = 2
+                reasonKey = "STOP_AT_DATE"
+                reasonTurn = 74
+            }
+            val verdict = SessionEndVerdict(SessionEnd.STOPPED_BY_BOT, resumable = true, careerInFlight = true)
+            val json = ledger.report(verdict, 2_000L).toJson()
+            assertEquals(74, json.getInt("reasonTurn"))
+            assertTrue(queueReportText(json).reason.contains("turn 74"))
+
+            val campaignSrc = source("$main/bot/Campaign.kt")
+            val stopAtDateFn = campaignSrc.substringAfter("open fun checkStopAtDate(").substringBefore("private var turnsWithPersistentNegativeStatus")
+            assertTrue(stopAtDateFn.contains("stopAtDateNotificationMessage(stopAtDate, targetDay, date.day, exactTurnKnown = date.lastUpdateDayExact)"))
+            val campaignStops = campaignSrc.substringAfter("internal fun checkConfiguredTurnStops(").substringBefore("private fun produceGoalSnapshotIfDue(")
+            val stopAtDateBranch = campaignStops.substringAfter("if (checkStopAtDate(dateReadFresh))")
+            assertTrue(stopAtDateBranch.contains("StartModule.queueStopTurn = date.day.takeIf { date.lastUpdateDayExact }"))
         }
 
         @Test

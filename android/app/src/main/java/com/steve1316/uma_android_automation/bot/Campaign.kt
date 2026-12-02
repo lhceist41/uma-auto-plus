@@ -309,6 +309,19 @@ internal fun finalsStopNotificationMessage(currentDay: Int, exactTurnKnown: Bool
         else -> "Stopping bot before the finals on turn $currentDay."
     }
 
+/** Notification and log wording for Stop at Date: reports the actual stop turn, noting when it fired after passing the target turn or on an unreadable finale round. */
+internal fun stopAtDateNotificationMessage(
+    stopAtDate: String,
+    targetDay: Int,
+    currentDay: Int,
+    exactTurnKnown: Boolean = true,
+): String =
+    when {
+        !exactTurnKnown -> "Stopping bot at the finals after passing the specified date: $stopAtDate (Turn $targetDay); the exact finale turn could not be read."
+        currentDay > targetDay -> "Stopping bot on turn $currentDay after passing the specified date: $stopAtDate (Turn $targetDay)."
+        else -> "Stopping bot at the specified date: $stopAtDate (Turn $currentDay)."
+    }
+
 /** Stops at a configured date only when a fresh date read shows the run crossed into [targetDay] from an earlier turn, so resuming on [targetDay] continues cleanly. */
 internal fun shouldStopAtDate(currentDay: Int, targetDay: Int, initialTurn: Int, dateReadFresh: Boolean = true): Boolean =
     dateReadFresh && currentDay >= targetDay && initialTurn in 0 until targetDay
@@ -2314,8 +2327,10 @@ abstract class Campaign(game: Game) : Task(game) {
             val targetDay = GameDate.toDay(targetYear, targetMonth, targetPhase)
 
             if (shouldStopAtDate(date.day, targetDay, stopAtDateInitialTurnNumber, dateReadFresh)) {
-                MessageLog.v(TAG, "\n[END] Reached target date: $stopAtDate (Turn $targetDay). Stopping bot.")
-                game.notificationMessage = "Stopping bot at the specified date: $stopAtDate (Turn $targetDay)."
+                val stopMessage = stopAtDateNotificationMessage(stopAtDate, targetDay, date.day, exactTurnKnown = date.lastUpdateDayExact)
+                val actualTurnLabel = if (date.lastUpdateDayExact) "Turn ${date.day}" else "the finals (exact turn unreadable)"
+                MessageLog.v(TAG, "\n[END] Reached target date: $stopAtDate (target Turn $targetDay, stopped on $actualTurnLabel). $stopMessage")
+                game.notificationMessage = stopMessage
                 return true
             }
         }
@@ -3886,6 +3901,7 @@ abstract class Campaign(game: Game) : Task(game) {
 
         if (checkStopAtDate(dateReadFresh)) {
             StartModule.queueStopKey = "STOP_AT_DATE"
+            StartModule.queueStopTurn = date.day.takeIf { date.lastUpdateDayExact }
             StartModule.queueStopReason = game.notificationMessage
             StartModule.queueStopRequested = true
             throw InterruptedException(game.notificationMessage)
