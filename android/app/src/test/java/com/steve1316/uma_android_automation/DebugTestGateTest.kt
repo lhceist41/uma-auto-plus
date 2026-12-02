@@ -48,6 +48,108 @@ class DebugTestGateTest {
         }
     }
 
+    @Nested
+    @DisplayName("StartModule launch cleanup (source and behavioral guards)")
+    inner class StartLaunchCleanup {
+        private val startModule by lazy {
+            repoFile("android/app/src/main/java/com/steve1316/uma_android_automation/StartModule.kt").readText().replace("\r\n", "\n")
+        }
+
+        @Test
+        fun `startProjection checks startActivityForResult and cancels the pending gate on failure`() {
+            val start = startModule.indexOf("private fun startProjection()")
+            val end = startModule.indexOf("private fun stopProjection()", start)
+            assertTrue(start >= 0 && end > start, "Could not locate startProjection() in StartModule.kt")
+            val body = startModule.substring(start, end)
+            assertTrue(body.contains("startProjectionWithCleanup"), "startProjection() must route through startProjectionWithCleanup:\n$body")
+        }
+
+        @Test
+        fun `permission dialogs in readyCheck run on the UI thread and never dereference a null currentActivity`() {
+            for (fnName in listOf("checkForOverlayPermission", "checkForAccessibilityPermission", "checkForBatteryOptimization")) {
+                val start = startModule.indexOf("private fun $fnName()")
+                val end = startModule.indexOf("\n    }", start)
+                assertTrue(start >= 0 && end > start, "Could not locate $fnName in StartModule.kt")
+                val body = startModule.substring(start, end)
+                assertTrue(body.contains("runOnUiThread"), "$fnName must show its AlertDialog on the UI thread:\n$body")
+                assertTrue(
+                    !body.contains("AlertDialog.Builder(this.reactApplicationContext.currentActivity)"),
+                    "$fnName must pass a non-null local activity into AlertDialog.Builder:\n$body",
+                )
+            }
+        }
+
+        @Test
+        fun `start() cancels DebugTestGate if startup throws before projection launches`() {
+            val start = startModule.indexOf("fun start(launchId: String)")
+            val end = startModule.indexOf("private fun refuseStartForDatabase()", start)
+            assertTrue(start >= 0 && end > start, "Could not locate start(launchId) in StartModule.kt")
+            val body = startModule.substring(start, end)
+            assertTrue(body.contains("catch (t: Throwable)"), "start() must catch startup errors and release DebugTestGate:\n$body")
+            assertTrue(body.contains("DebugTestGate.cancel()"), "start() must cancel DebugTestGate on error:\n$body")
+        }
+
+        @Test
+        fun `startProjectionWithCleanup unregisters EventBus and releases DebugTestGate when the prompt fails or throws`() {
+            val payload =
+                org.json.JSONObject()
+                    .put("key", org.json.JSONObject.NULL)
+                    .put("scenario", "URA Finale")
+                    .put("veteranRosterScanLimit", 0)
+                    .put("veteranRosterScanEvidence", false)
+                    .put("veteranInspirationScanLimit", 0)
+                    .put("veteranInspirationScanStartIndex", 0)
+                    .toString()
+            val module =
+                StartModule(
+                    object : com.facebook.react.bridge.BridgeReactContext(
+                        object : android.content.ContextWrapper(null) {
+                            override fun getApplicationContext(): android.content.Context = this
+                        },
+                    ) {
+                        override fun getApplicationContext(): android.content.Context = this
+                    },
+                )
+            try {
+                val firstToken = DebugTestGate.prepare(payload)
+                DebugTestGate.start(firstToken)
+                var registered = 0
+                var unregistered = 0
+                val launched =
+                    module.startProjectionWithCleanup(
+                        registerBus = { registered++ },
+                        unregisterBus = { unregistered++ },
+                        launchPrompt = { false },
+                        cancelGate = { DebugTestGate.cancel() },
+                    )
+                assertEquals(false, launched)
+                assertEquals(1, registered)
+                assertEquals(1, unregistered)
+                assertEquals(false, DebugTestGate.isPending())
+
+                // A subsequent Start can prepare cleanly instead of failing with "already pending".
+                val secondToken = DebugTestGate.prepare(payload)
+                DebugTestGate.start(secondToken)
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException::class.java) {
+                    module.startProjectionWithCleanup(
+                        registerBus = { registered++ },
+                        unregisterBus = { unregistered++ },
+                        launchPrompt = { throw IllegalStateException("prompt failed") },
+                        cancelGate = { DebugTestGate.cancel() },
+                    )
+                }
+                assertEquals(2, registered)
+                assertEquals(2, unregistered)
+                assertEquals(false, DebugTestGate.isPending())
+                val thirdToken = DebugTestGate.prepare(payload)
+                assertTrue(thirdToken.isNotBlank())
+            } finally {
+                DebugTestGate.cancel()
+                DebugTestGate.finish()
+            }
+        }
+    }
+
     private fun uiDebugTestKeys(): Set<String> {
         val ui = repoFile("src/pages/DebugSettings/index.tsx").readText()
         val block =

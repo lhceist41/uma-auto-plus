@@ -1075,6 +1075,32 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         return "StartModule"
     }
 
+    /**
+     * Registers EventBus and opens the MediaProjection prompt, rolling both back (plus the pending
+     * launch gate) when no Activity is attached or the prompt throws so Start is never wedged.
+     */
+    internal fun startProjectionWithCleanup(
+        registerBus: () -> Unit,
+        unregisterBus: () -> Unit,
+        launchPrompt: () -> Boolean,
+        cancelGate: () -> Unit,
+    ): Boolean {
+        registerBus()
+        val launched =
+            try {
+                launchPrompt()
+            } catch (t: Throwable) {
+                unregisterBus()
+                cancelGate()
+                throw t
+            }
+        if (!launched) {
+            unregisterBus()
+            cancelGate()
+        }
+        return launched
+    }
+
     override fun onNewIntent(intent: Intent) {
         // Empty implementation
     }
@@ -1136,67 +1162,72 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             Log.e(TAG, "[DEBUG-TEST] Launch request rejected", e)
             return
         }
-        if (readyCheck()) {
-            // Initialize SQLite settings.
-            Log.d(TAG, "Starting SQLite settings initialization...")
+        try {
+            if (readyCheck()) {
+                // Initialize SQLite settings.
+                Log.d(TAG, "Starting SQLite settings initialization...")
 
-            // Check if the database file exists.
-            val dbFile = File(context.filesDir, "SQLite/settings.db")
-            Log.d(TAG, "Database file path: ${dbFile.absolutePath}")
-            Log.d(TAG, "Database file exists: ${dbFile.exists()}")
-            Log.d(TAG, "Database file can read: ${dbFile.canRead()}")
-            Log.d(TAG, "Database file size: ${if (dbFile.exists()) dbFile.length() else "N/A"} bytes")
+                // Check if the database file exists.
+                val dbFile = File(context.filesDir, "SQLite/settings.db")
+                Log.d(TAG, "Database file path: ${dbFile.absolutePath}")
+                Log.d(TAG, "Database file exists: ${dbFile.exists()}")
+                Log.d(TAG, "Database file can read: ${dbFile.canRead()}")
+                Log.d(TAG, "Database file size: ${if (dbFile.exists()) dbFile.length() else "N/A"} bytes")
 
-            // List the contents of the files directory to see what's actually there.
-            val filesDir = context.filesDir
-            Log.d(TAG, "Files directory: ${filesDir.absolutePath}")
-            val files = filesDir.listFiles()
-            if (files != null) {
-                Log.d(TAG, "Files in files directory:")
-                for (file in files) {
-                    Log.d(TAG, "  - ${file.name} (${if (file.isDirectory) "dir" else "file"})")
-                }
-            }
-
-            // Check if SQLite subdirectory exists.
-            val sqliteDir = File(context.filesDir, "SQLite")
-            Log.d(TAG, "SQLite directory exists: ${sqliteDir.exists()}")
-            if (sqliteDir.exists()) {
-                val sqliteFiles = sqliteDir.listFiles()
-                if (sqliteFiles != null) {
-                    Log.d(TAG, "Files in SQLite directory:")
-                    for (file in sqliteFiles) {
-                        Log.d(TAG, "  - ${file.name} (${file.length()} bytes)")
+                // List the contents of the files directory to see what's actually there.
+                val filesDir = context.filesDir
+                Log.d(TAG, "Files directory: ${filesDir.absolutePath}")
+                val files = filesDir.listFiles()
+                if (files != null) {
+                    Log.d(TAG, "Files in files directory:")
+                    for (file in files) {
+                        Log.d(TAG, "  - ${file.name} (${if (file.isDirectory) "dir" else "file"})")
                     }
                 }
-            }
 
-            // Before the foundation's settings helper opens the file: its default error handler
-            // deletes a corrupt database outright. Repair only ever happens at process start.
-            if (!SettingsDatabase.checkBeforeStart(context)) {
-                refuseStartForDatabase()
+                // Check if SQLite subdirectory exists.
+                val sqliteDir = File(context.filesDir, "SQLite")
+                Log.d(TAG, "SQLite directory exists: ${sqliteDir.exists()}")
+                if (sqliteDir.exists()) {
+                    val sqliteFiles = sqliteDir.listFiles()
+                    if (sqliteFiles != null) {
+                        Log.d(TAG, "Files in SQLite directory:")
+                        for (file in sqliteFiles) {
+                            Log.d(TAG, "  - ${file.name} (${file.length()} bytes)")
+                        }
+                    }
+                }
+
+                // Before the foundation's settings helper opens the file: its default error handler
+                // deletes a corrupt database outright. Repair only ever happens at process start.
+                if (!SettingsDatabase.checkBeforeStart(context)) {
+                    refuseStartForDatabase()
+                    DebugTestGate.cancel()
+                    return
+                }
+
+                // Initialize the SettingsHelper's connection to the SQLite database.
+                // This is required to correctly fetch the flag for enabling the Remote Log Viewer.
+                if (!SettingsHelper.isAvailable()) {
+                    SettingsHelper.initialize(context)
+                }
+
+                // Start the remote log stream server if enabled in settings.
+                val enableRemoteLogViewer = SettingsHelper.getBooleanSetting("debug", "enableRemoteLogViewer", false)
+                Log.d(TAG, "Able to start Remote Log Viewer in start(): $enableRemoteLogViewer")
+                StatusBoard.reset()
+                if (enableRemoteLogViewer) {
+                    val port = SettingsHelper.getIntSetting("debug", "remoteLogViewerPort", 9000)
+                    LogStreamServer.start(context, port)
+                }
+
+                startProjection()
+            } else {
                 DebugTestGate.cancel()
-                return
             }
-
-            // Initialize the SettingsHelper's connection to the SQLite database.
-            // This is required to correctly fetch the flag for enabling the Remote Log Viewer.
-            if (!SettingsHelper.isAvailable()) {
-                SettingsHelper.initialize(context)
-            }
-
-            // Start the remote log stream server if enabled in settings.
-            val enableRemoteLogViewer = SettingsHelper.getBooleanSetting("debug", "enableRemoteLogViewer", false)
-            Log.d(TAG, "Able to start Remote Log Viewer in start(): $enableRemoteLogViewer")
-            StatusBoard.reset()
-            if (enableRemoteLogViewer) {
-                val port = SettingsHelper.getIntSetting("debug", "remoteLogViewerPort", 9000)
-                LogStreamServer.start(context, port)
-            }
-
-            startProjection()
-        } else {
+        } catch (t: Throwable) {
             DebugTestGate.cancel()
+            Log.e(TAG, "[START] Start aborted due to unexpected error.", t)
         }
     }
 
@@ -1221,15 +1252,34 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
 
     /** Register this module with EventBus in order to allow listening to certain events and then begin starting up the MediaProjection service. */
     private fun startProjection() {
-        // This extra call to unregister is to account for the user stopping the service from the notification which bypasses the call to
-        // unregister in stopProjection().
-        EventBus.getDefault().unregister(this)
-        EventBus.getDefault().register(this)
-        Log.d(TAG, "Event Bus registered for StartModule")
-
-        // Use the library's helper which applies MediaProjectionConfig on Android 14+ to prefer full screen capture.
-        val screenCaptureIntent = MediaProjectionService.getScreenCaptureIntent(reactContext!!)
-        reactContext?.startActivityForResult(screenCaptureIntent, 100, null)
+        val ctx = reactContext
+        val launched =
+            startProjectionWithCleanup(
+                registerBus = {
+                    // This extra call to unregister is to account for the user stopping the service from the notification which bypasses the call to
+                    // unregister in stopProjection().
+                    EventBus.getDefault().unregister(this)
+                    EventBus.getDefault().register(this)
+                    Log.d(TAG, "Event Bus registered for StartModule")
+                },
+                unregisterBus = {
+                    EventBus.getDefault().unregister(this)
+                    Log.d(TAG, "Event Bus unregistered for StartModule")
+                },
+                launchPrompt = {
+                    if (ctx == null) {
+                        false
+                    } else {
+                        // Use the library's helper which applies MediaProjectionConfig on Android 14+ to prefer full screen capture.
+                        val screenCaptureIntent = MediaProjectionService.getScreenCaptureIntent(ctx)
+                        ctx.startActivityForResult(screenCaptureIntent, 100, null)
+                    }
+                },
+                cancelGate = { DebugTestGate.cancel() },
+            )
+        if (!launched) {
+            Log.e(TAG, "[START] Could not open screen-capture permission prompt (no active Activity); cancelled pending launch.")
+        }
     }
 
     /** Unregister this module with EventBus and then stops the MediaProjection service. */
@@ -1574,23 +1624,25 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
      * @return True if the overlay permission has already been granted.
      */
     private fun checkForOverlayPermission(): Boolean {
-        if (!Settings.canDrawOverlays(this.reactApplicationContext.currentActivity)) {
+        if (!Settings.canDrawOverlays(context)) {
             Log.d(TAG, "Application is missing overlay permission.")
+            val activity = this.reactApplicationContext.currentActivity
+            activity?.runOnUiThread {
+                val builder = AlertDialog.Builder(activity)
+                builder.setTitle(R.string.overlay_disabled)
+                builder.setMessage(R.string.overlay_disabled_message)
 
-            val builder = AlertDialog.Builder(this.reactApplicationContext.currentActivity)
-            builder.setTitle(R.string.overlay_disabled)
-            builder.setMessage(R.string.overlay_disabled_message)
+                builder.setPositiveButton(R.string.go_to_settings) { _, _ ->
+                    // Send the user to the Overlay Settings.
+                    val uri = "package:${reactContext?.packageName}"
+                    val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, uri.toUri())
+                    activity.startActivity(intent)
+                }
 
-            builder.setPositiveButton(R.string.go_to_settings) { _, _ ->
-                // Send the user to the Overlay Settings.
-                val uri = "package:${reactContext?.packageName}"
-                val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, uri.toUri())
-                this.reactApplicationContext.currentActivity?.startActivity(intent)
+                builder.setNegativeButton(android.R.string.cancel, null)
+
+                builder.show()
             }
-
-            builder.setNegativeButton(android.R.string.cancel, null)
-
-            builder.show()
             return false
         }
 
@@ -1618,31 +1670,34 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
 
         // Shows a dialog explaining how to enable Accessibility Service when restricted settings are detected.
         // The dialog provides options to navigate to App Info or Accessibility Settings to complete the setup.
-        AlertDialog.Builder(this.reactApplicationContext.currentActivity).apply {
-            setTitle(R.string.accessibility_disabled)
-            setMessage(
-                """
-                To enable Accessibility Service:
-                
-                1. Tap "Go to App Info".
-                2. Tap the 3-dot menu in the top right. If not available, you can skip to step 4.
-                3. Tap "Allow restricted settings".
-                4. Return to Accessibility Settings and enable the service.
-                """.trimIndent(),
-            )
-            setPositiveButton("Go to App Info") { _, _ ->
-                val intent =
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = "package:${reactContext?.packageName}".toUri()
-                    }
-                this@StartModule.reactApplicationContext.currentActivity?.startActivity(intent)
-            }
-            setNeutralButton("Accessibility Settings") { _, _ ->
-                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                this@StartModule.reactApplicationContext.currentActivity?.startActivity(intent)
-            }
-            setNegativeButton(android.R.string.cancel, null)
-        }.show()
+        val activity = this.reactApplicationContext.currentActivity
+        activity?.runOnUiThread {
+            AlertDialog.Builder(activity).apply {
+                setTitle(R.string.accessibility_disabled)
+                setMessage(
+                    """
+                    To enable Accessibility Service:
+                    
+                    1. Tap "Go to App Info".
+                    2. Tap the 3-dot menu in the top right. If not available, you can skip to step 4.
+                    3. Tap "Allow restricted settings".
+                    4. Return to Accessibility Settings and enable the service.
+                    """.trimIndent(),
+                )
+                setPositiveButton("Go to App Info") { _, _ ->
+                    val intent =
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = "package:${reactContext?.packageName}".toUri()
+                        }
+                    activity.startActivity(intent)
+                }
+                setNeutralButton("Accessibility Settings") { _, _ ->
+                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    activity.startActivity(intent)
+                }
+                setNegativeButton(android.R.string.cancel, null)
+            }.show()
+        }
 
         return false
     }
@@ -1662,14 +1717,17 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
 
         Log.d(TAG, "Application is not ignoring battery optimizations.")
 
-        AlertDialog.Builder(this.reactApplicationContext.currentActivity).apply {
-            setTitle(R.string.battery_optimization_title)
-            setMessage(R.string.battery_optimization_message)
-            setPositiveButton(R.string.go_to_settings) { _, _ ->
-                BatteryOptimizationUtils.requestIgnoreBatteryOptimizations(context)
-            }
-            setNegativeButton(android.R.string.cancel, null)
-        }.show()
+        val activity = this.reactApplicationContext.currentActivity
+        activity?.runOnUiThread {
+            AlertDialog.Builder(activity).apply {
+                setTitle(R.string.battery_optimization_title)
+                setMessage(R.string.battery_optimization_message)
+                setPositiveButton(R.string.go_to_settings) { _, _ ->
+                    BatteryOptimizationUtils.requestIgnoreBatteryOptimizations(context)
+                }
+                setNegativeButton(android.R.string.cancel, null)
+            }.show()
+        }
 
         return false
     }
