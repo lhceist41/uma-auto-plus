@@ -126,6 +126,8 @@ class Trackblazer(game: Game) : Campaign(game) {
 
     private var turnAdvancedThisAction: Boolean = true
 
+    private val megaphoneTurnTracker = MegaphoneTurnTracker()
+
     /** Flag to prevent double incrementing the counter when OCR already updated it. */
     private var counterUpdatedByOCR: Boolean = false
 
@@ -653,10 +655,13 @@ class Trackblazer(game: Game) : Campaign(game) {
             if (IconRaceDayRibbon.check(game.imageUtils, sourceBitmap = sourceBitmap) || IconGoalRibbon.check(game.imageUtils, sourceBitmap = sourceBitmap)) {
                 MessageLog.i(TAG, "[TRACKBLAZER] Mandatory race ribbon detected. Processing as mandatory race.")
                 val result = super.handleRaceEvents(true)
-                // Mandatory races bypass executeAction(), so decrement the megaphone counter here or it stays inflated after expiry.
-                if (result && trainee.megaphoneTurnCounter > 0) {
-                    trainee.megaphoneTurnCounter--
-                    MessageLog.i(TAG, "[TRACKBLAZER] Megaphone duration reduced. Turns remaining: ${trainee.megaphoneTurnCounter}.")
+                // Mandatory races can bypass executeAction(), so tick the megaphone counter here at most once per real turn.
+                if (result) {
+                    val updated = megaphoneTurnTracker.tick(trainee.megaphoneTurnCounter, date.day, fromMandatoryRace = true)
+                    if (updated != null) {
+                        trainee.megaphoneTurnCounter = updated
+                        MessageLog.i(TAG, "[TRACKBLAZER] Megaphone duration reduced. Turns remaining: ${trainee.megaphoneTurnCounter}.")
+                    }
                 }
                 return result
             }
@@ -753,6 +758,7 @@ class Trackblazer(game: Game) : Campaign(game) {
         bIsIrregularTraining = false
         bHasCheckedIrregularTrainingThisTurn = false
         bCompletedTrainingThisTurn = false
+        megaphoneTurnTracker.onNewTurn()
         training.clearAnalysisCache()
     }
 
@@ -989,54 +995,60 @@ class Trackblazer(game: Game) : Campaign(game) {
     }
 
     override fun executeAction(action: MainScreenAction, bIsScheduledRaceDay: Boolean): Boolean {
-        energyRecoveryFailedThisAction = false
-        turnAdvancedThisAction = true
-        val result =
-            when (action) {
-                MainScreenAction.TRAIN -> {
-                    if (bForcedWitTraining) {
+        megaphoneTurnTracker.beginAction()
+        try {
+            energyRecoveryFailedThisAction = false
+            turnAdvancedThisAction = true
+            val result =
+                when (action) {
+                    MainScreenAction.TRAIN -> {
+                        if (bForcedWitTraining) {
+                            super.executeAction(action, bIsScheduledRaceDay)
+                        } else {
+                            MessageLog.i(TAG, "[TRACKBLAZER] Decision made to train.")
+                            StatusBoard.action("training", null)
+                            val advanced = handleTrackblazerTraining()
+                            bHasCheckedDateThisTurn = false
+                            // This fast path skips super.executeAction, so rearm the base CareerState here (also covers the virtual RECOVER_MOOD -> TRAIN redispatch).
+                            if (advanced) armCareerStateForNewTurn()
+                            turnAdvancedThisAction = advanced
+                            true
+                        }
+                    }
+
+                    else -> {
                         super.executeAction(action, bIsScheduledRaceDay)
-                    } else {
-                        MessageLog.i(TAG, "[TRACKBLAZER] Decision made to train.")
-                        StatusBoard.action("training", null)
-                        val advanced = handleTrackblazerTraining()
-                        bHasCheckedDateThisTurn = false
-                        // This fast path skips super.executeAction, so rearm the base CareerState here (also covers the virtual RECOVER_MOOD -> TRAIN redispatch).
-                        if (advanced) armCareerStateForNewTurn()
-                        turnAdvancedThisAction = advanced
-                        true
                     }
                 }
 
-                else -> {
-                    super.executeAction(action, bIsScheduledRaceDay)
+            // A failed energy recovery or an unadvanced training pass did not end the turn, so the megaphone and shop counters keep their turn.
+            if (shouldAdvanceTrackblazerTurnCounters(result, action, energyRecoveryFailedThisAction, turnAdvancedThisAction)) {
+                // Consume the turn-advance latch so recursive executeAction(RECOVER_MOOD -> TRAIN) never ticks counters twice.
+                turnAdvancedThisAction = false
+                // Turn is over, decrement megaphone counter at most once per real turn.
+                val updated = megaphoneTurnTracker.tick(trainee.megaphoneTurnCounter, date.day, fromMandatoryRace = false)
+                if (updated != null) {
+                    trainee.megaphoneTurnCounter = updated
+                    MessageLog.i(TAG, "[TRACKBLAZER] Megaphone duration reduced. Turns remaining: ${trainee.megaphoneTurnCounter}.")
+                }
+
+                // Increment the shop check counter if it is active.
+                if (shopCheckCounter > 0) {
+                    shopCheckCounter++
+                    if (shopCheckCounter >= shopCheckFrequency) {
+                        MessageLog.i(TAG, "[TRACKBLAZER] Shop check frequency reached ($shopCheckCounter / $shopCheckFrequency). Shop check will be performed on main screen.")
+                        bShouldCheckShop = true
+                        shopCheckCounter = 0
+                    } else {
+                        MessageLog.i(TAG, "[TRACKBLAZER] Shop check counter: $shopCheckCounter / $shopCheckFrequency. Next check in ${shopCheckFrequency - shopCheckCounter} day(s).")
+                    }
                 }
             }
 
-        // A failed energy recovery or an unadvanced training pass did not end the turn, so the megaphone and shop counters keep their turn.
-        if (shouldAdvanceTrackblazerTurnCounters(result, action, energyRecoveryFailedThisAction, turnAdvancedThisAction)) {
-            // Consume the turn-advance latch so recursive executeAction(RECOVER_MOOD -> TRAIN) never ticks counters twice.
-            turnAdvancedThisAction = false
-            // Turn is over, decrement megaphone counter.
-            if (trainee.megaphoneTurnCounter > 0) {
-                trainee.megaphoneTurnCounter--
-                MessageLog.i(TAG, "[TRACKBLAZER] Megaphone duration reduced. Turns remaining: ${trainee.megaphoneTurnCounter}.")
-            }
-
-            // Increment the shop check counter if it is active.
-            if (shopCheckCounter > 0) {
-                shopCheckCounter++
-                if (shopCheckCounter >= shopCheckFrequency) {
-                    MessageLog.i(TAG, "[TRACKBLAZER] Shop check frequency reached ($shopCheckCounter / $shopCheckFrequency). Shop check will be performed on main screen.")
-                    bShouldCheckShop = true
-                    shopCheckCounter = 0
-                } else {
-                    MessageLog.i(TAG, "[TRACKBLAZER] Shop check counter: $shopCheckCounter / $shopCheckFrequency. Next check in ${shopCheckFrequency - shopCheckCounter} day(s).")
-                }
-            }
+            return result
+        } finally {
+            megaphoneTurnTracker.endAction()
         }
-
-        return result
     }
 
     override fun onRaceWin() {
@@ -2817,6 +2829,58 @@ internal enum class ItemDialogConfirmOutcome {
     CONFIRMED,
     CLOSED_WITHOUT_CONFIRMING,
     DIALOG_STILL_OPEN,
+}
+
+/**
+ * Tracks Trackblazer megaphone duration decrements so a real turn ticks at most once.
+ *
+ * Turns 73-75 (Climax/Finale) execute both a main-screen action and a mandatory race on the same
+ * real turn; [lastTickedFinaleDay] prevents the paired mandatory race from ticking a second time.
+ * Re-entrant or nested `executeAction` -> `handleRaceEvents` paths are also guarded by
+ * [actionDepth] and [handledInCurrentAction].
+ */
+internal class MegaphoneTurnTracker {
+    private var lastTickedFinaleDay: Int = -1
+    private var actionDepth: Int = 0
+    private var handledInCurrentAction: Boolean = false
+
+    fun onNewTurn() {
+        lastTickedFinaleDay = -1
+    }
+
+    fun beginAction() {
+        if (actionDepth == 0) handledInCurrentAction = false
+        actionDepth++
+    }
+
+    fun endAction() {
+        if (actionDepth > 0) actionDepth--
+        if (actionDepth == 0) handledInCurrentAction = false
+    }
+
+    /**
+     * Decrements [currentTurns] by 1 if the megaphone has not already ticked on this real turn.
+     * Returns the updated turns remaining, or `null` when no decrement occurred.
+     */
+    fun tick(
+        currentTurns: Int,
+        day: Int,
+        fromMandatoryRace: Boolean,
+    ): Int? {
+        if (actionDepth > 0 && handledInCurrentAction) return null
+        if (day >= 73 && day == lastTickedFinaleDay) {
+            if (actionDepth > 0) handledInCurrentAction = true
+            if (fromMandatoryRace) lastTickedFinaleDay = -1
+            return null
+        }
+        if (currentTurns <= 0) {
+            if (fromMandatoryRace && day >= 73) lastTickedFinaleDay = -1
+            return null
+        }
+        if (actionDepth > 0) handledInCurrentAction = true
+        lastTickedFinaleDay = if (!fromMandatoryRace && day >= 73) day else -1
+        return currentTurns - 1
+    }
 }
 
 /**
