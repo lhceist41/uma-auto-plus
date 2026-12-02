@@ -1379,16 +1379,38 @@ class SkillPlanPurchasingTest {
             assertEquals(0, scrolledOverlapRetry.unresolvedCount)
             assertTrue(scrolledOverlapRetry.unresolvedUnnamedRows.isEmpty())
 
-            // Same scrolled overlap retry when K still fails unnamed deduplicates into the single prior failure.
-            val scrolledOverlapStillFailed = SkillScanRowTracker()
-            scrolledOverlapStillFailed.record("A", "A")
-            scrolledOverlapStillFailed.record(null, null, rawKey = "k")
-            scrolledOverlapStillFailed.endFrame()
-            scrolledOverlapStillFailed.record(null, null, rawKey = "k", isOverlapRetry = true)
-            scrolledOverlapStillFailed.record("B", "B")
-            scrolledOverlapStillFailed.endFrame()
-            assertEquals(1, scrolledOverlapStillFailed.unresolvedCount)
-            assertEquals(setOf(UnnamedRowSignature(1, "A", null)), scrolledOverlapStillFailed.unresolvedUnnamedRows)
+            // Two distinct rows sharing the same junk raw OCR text across a frame boundary with no shared anchor
+            // must leave the prior unread row unresolved (both when the new row decodes and when it also fails unnamed).
+            val distinctJunkDecode = SkillScanRowTracker()
+            distinctJunkDecode.record("A", "A")
+            distinctJunkDecode.record(null, null, rawKey = "???")
+            distinctJunkDecode.endFrame()
+            distinctJunkDecode.record("Swinging Maestro", "Swinging Maestro", rawKey = "???", isOverlapRetry = true)
+            distinctJunkDecode.record("B", "B")
+            distinctJunkDecode.endFrame()
+            assertEquals(1, distinctJunkDecode.unresolvedCount)
+            assertEquals(setOf(UnnamedRowSignature(1, "A", null)), distinctJunkDecode.unresolvedUnnamedRows)
+
+            val distinctJunkBothFail = SkillScanRowTracker()
+            distinctJunkBothFail.record("A", "A")
+            distinctJunkBothFail.record(null, null, rawKey = "???")
+            distinctJunkBothFail.endFrame()
+            distinctJunkBothFail.record(null, null, rawKey = "???", isOverlapRetry = true)
+            distinctJunkBothFail.record("B", "B")
+            distinctJunkBothFail.endFrame()
+            assertEquals(2, distinctJunkBothFail.unresolvedCount)
+
+            // Same junk raw key WITH a shared overlap anchor proves the same physical row and deduplicates cleanly.
+            val sharedAnchorOverlapStillFailed = SkillScanRowTracker()
+            sharedAnchorOverlapStillFailed.record("A", "A")
+            sharedAnchorOverlapStillFailed.record(null, null, rawKey = "???")
+            sharedAnchorOverlapStillFailed.record("C", "C")
+            sharedAnchorOverlapStillFailed.endFrame()
+            sharedAnchorOverlapStillFailed.record(null, null, rawKey = "???", isOverlapRetry = true)
+            sharedAnchorOverlapStillFailed.recordOverlapAnchor("C")
+            sharedAnchorOverlapStillFailed.record("D", "D")
+            sharedAnchorOverlapStillFailed.endFrame()
+            assertEquals(1, sharedAnchorOverlapStillFailed.unresolvedCount)
 
             // Middle-of-frame unnamed failure scrolled to top with its right anchor preserved also clears on overlap retry.
             val scrolledMidOverlap = SkillScanRowTracker()

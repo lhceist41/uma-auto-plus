@@ -305,6 +305,26 @@ internal class SkillScanRowTracker {
         return (previousFrameSlots.getOrNull(priorIndex) as? FrameSlot.UnnamedFailed)?.entry
     }
 
+    private fun normalizeKeyForTitleMatch(text: String): String {
+        var s = stripTrailingGlyphNoise(text).trim()
+        for (glyph in TIER_GLYPHS) {
+            s = s.removeSuffix(glyph)
+        }
+        return s.removeSuffix(" ☆").trim().lowercase()
+    }
+
+    private fun rawKeyMatchesTitle(rawKey: String, title: String): Boolean {
+        val trimmedKey = rawKey.trim()
+        val trimmedTitle = title.trim()
+        if (trimmedKey.isEmpty() || trimmedTitle.isEmpty()) return false
+        if (!trimmedKey.any { it.isLetterOrDigit() }) return false
+        if (trimmedKey.equals(trimmedTitle, ignoreCase = true)) return true
+        val cleanKey = normalizeKeyForTitleMatch(trimmedKey)
+        val cleanTitle = normalizeKeyForTitleMatch(trimmedTitle)
+        if (cleanKey.isEmpty() || cleanTitle.isEmpty()) return false
+        return cleanKey == cleanTitle || (cleanKey.length >= 4 && cleanTitle.startsWith(cleanKey))
+    }
+
     fun endFrame() {
         if (currentFrameSlots.isEmpty()) return
 
@@ -326,8 +346,9 @@ internal class SkillScanRowTracker {
         val initialFramePositions = frameUnnamed.associateWith { it.listPosition }
         val consumedResolverIndices = mutableSetOf<Int>()
 
-        // Clear a single prior unnamed failure when an overlap retry decodes that same physical row
-        // (matching raw key and non-contradicting anchors) or when raw key AND frame anchors match.
+        // Clear a single prior unnamed failure when an overlap retry proves it is the same physical row
+        // (matching raw key, non-contradicting anchors, plus shared anchor, multi-slot anchorless overlap, or matching title)
+        // or when raw key AND both frame anchors match.
         for (i in currentFrameSlots.indices) {
             val slot = currentFrameSlots[i]
             val slotRawKey = slot.rawKey ?: continue
@@ -336,13 +357,33 @@ internal class SkillScanRowTracker {
             val rightName = (currentFrameSlots.getOrNull(i + 1) as? FrameSlot.Decoded)?.name
             val hasAnchor = leftName != null || rightName != null
             val priorOverlap = if (slot.isOverlapRetry) priorOverlapUnnamedAt(i, overlapCount) else null
+            val slotTitle =
+                when (slot) {
+                    is FrameSlot.Decoded -> slot.name
+                    is FrameSlot.NamedFailed -> slot.name
+                    is FrameSlot.Obtained -> slot.name
+                    else -> null
+                }
             val matchedOverlap =
                 priorOverlap?.takeIf { prior ->
+                    val anchorsCompatible =
+                        (prior.leftAnchor == null || leftName == null || prior.leftAnchor == leftName) &&
+                            (prior.rightAnchor == null || rightName == null || prior.rightAnchor == rightName)
+                    val sharedAnchor =
+                        (prior.leftAnchor != null && prior.leftAnchor == leftName) ||
+                            (prior.rightAnchor != null && prior.rightAnchor == rightName)
+                    val bothAnchorlessInSameSlot =
+                        prior.leftAnchor == null &&
+                            prior.rightAnchor == null &&
+                            leftName == null &&
+                            rightName == null &&
+                            (overlapCount >= 2 || (previousFrameSlots.size == 1 && currentFrameSlots.size == 1))
+                    val titleMatchesRawKey = slotTitle != null && rawKeyMatchesTitle(slotRawKey, slotTitle)
                     !prior.resolved &&
                         prior !in frameUnnamedSet &&
                         prior.rawKey == slotRawKey &&
-                        (prior.leftAnchor == null || leftName == null || prior.leftAnchor == leftName) &&
-                        (prior.rightAnchor == null || rightName == null || prior.rightAnchor == rightName)
+                        anchorsCompatible &&
+                        (sharedAnchor || bothAnchorlessInSameSlot || titleMatchesRawKey)
                 }
             val matchedPrior =
                 matchedOverlap
@@ -364,8 +405,8 @@ internal class SkillScanRowTracker {
             }
         }
 
-        // Merge a repeated unnamed failure from a dropped swipe or overlap retry when the exact overlap slot
-        // (same raw key and non-contradicting anchors) or both anchors match.
+        // Merge a repeated unnamed failure from a dropped swipe or overlap retry only when both anchors match
+        // or the overlap slot has shared-anchor (or multi-slot anchorless) position evidence.
         for (i in currentFrameSlots.indices) {
             val slot = currentFrameSlots[i]
             if (slot !is FrameSlot.UnnamedFailed) continue
@@ -375,13 +416,25 @@ internal class SkillScanRowTracker {
             val priorOverlap = if (slot.isOverlapRetry) priorOverlapUnnamedAt(i, overlapCount) else null
             val matchedOverlap =
                 priorOverlap?.takeIf { prior ->
+                    val anchorsCompatible =
+                        (prior.leftAnchor == null || candidate.leftAnchor == null || prior.leftAnchor == candidate.leftAnchor) &&
+                            (prior.rightAnchor == null || candidate.rightAnchor == null || prior.rightAnchor == candidate.rightAnchor)
+                    val sharedAnchor =
+                        (prior.leftAnchor != null && prior.leftAnchor == candidate.leftAnchor) ||
+                            (prior.rightAnchor != null && prior.rightAnchor == candidate.rightAnchor)
+                    val bothAnchorlessInSameSlot =
+                        prior.leftAnchor == null &&
+                            prior.rightAnchor == null &&
+                            candidate.leftAnchor == null &&
+                            candidate.rightAnchor == null &&
+                            (overlapCount >= 2 || (previousFrameSlots.size == 1 && currentFrameSlots.size == 1))
                     prior !== candidate &&
                         !prior.resolved &&
                         prior !in frameUnnamedSet &&
                         candidate.rawKey != null &&
                         prior.rawKey == candidate.rawKey &&
-                        (prior.leftAnchor == null || candidate.leftAnchor == null || prior.leftAnchor == candidate.leftAnchor) &&
-                        (prior.rightAnchor == null || candidate.rightAnchor == null || prior.rightAnchor == candidate.rightAnchor)
+                        anchorsCompatible &&
+                        (sharedAnchor || bothAnchorlessInSameSlot)
                 }
             val duplicate =
                 matchedOverlap
