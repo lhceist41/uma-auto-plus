@@ -22,6 +22,7 @@ import com.steve1316.uma_android_automation.DebugTestGate
 import com.steve1316.uma_android_automation.MainActivity
 import com.steve1316.uma_android_automation.SessionTally
 import com.steve1316.uma_android_automation.StartModule
+import com.steve1316.uma_android_automation.reportableNavigationScreen
 import com.steve1316.uma_android_automation.bot.Campaign
 import com.steve1316.uma_android_automation.bot.SkillDatabase
 import com.steve1316.uma_android_automation.bot.Task
@@ -1164,7 +1165,7 @@ class Game(
                         reasonKey = navResult.reasonKey,
                         reasonTrainee = navResult.reasonTrainee,
                         reasonOutfit = navResult.reasonOutfit,
-                        reasonScreen = navResult.lastDetectedState.takeIf { it.isNotEmpty() && it != "UNKNOWN" && it != "STOPPED" }.orEmpty(),
+                        reasonScreen = reportableNavigationScreen(navResult.lastDetectedState),
                     )
                 }
                 if (navResult.careerLaunched) careerLaunched = true

@@ -703,33 +703,56 @@ class QueueReportTextTest {
             assertTrue(queueReportText(json).reason.contains("post-career results screen"))
 
             val startSrc = source("$main/StartModule.kt")
-            assertEquals(3, Regex("ledger\\.reasonScreen = navResult\\.lastDetectedState").findAll(startSrc).count())
-            assertTrue(startSrc.contains("ledger.finalizeStopScreen = finalizeResult.lastDetectedState"))
+            assertEquals(3, Regex("ledger\\.reasonScreen = reportableNavigationScreen\\(navResult\\.lastDetectedState\\)").findAll(startSrc).count())
+            assertTrue(startSrc.contains("ledger.finalizeStopScreen = reportableNavigationScreen(finalizeResult.lastDetectedState).takeIf { it.isNotEmpty() }"))
             assertTrue(startSrc.contains("ledger.reasonScreen = runError.reasonScreen"))
+            assertFalse(startSrc.contains("lastDetectedState.takeIf { it.isNotEmpty() && it != \"UNKNOWN\""))
 
-            // Unknown-screen limit halts report an unrecognised screen rather than the last prior screen (such as POST_RUN_RESULTS).
+            val gameSrc = source("$main/bot/Game.kt")
+            assertTrue(gameSrc.contains("reasonScreen = reportableNavigationScreen(navResult.lastDetectedState)"))
+            assertFalse(gameSrc.contains("lastDetectedState.takeIf { it.isNotEmpty() && it != \"UNKNOWN\""))
+
+            // reportableNavigationScreen preserves UNKNOWN and drops STOPPED or empty.
+            assertEquals("UNKNOWN", reportableNavigationScreen(CareerLaunchNavigator.LaunchScreenState.UNKNOWN.name))
+            assertEquals("POST_RUN_RESULTS", reportableNavigationScreen("POST_RUN_RESULTS"))
+            assertEquals("", reportableNavigationScreen("STOPPED"))
+            assertEquals("", reportableNavigationScreen(""))
+
+            // End-to-end: NavigationResult(UNKNOWN) -> SessionLedger -> report JSON -> queueReportText reports an unrecognised screen.
+            val unknownNavResult =
+                NavigationResult(
+                    success = false,
+                    lastDetectedState = CareerLaunchNavigator.LaunchScreenState.UNKNOWN.name,
+                    reasonKey = "STUCK_ON_SCREEN",
+                )
+            val unknownLedger =
+                SessionLedger("sess-unknown-screen", 1_000L, "1.10.0", 123).apply {
+                    queueEnabled = true
+                    totalRuns = 2
+                    haltEnd = SessionEnd.NAVIGATION_FAILED_BETWEEN_RUNS
+                    haltRun = 1
+                    reasonKey = unknownNavResult.reasonKey
+                    reasonScreen = reportableNavigationScreen(unknownNavResult.lastDetectedState)
+                }
             val unknownReport =
-                JSONObject()
-                    .put("kind", "NAVIGATION_FAILED_BETWEEN_RUNS")
-                    .put("queueEnabled", true)
-                    .put("totalRuns", 2)
-                    .put("runReached", 1)
-                    .put("resumable", true)
-                    .put("reasonKey", "STUCK_ON_SCREEN")
-                    .put("reasonScreen", "UNKNOWN")
+                unknownLedger.report(SessionEndVerdict(SessionEnd.NAVIGATION_FAILED_BETWEEN_RUNS, resumable = true, careerInFlight = false), 2_000L).toJson()
+            assertEquals("UNKNOWN", unknownReport.getString("reasonScreen"))
             val unknownText = queueReportText(unknownReport)
             assertTrue(unknownText.reason.endsWith("it stopped on a screen it did not recognise."), unknownText.reason)
             assertFalse(unknownText.body.contains("post-career results screen"), unknownText.body)
             assertFalse(unknownText.body.contains("stopped responding"), unknownText.body)
 
+            val unknownFinalizeLedger =
+                SessionLedger("sess-unknown-finalize", 1_000L, "1.10.0", 123).apply {
+                    queueEnabled = true
+                    totalRuns = 1
+                    completedRuns = 1
+                    finalizeStopKey = unknownNavResult.reasonKey
+                    finalizeStopScreen = reportableNavigationScreen(unknownNavResult.lastDetectedState).takeIf { it.isNotEmpty() }
+                }
             val unknownFinalizeReport =
-                JSONObject()
-                    .put("kind", "COMPLETED")
-                    .put("queueEnabled", true)
-                    .put("totalRuns", 1)
-                    .put("completedRuns", 1)
-                    .put("finalizeStopKey", "STUCK_ON_SCREEN")
-                    .put("finalizeStopScreen", "UNKNOWN")
+                unknownFinalizeLedger.report(SessionEndVerdict(SessionEnd.COMPLETED, resumable = false, careerInFlight = false), 2_000L).toJson()
+            assertEquals("UNKNOWN", unknownFinalizeReport.getString("finalizeStopScreen"))
             val unknownFinalizeText = queueReportText(unknownFinalizeReport)
             assertTrue(unknownFinalizeText.reason.contains("it stopped on a screen it did not recognise."), unknownFinalizeText.reason)
             assertFalse(unknownFinalizeText.body.contains("post-career results screen"), unknownFinalizeText.body)

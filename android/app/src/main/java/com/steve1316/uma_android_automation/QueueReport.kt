@@ -606,6 +606,14 @@ internal class SessionLedger(val sessionId: String, val startedAt: Long, val app
 }
 
 /**
+ * Normalizes a navigator's [lastDetectedState] for the report's `reasonScreen` / `finalizeStopScreen`.
+ * Drops `"STOPPED"` and empty strings, and keeps `"UNKNOWN"` so unknown-screen halts report that the
+ * screen was not recognised instead of falling back to generic stuck wording.
+ */
+internal fun reportableNavigationScreen(lastDetectedState: String): String =
+    lastDetectedState.trim().takeIf { it.isNotEmpty() && it != "STOPPED" }.orEmpty()
+
+/**
  * A resumed queue's runs before [startFromRun], recoveries, TP restores and stops, from the report that left it resumable; kept
  * apart from the session's own fields so no ledger line counts one twice. Null when [lastReport] is not this queue's.
  */
