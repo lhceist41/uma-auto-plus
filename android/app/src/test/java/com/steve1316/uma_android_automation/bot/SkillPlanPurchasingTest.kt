@@ -1718,6 +1718,71 @@ class SkillPlanPurchasingTest {
         }
 
         @Test
+        fun `obtained overlap retry already counted by key, title, or named failure cannot also clear an unnamed failure`() {
+            val obtainedReusedRawKey = SkillScanRowTracker()
+            obtainedReusedRawKey.record("X", "X", rawKey = "dup")
+            obtainedReusedRawKey.endFrame()
+            obtainedReusedRawKey.record("A", "A")
+            obtainedReusedRawKey.record(null, null, rawKey = "dup")
+            obtainedReusedRawKey.endFrame()
+            obtainedReusedRawKey.recordOverlapAnchor("A")
+            obtainedReusedRawKey.record(null, null, isObtained = true, rawKey = "dup", isOverlapRetry = true)
+            obtainedReusedRawKey.endFrame()
+            assertEquals(1, obtainedReusedRawKey.unresolvedCount)
+
+            val obtainedReusedDecodedTitle = SkillScanRowTracker()
+            obtainedReusedDecodedTitle.record("S", "S", rawKey = "S")
+            obtainedReusedDecodedTitle.endFrame()
+            obtainedReusedDecodedTitle.record("A", "A")
+            obtainedReusedDecodedTitle.record(null, null, rawKey = "blur")
+            obtainedReusedDecodedTitle.endFrame()
+            obtainedReusedDecodedTitle.recordOverlapAnchor("A")
+            obtainedReusedDecodedTitle.record("S", null, isObtained = true, rawKey = "blur", isOverlapRetry = true)
+            obtainedReusedDecodedTitle.endFrame()
+            assertEquals(1, obtainedReusedDecodedTitle.unresolvedCount)
+
+            val obtainedResolvesNamedNotUnnamed = SkillScanRowTracker()
+            obtainedResolvesNamedNotUnnamed.record("N", null, rawKey = "rawN")
+            obtainedResolvesNamedNotUnnamed.record("A", "A")
+            obtainedResolvesNamedNotUnnamed.record(null, null, rawKey = "rawN")
+            obtainedResolvesNamedNotUnnamed.endFrame()
+            assertEquals(2, obtainedResolvesNamedNotUnnamed.unresolvedCount)
+            obtainedResolvesNamedNotUnnamed.recordOverlapAnchor("A")
+            obtainedResolvesNamedNotUnnamed.record("N", null, isObtained = true, rawKey = "rawN", isOverlapRetry = true)
+            obtainedResolvesNamedNotUnnamed.endFrame()
+            assertTrue(obtainedResolvesNamedNotUnnamed.unresolvedNamedTitles.isEmpty())
+            assertEquals(1, obtainedResolvesNamedNotUnnamed.unresolvedCount)
+        }
+
+        @Test
+        fun `obtained overlap retry cannot fall back to general anchor matching outside its own overlap slot`() {
+            val obtainedCannotUseAnchorFallback = SkillScanRowTracker()
+            obtainedCannotUseAnchorFallback.record("A", "A")
+            obtainedCannotUseAnchorFallback.record(null, null, rawKey = "k")
+            obtainedCannotUseAnchorFallback.record("B", "B")
+            obtainedCannotUseAnchorFallback.endFrame()
+            obtainedCannotUseAnchorFallback.record("X", "X")
+            obtainedCannotUseAnchorFallback.record("Y", "Y")
+            obtainedCannotUseAnchorFallback.endFrame()
+            obtainedCannotUseAnchorFallback.recordOverlapAnchor("A")
+            obtainedCannotUseAnchorFallback.record(null, null, isObtained = true, rawKey = "k", isOverlapRetry = true)
+            obtainedCannotUseAnchorFallback.record("B", "B")
+            obtainedCannotUseAnchorFallback.endFrame()
+            assertEquals(1, obtainedCannotUseAnchorFallback.unresolvedCount)
+
+            val obtainedNonOverlapSlotCannotUseFallback = SkillScanRowTracker()
+            obtainedNonOverlapSlotCannotUseFallback.record("A", "A")
+            obtainedNonOverlapSlotCannotUseFallback.record(null, null, rawKey = "k")
+            obtainedNonOverlapSlotCannotUseFallback.record("B", "B")
+            obtainedNonOverlapSlotCannotUseFallback.endFrame()
+            obtainedNonOverlapSlotCannotUseFallback.record("A", "A")
+            obtainedNonOverlapSlotCannotUseFallback.record(null, null, isObtained = true, rawKey = "k", isOverlapRetry = true)
+            obtainedNonOverlapSlotCannotUseFallback.record("B", "B")
+            obtainedNonOverlapSlotCannotUseFallback.endFrame()
+            assertEquals(1, obtainedNonOverlapSlotCannotUseFallback.unresolvedCount)
+        }
+
+        @Test
         fun `obtained rows are ignored and first-frame or overlap failures clear on later frames`() {
             // (a) Obtained pill row failing to decode is ignored immediately and logged once.
             val history = SkillScanUnnamedHistory()

@@ -280,8 +280,80 @@ class DebugTestGateTest {
                 val stopBody = startModule.substring(stopStart, stopEnd)
                 assertTrue(stopBody.contains("DebugTestGate.revoke("), "stopForLostCapture must revoke only the lost capture's token:\n$stopBody")
                 assertTrue(!stopBody.contains("DebugTestGate.revokePending()"), "stopForLostCapture must not call bare revokePending():\n$stopBody")
-                assertTrue(startModule.contains("markProjectionStartedForLaunch(pendingProjectionLaunchToken.getAndSet(null))"))
                 assertTrue(startModule.contains("clearProjectionLaunchTokens()"))
+            } finally {
+                StartModule.clearProjectionLaunchTokens()
+                DebugTestGate.cancel()
+                DebugTestGate.finish()
+            }
+        }
+
+        @Test
+        fun `onActivityResult binds capture launch token so stopForLostCapture revokes only that session`() {
+            val payload =
+                org.json.JSONObject()
+                    .put("key", org.json.JSONObject.NULL)
+                    .put("scenario", "URA Finale")
+                    .put("veteranRosterScanLimit", 0)
+                    .put("veteranRosterScanEvidence", false)
+                    .put("veteranInspirationScanLimit", 0)
+                    .put("veteranInspirationScanStartIndex", 0)
+                    .toString()
+            var startServiceCalls = 0
+            val module =
+                StartModule(
+                    object : com.facebook.react.bridge.BridgeReactContext(
+                        object : android.content.ContextWrapper(null) {
+                            override fun getApplicationContext(): android.content.Context = this
+                        },
+                    ) {
+                        override fun getApplicationContext(): android.content.Context = this
+
+                        override fun startService(service: android.content.Intent?): android.content.ComponentName? {
+                            startServiceCalls++
+                            return null
+                        }
+                    },
+                )
+            val activity = object : android.app.Activity() {}
+            val resultData = android.content.Intent()
+            try {
+                DebugTestGate.cancel()
+                DebugTestGate.finish()
+                StartModule.clearProjectionLaunchTokens()
+
+                // Accepting the MediaProjection prompt must bind the pending launch token to the active
+                // capture session so a subsequent lost-capture event revokes that launch's pending gate.
+                val token1 = DebugTestGate.prepare(payload)
+                DebugTestGate.start(token1)
+                StartModule.setPendingProjectionLaunchToken(token1)
+                module.onActivityResult(activity, 100, android.app.Activity.RESULT_OK, resultData)
+                assertEquals(1, startServiceCalls)
+                assertTrue(DebugTestGate.isPending())
+
+                StartModule.stopForLostCapture()
+                assertEquals(false, DebugTestGate.isPending(), "onActivityResult must bind the launch token so stopForLostCapture revokes it")
+
+                // Denying the prompt cancels the pending gate and clears the pending projection token.
+                val deniedToken = DebugTestGate.prepare(payload)
+                DebugTestGate.start(deniedToken)
+                StartModule.setPendingProjectionLaunchToken(deniedToken)
+                module.onActivityResult(activity, 100, android.app.Activity.RESULT_CANCELED, null)
+                assertEquals(false, DebugTestGate.isPending())
+
+                // Quick Stop then Start: a late Not Running after stop cleared session 1 leaves session 2 pending,
+                // and accepting session 2's prompt binds session 2 so its own lost capture revokes it.
+                val token2 = DebugTestGate.prepare(payload)
+                DebugTestGate.start(token2)
+                StartModule.setPendingProjectionLaunchToken(token2)
+                StartModule.stopForLostCapture()
+                assertTrue(DebugTestGate.isPending())
+
+                module.onActivityResult(activity, 100, android.app.Activity.RESULT_OK, resultData)
+                assertEquals(2, startServiceCalls)
+                assertTrue(DebugTestGate.isPending())
+                StartModule.stopForLostCapture()
+                assertEquals(false, DebugTestGate.isPending())
             } finally {
                 StartModule.clearProjectionLaunchTokens()
                 DebugTestGate.cancel()
