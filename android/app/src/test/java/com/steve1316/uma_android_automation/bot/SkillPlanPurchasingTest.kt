@@ -1366,6 +1366,41 @@ class SkillPlanPurchasingTest {
             multiResolve.record(null, null)
             multiResolve.endFrame()
             assertEquals(setOf(UnnamedRowSignature(4, "C", null)), multiResolve.unresolvedUnnamedRows)
+
+            // Scrolled bottom-of-frame unnamed failure decoded on the next frame's overlap retry clears even when
+            // its old left anchor scrolled off and a new right neighbour appeared.
+            val scrolledOverlapRetry = SkillScanRowTracker()
+            scrolledOverlapRetry.record("A", "A")
+            scrolledOverlapRetry.record(null, null, rawKey = "k")
+            scrolledOverlapRetry.endFrame()
+            scrolledOverlapRetry.record("K", "K", rawKey = "k", isOverlapRetry = true)
+            scrolledOverlapRetry.record("B", "B")
+            scrolledOverlapRetry.endFrame()
+            assertEquals(0, scrolledOverlapRetry.unresolvedCount)
+            assertTrue(scrolledOverlapRetry.unresolvedUnnamedRows.isEmpty())
+
+            // Same scrolled overlap retry when K still fails unnamed deduplicates into the single prior failure.
+            val scrolledOverlapStillFailed = SkillScanRowTracker()
+            scrolledOverlapStillFailed.record("A", "A")
+            scrolledOverlapStillFailed.record(null, null, rawKey = "k")
+            scrolledOverlapStillFailed.endFrame()
+            scrolledOverlapStillFailed.record(null, null, rawKey = "k", isOverlapRetry = true)
+            scrolledOverlapStillFailed.record("B", "B")
+            scrolledOverlapStillFailed.endFrame()
+            assertEquals(1, scrolledOverlapStillFailed.unresolvedCount)
+            assertEquals(setOf(UnnamedRowSignature(1, "A", null)), scrolledOverlapStillFailed.unresolvedUnnamedRows)
+
+            // Middle-of-frame unnamed failure scrolled to top with its right anchor preserved also clears on overlap retry.
+            val scrolledMidOverlap = SkillScanRowTracker()
+            scrolledMidOverlap.record("A", "A")
+            scrolledMidOverlap.record(null, null, rawKey = "k")
+            scrolledMidOverlap.record("C", "C")
+            scrolledMidOverlap.endFrame()
+            scrolledMidOverlap.record("K", "K", rawKey = "k", isOverlapRetry = true)
+            scrolledMidOverlap.recordOverlapAnchor("C")
+            scrolledMidOverlap.record("D", "D")
+            scrolledMidOverlap.endFrame()
+            assertEquals(0, scrolledMidOverlap.unresolvedCount)
         }
 
         @Test

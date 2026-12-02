@@ -325,7 +325,8 @@ internal class SkillScanRowTracker {
         val frameUnnamedSet = frameUnnamed.toSet()
         val initialFramePositions = frameUnnamed.associateWith { it.listPosition }
 
-        // Clear a single prior unnamed failure only when its raw key AND frame anchors (or exact overlap slot) match.
+        // Clear a single prior unnamed failure when an overlap retry decodes that same physical row
+        // (matching raw key and non-contradicting anchors) or when raw key AND frame anchors match.
         for (i in currentFrameSlots.indices) {
             val slot = currentFrameSlots[i]
             val slotRawKey = slot.rawKey ?: continue
@@ -334,25 +335,35 @@ internal class SkillScanRowTracker {
             val rightName = (currentFrameSlots.getOrNull(i + 1) as? FrameSlot.Decoded)?.name
             val hasAnchor = leftName != null || rightName != null
             val priorOverlap = if (slot.isOverlapRetry) priorOverlapUnnamedAt(i, overlapCount) else null
-            val matchedPrior =
-                if (hasAnchor) {
-                    unnamedFailures.firstOrNull { prior ->
-                        !prior.resolved &&
-                            prior !in frameUnnamedSet &&
-                            prior.rawKey == slotRawKey &&
-                            prior.leftAnchor == leftName &&
-                            prior.rightAnchor == rightName
-                    }
-                } else {
-                    priorOverlap?.takeIf { !it.resolved && it !in frameUnnamedSet && it.rawKey == slotRawKey && it.leftAnchor == null && it.rightAnchor == null }
+            val matchedOverlap =
+                priorOverlap?.takeIf { prior ->
+                    !prior.resolved &&
+                        prior !in frameUnnamedSet &&
+                        prior.rawKey == slotRawKey &&
+                        (prior.leftAnchor == null || leftName == null || prior.leftAnchor == leftName) &&
+                        (prior.rightAnchor == null || rightName == null || prior.rightAnchor == rightName)
                 }
+            val matchedPrior =
+                matchedOverlap
+                    ?: if (hasAnchor) {
+                        unnamedFailures.firstOrNull { prior ->
+                            !prior.resolved &&
+                                prior !in frameUnnamedSet &&
+                                prior.rawKey == slotRawKey &&
+                                prior.leftAnchor == leftName &&
+                                prior.rightAnchor == rightName
+                        }
+                    } else {
+                        null
+                    }
             if (matchedPrior != null) {
                 matchedPrior.resolved = true
                 slot.assignedPosition?.let { decrementPositionsAfter(it, frameUnnamedSet, initialFramePositions) }
             }
         }
 
-        // Merge a repeated unnamed failure from a dropped swipe or overlap retry only when both anchors (or exact overlap slot) match.
+        // Merge a repeated unnamed failure from a dropped swipe or overlap retry when the exact overlap slot
+        // (same raw key and non-contradicting anchors) or both anchors match.
         for (i in currentFrameSlots.indices) {
             val slot = currentFrameSlots[i]
             if (slot !is FrameSlot.UnnamedFailed) continue
@@ -360,27 +371,30 @@ internal class SkillScanRowTracker {
             if (candidate.resolved) continue
             val hasAnchor = candidate.leftAnchor != null || candidate.rightAnchor != null
             val priorOverlap = if (slot.isOverlapRetry) priorOverlapUnnamedAt(i, overlapCount) else null
-            val duplicate =
-                if (hasAnchor) {
-                    unnamedFailures.firstOrNull { prior ->
-                        prior !== candidate &&
-                            !prior.resolved &&
-                            prior !in frameUnnamedSet &&
-                            prior.leftAnchor == candidate.leftAnchor &&
-                            prior.rightAnchor == candidate.rightAnchor &&
-                            (candidate.rawKey == null || prior.rawKey == null || prior.rawKey == candidate.rawKey)
-                    }
-                } else {
-                    priorOverlap?.takeIf {
-                        it !== candidate &&
-                            !it.resolved &&
-                            it !in frameUnnamedSet &&
-                            it.leftAnchor == null &&
-                            it.rightAnchor == null &&
-                            candidate.rawKey != null &&
-                            it.rawKey == candidate.rawKey
-                    }
+            val matchedOverlap =
+                priorOverlap?.takeIf { prior ->
+                    prior !== candidate &&
+                        !prior.resolved &&
+                        prior !in frameUnnamedSet &&
+                        candidate.rawKey != null &&
+                        prior.rawKey == candidate.rawKey &&
+                        (prior.leftAnchor == null || candidate.leftAnchor == null || prior.leftAnchor == candidate.leftAnchor) &&
+                        (prior.rightAnchor == null || candidate.rightAnchor == null || prior.rightAnchor == candidate.rightAnchor)
                 }
+            val duplicate =
+                matchedOverlap
+                    ?: if (hasAnchor) {
+                        unnamedFailures.firstOrNull { prior ->
+                            prior !== candidate &&
+                                !prior.resolved &&
+                                prior !in frameUnnamedSet &&
+                                prior.leftAnchor == candidate.leftAnchor &&
+                                prior.rightAnchor == candidate.rightAnchor &&
+                                (candidate.rawKey == null || prior.rawKey == null || prior.rawKey == candidate.rawKey)
+                        }
+                    } else {
+                        null
+                    }
             if (duplicate != null) {
                 candidate.resolved = true
                 currentFrameSlots[i] = FrameSlot.UnnamedFailed(duplicate, slot.isOverlapRetry)
