@@ -1470,6 +1470,32 @@ class SkillPlanPurchasingTest {
             rightAnchorConsumed.record("B", "B")
             rightAnchorConsumed.endFrame()
             assertEquals(1, rightAnchorConsumed.unresolvedCount)
+
+            // Replaying [A, Y, B] on a dropped swipe must not let Y resolve a second unread row x across frames.
+            val crossFrameReplay = SkillScanRowTracker()
+            crossFrameReplay.record("A", "A")
+            crossFrameReplay.record(null, null, rawKey = "x")
+            crossFrameReplay.record(null, null, rawKey = "y")
+            crossFrameReplay.record("B", "B")
+            crossFrameReplay.endFrame()
+            crossFrameReplay.record("A", "A")
+            crossFrameReplay.record("Y", "Y", rawKey = "y")
+            crossFrameReplay.record("B", "B")
+            crossFrameReplay.endFrame()
+            assertEquals(1, crossFrameReplay.unresolvedCount)
+            crossFrameReplay.record("A", "A")
+            crossFrameReplay.record("Y", "Y", rawKey = "y")
+            crossFrameReplay.record("B", "B")
+            crossFrameReplay.endFrame()
+            assertEquals(1, crossFrameReplay.unresolvedCount)
+            assertEquals(setOf(UnnamedRowSignature(1, "A", null)), crossFrameReplay.unresolvedUnnamedRows)
+            // Control: decoding the actually missing row X on a later frame still clears x.
+            crossFrameReplay.record("A", "A")
+            crossFrameReplay.record("X", "X", rawKey = "x")
+            crossFrameReplay.record("Y", "Y", rawKey = "y")
+            crossFrameReplay.record("B", "B")
+            crossFrameReplay.endFrame()
+            assertEquals(0, crossFrameReplay.unresolvedCount)
         }
 
         @Test

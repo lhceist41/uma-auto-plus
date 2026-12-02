@@ -189,6 +189,7 @@ internal class SkillScanRowTracker {
     private val canonicalToDecodedName: MutableMap<String, String> = mutableMapOf()
     private val failedNames: MutableSet<String> = mutableSetOf()
     private val failedNamedRawKeys: MutableSet<String> = mutableSetOf()
+    private val consumedResolverNames: MutableSet<String> = mutableSetOf()
     private val unnamedFailures: MutableList<UnnamedFailure> = mutableListOf()
     private val currentFrameSlots: MutableList<FrameSlot> = mutableListOf()
     private var previousFrameSlots: List<FrameSlot> = emptyList()
@@ -325,6 +326,28 @@ internal class SkillScanRowTracker {
         return cleanKey == cleanTitle || (cleanKey.length >= 4 && cleanTitle.startsWith(cleanKey))
     }
 
+    private fun isSlotConsumed(index: Int, slot: FrameSlot, consumedFrameIndices: Set<Int>): Boolean {
+        if (index in consumedFrameIndices) return true
+        val name =
+            when (slot) {
+                is FrameSlot.Decoded -> slot.name
+                is FrameSlot.Obtained -> slot.name
+                is FrameSlot.NamedFailed -> slot.name
+                else -> null
+            }
+        return name != null && name in consumedResolverNames
+    }
+
+    private fun markSlotConsumed(index: Int, slot: FrameSlot, consumedFrameIndices: MutableSet<Int>) {
+        consumedFrameIndices.add(index)
+        when (slot) {
+            is FrameSlot.Decoded -> consumedResolverNames.add(slot.name)
+            is FrameSlot.Obtained -> slot.name?.let { consumedResolverNames.add(it) }
+            is FrameSlot.NamedFailed -> consumedResolverNames.add(slot.name)
+            is FrameSlot.UnnamedFailed -> Unit
+        }
+    }
+
     fun endFrame() {
         if (currentFrameSlots.isEmpty()) return
 
@@ -352,7 +375,7 @@ internal class SkillScanRowTracker {
         for (i in currentFrameSlots.indices) {
             val slot = currentFrameSlots[i]
             val slotRawKey = slot.rawKey ?: continue
-            if (slot is FrameSlot.UnnamedFailed) continue
+            if (slot is FrameSlot.UnnamedFailed || isSlotConsumed(i, slot, consumedResolverIndices)) continue
             val leftName = (currentFrameSlots.getOrNull(i - 1) as? FrameSlot.Decoded)?.name
             val rightName = (currentFrameSlots.getOrNull(i + 1) as? FrameSlot.Decoded)?.name
             val hasAnchor = leftName != null || rightName != null
@@ -399,7 +422,7 @@ internal class SkillScanRowTracker {
                         null
                     }
             if (matchedPrior != null) {
-                consumedResolverIndices.add(i)
+                markSlotConsumed(i, slot, consumedResolverIndices)
                 matchedPrior.resolved = true
                 slot.assignedPosition?.let { decrementPositionsAfter(it, frameUnnamedSet, initialFramePositions) }
             }
@@ -468,52 +491,52 @@ internal class SkillScanRowTracker {
                     prior.leftAnchor?.let { anchor ->
                         currentFrameSlots.indices.firstNotNullOfOrNull { i ->
                             val nextIndex = i + 1
-                            if (nextIndex in consumedResolverIndices) return@firstNotNullOfOrNull null
                             val slot = currentFrameSlots[i]
-                            val nextSlot = currentFrameSlots.getOrNull(nextIndex)
+                            val nextSlot = currentFrameSlots.getOrNull(nextIndex) ?: return@firstNotNullOfOrNull null
+                            if (isSlotConsumed(nextIndex, nextSlot, consumedResolverIndices)) return@firstNotNullOfOrNull null
                             val nextName =
                                 when (nextSlot) {
                                     is FrameSlot.Decoded -> nextSlot.name
                                     is FrameSlot.Obtained -> nextSlot.name
                                     else -> null
                                 }
-                            val rawKeyOk = !requireMatchingRawKey || nextSlot?.rawKey == prior.rawKey
+                            val rawKeyOk = !requireMatchingRawKey || nextSlot.rawKey == prior.rawKey
                             val validReplacement =
                                 slot is FrameSlot.Decoded &&
                                     slot.name == anchor &&
                                     (nextSlot is FrameSlot.Decoded || nextSlot is FrameSlot.Obtained) &&
                                     rawKeyOk &&
                                     !(prior.rightAnchor != null && nextName == prior.rightAnchor)
-                            if (validReplacement && nextSlot != null) nextIndex to nextSlot else null
+                            if (validReplacement) nextIndex to nextSlot else null
                         }
                     }
                 val resolvedByRight: Pair<Int, FrameSlot>? =
                     prior.rightAnchor?.let { anchor ->
                         currentFrameSlots.indices.firstNotNullOfOrNull { i ->
                             val prevIndex = i - 1
-                            if (prevIndex in consumedResolverIndices) return@firstNotNullOfOrNull null
                             val slot = currentFrameSlots[i]
-                            val prevSlot = currentFrameSlots.getOrNull(prevIndex)
+                            val prevSlot = currentFrameSlots.getOrNull(prevIndex) ?: return@firstNotNullOfOrNull null
+                            if (isSlotConsumed(prevIndex, prevSlot, consumedResolverIndices)) return@firstNotNullOfOrNull null
                             val prevName =
                                 when (prevSlot) {
                                     is FrameSlot.Decoded -> prevSlot.name
                                     is FrameSlot.Obtained -> prevSlot.name
                                     else -> null
                                 }
-                            val rawKeyOk = !requireMatchingRawKey || prevSlot?.rawKey == prior.rawKey
+                            val rawKeyOk = !requireMatchingRawKey || prevSlot.rawKey == prior.rawKey
                             val validReplacement =
                                 slot is FrameSlot.Decoded &&
                                     slot.name == anchor &&
                                     (prevSlot is FrameSlot.Decoded || prevSlot is FrameSlot.Obtained) &&
                                     rawKeyOk &&
                                     !(prior.leftAnchor != null && prevName == prior.leftAnchor)
-                            if (validReplacement && prevSlot != null) prevIndex to prevSlot else null
+                            if (validReplacement) prevIndex to prevSlot else null
                         }
                     }
                 val resolved = resolvedByLeft ?: resolvedByRight
                 if (resolved != null) {
                     val (resolvedIdx, resolvedSlot) = resolved
-                    consumedResolverIndices.add(resolvedIdx)
+                    markSlotConsumed(resolvedIdx, resolvedSlot, consumedResolverIndices)
                     prior.resolved = true
                     resolvedSlot.assignedPosition?.let { decrementPositionsAfter(it, frameUnnamedSet, initialFramePositions) }
                 }
