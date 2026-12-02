@@ -1650,8 +1650,8 @@ class SkillPlanPurchasingTest {
             obtainedSingletonTitled.endFrame()
             assertEquals(1, obtainedSingletonTitled.unresolvedCount)
 
-            // A failure first seen with the Skill Up button is buyable; an Obtained retry (e.g. from a
-            // Skill Up template miss on the retry) must never clear it, whether unnamed, merged, or named.
+            // A failure first seen with the Skill Up button is buyable; an undecoded Obtained retry
+            // (decodedName = null, isObtained = true) must not clear it, whether unnamed, merged, or named.
             val buyableUnnamedThenObtained = SkillScanRowTracker()
             buyableUnnamedThenObtained.record("A", "A")
             buyableUnnamedThenObtained.record(null, null, rawKey = "Obtained Skill", hasSkillUp = true)
