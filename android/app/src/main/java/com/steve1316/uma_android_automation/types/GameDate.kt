@@ -214,9 +214,8 @@ class GameDate {
                 val finalsRead = getFinalsDayWithExactness(imageUtils = imageUtils, cachedDayString = dayString, scenario = scenario)
                 if (finalsRead.day == null) {
                     MessageLog.w(TAG, "[WARN] fromDateString:: Could not determine day in finale season. Defaulting to first day of finale (Turn 73).")
-                    return GameDate(day = 73).apply { lastUpdateDayExact = false }
                 }
-                return GameDate(day = finalsRead.day).apply { lastUpdateDayExact = finalsRead.exact }
+                return dateFromFinalsRead(finalsRead)
             }
 
             return parseYearPhaseMonth(dayString)?.apply { lastUpdateDayExact = true }
@@ -311,6 +310,32 @@ class GameDate {
         /** Result of reading a Finale screen's round; [exact] is false when the round could not be read and defaulted to turn 73. */
         internal data class FinalsDayRead(val day: Int?, val exact: Boolean, val dayString: String?)
 
+        /** Converts a [FinalsDayRead] into a [GameDate], defaulting an unreadable round to turn 73 with exactness false. */
+        internal fun dateFromFinalsRead(finalsRead: FinalsDayRead): GameDate =
+            if (finalsRead.day == null) {
+                GameDate(day = 73).apply { lastUpdateDayExact = false }
+            } else {
+                GameDate(day = finalsRead.day).apply { lastUpdateDayExact = finalsRead.exact }
+            }
+
+        /** Pure resolution of a Finale round read so exactness rules are directly testable without OCR fixtures. */
+        internal fun resolveFinalsDayRead(
+            dayString: String?,
+            scenario: String?,
+            readTrackblazerText: () -> String?,
+            readGoalText: () -> String,
+        ): FinalsDayRead {
+            if (dayString == null) return FinalsDayRead(null, false, null)
+            if (!isFinaleString(dayString, scenario)) return FinalsDayRead(null, false, dayString)
+            if (scenario == "Trackblazer") {
+                val detectedText = readTrackblazerText() ?: return FinalsDayRead(73, false, dayString)
+                val exactDay = parseTrackblazerFinaleDayOrNull(detectedText)
+                return if (exactDay != null) FinalsDayRead(exactDay, true, dayString) else FinalsDayRead(73, false, dayString)
+            }
+            val exactDay = parseFinaleGoalDay(readGoalText())
+            return if (exactDay != null) FinalsDayRead(exactDay, true, dayString) else FinalsDayRead(73, false, dayString)
+        }
+
         /** Parses the Trackblazer Finale "X / 3" indicator, returning null when the round cannot be read. */
         internal fun parseTrackblazerFinaleDayOrNull(detectedText: String): Int? {
             val text = detectedText.lowercase()
@@ -388,65 +413,60 @@ class GameDate {
 
         internal fun getFinalsDayWithExactness(imageUtils: CustomImageUtils, cachedDayString: String? = null, isOnMainScreen: Boolean = false, scenario: String? = null): FinalsDayRead {
             // Get the day string first to check if we're in finals before doing expensive OCR operations.
-            val dayString: String = cachedDayString ?: imageUtils.determineDayString(isOnMainScreen)
+            val dayString: String? = cachedDayString ?: imageUtils.determineDayString(isOnMainScreen)
             if (dayString == null) {
                 MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not detect day string.")
                 return FinalsDayRead(null, false, null)
             }
-
-            // Early exit if the string doesn't indicate we are in the Finale season.
-            if (!isFinaleString(dayString, scenario)) {
-                return FinalsDayRead(null, false, dayString)
-            }
-
-            // The Trackblazer scenario shows "X / 3" turns remaining for the Climax finals.
-            if (scenario == "Trackblazer") {
-                // If it's Trackblazer, we check a specific OCR region below the energy label for the finale stage turn.
-                val (energyLocation, sourceBitmap) = LabelEnergy.find(imageUtils)
-                if (energyLocation != null) {
-                    val detectedText =
-                        imageUtils.performOCROnRegion(
-                            sourceBitmap,
-                            imageUtils.relX(energyLocation.x, -245),
-                            imageUtils.relY(energyLocation.y, 280),
-                            imageUtils.relWidth(145),
-                            imageUtils.relHeight(35),
-                            useThreshold = true,
-                            useGrayscale = true,
-                            scale = 2.0,
-                            ocrEngine = "mlkit",
-                            debugName = "TrackblazerFinaleDay",
-                        ).lowercase()
-
-                    val exactDay = parseTrackblazerFinaleDayOrNull(detectedText)
-                    if (exactDay != null) {
-                        when (exactDay) {
-                            73 -> MessageLog.i(TAG, "[DATE] Trackblazer Finale Qualifier (Turn 73).")
-                            74 -> MessageLog.i(TAG, "[DATE] Trackblazer Finale Semi-Final (Turn 74).")
-                            75 -> MessageLog.i(TAG, "[DATE] Trackblazer Finale Finals (Turn 75).")
+            val read =
+                resolveFinalsDayRead(
+                    dayString = dayString,
+                    scenario = scenario,
+                    readTrackblazerText = {
+                        val (energyLocation, sourceBitmap) = LabelEnergy.find(imageUtils)
+                        if (energyLocation == null) {
+                            MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not find energy asset for Trackblazer finale detection. Defaulting to turn 73.")
+                            null
+                        } else {
+                            imageUtils.performOCROnRegion(
+                                sourceBitmap,
+                                imageUtils.relX(energyLocation.x, -245),
+                                imageUtils.relY(energyLocation.y, 280),
+                                imageUtils.relWidth(145),
+                                imageUtils.relHeight(35),
+                                useThreshold = true,
+                                useGrayscale = true,
+                                scale = 2.0,
+                                ocrEngine = "mlkit",
+                                debugName = "TrackblazerFinaleDay",
+                            ).lowercase()
                         }
-                        return FinalsDayRead(exactDay, true, dayString)
+                    },
+                    readGoalText = { imageUtils.getGoalText() },
+                )
+            if (read.day == null) return read
+            if (scenario == "Trackblazer") {
+                if (read.exact) {
+                    when (read.day) {
+                        73 -> MessageLog.i(TAG, "[DATE] Trackblazer Finale Qualifier (Turn 73).")
+                        74 -> MessageLog.i(TAG, "[DATE] Trackblazer Finale Semi-Final (Turn 74).")
+                        75 -> MessageLog.i(TAG, "[DATE] Trackblazer Finale Finals (Turn 75).")
                     }
-                    MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not parse Trackblazer finale round. Defaulting to turn 73.")
-                    return FinalsDayRead(73, false, dayString)
                 } else {
-                    MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not find energy asset for Trackblazer finale detection. Defaulting to turn 73.")
-                    return FinalsDayRead(73, false, dayString)
+                    MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not parse Trackblazer finale round. Defaulting to turn 73.")
+                }
+            } else {
+                if (read.exact) {
+                    when (read.day) {
+                        73 -> MessageLog.i(TAG, "[DATE] Finale Qualifier (Turn 73).")
+                        74 -> MessageLog.i(TAG, "[DATE] Finale Semi-Final (Turn 74).")
+                        75 -> MessageLog.i(TAG, "[DATE] Finale Finals (Turn 75).")
+                    }
+                } else {
+                    MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not determine Finals date. Defaulting to turn 73.")
                 }
             }
-
-            // For other scenarios, we check the goal text for "Qualifier", "Semi-Final", or "Finals".
-            val exactDay = parseFinaleGoalDay(imageUtils.getGoalText())
-            if (exactDay != null) {
-                when (exactDay) {
-                    73 -> MessageLog.i(TAG, "[DATE] Finale Qualifier (Turn 73).")
-                    74 -> MessageLog.i(TAG, "[DATE] Finale Semi-Final (Turn 74).")
-                    75 -> MessageLog.i(TAG, "[DATE] Finale Finals (Turn 75).")
-                }
-                return FinalsDayRead(exactDay, true, dayString)
-            }
-            MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not determine Finals date. Defaulting to turn 73.")
-            return FinalsDayRead(73, false, dayString)
+            return read
         }
     }
 

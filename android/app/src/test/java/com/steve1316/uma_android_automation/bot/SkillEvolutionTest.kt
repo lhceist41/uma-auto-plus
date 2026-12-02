@@ -78,6 +78,9 @@ class SkillEvolutionTest {
         private val readableCards: Boolean = true,
         private val hasFollowUpConfirm: Boolean = false,
         private val confirmCloseDelayFrames: Int = 0,
+        private val optionTapApplies: Boolean = true,
+        private val dontEvolveTapApplies: Boolean = true,
+        private val interruptBeforeConfirmOnCapture: Int? = null,
     ) : SkillEvolutionDevice {
         data class FakeBlock(
             val skillName: String,
@@ -92,6 +95,7 @@ class SkillEvolutionTest {
         var followUpOpen = false
         var remainingCloseDelayFrames = 0
         var totalWaitSeconds = 0.0
+        var captureCount = 0
         val taps = mutableListOf<Triple<Double, Double, String>>()
         var confirmTaps = 0
         var followUpTaps = 0
@@ -101,6 +105,16 @@ class SkillEvolutionTest {
         private fun allSelected(): Boolean = pages.flatten().all { it.selectedOption || it.selectedDontEvolve }
 
         override fun captureFrame(): SkillEvolutionFrame {
+            captureCount++
+            if (interruptBeforeConfirmOnCapture != null && captureCount >= interruptBeforeConfirmOnCapture) {
+                return SkillEvolutionFrame(
+                    isSkillEvolutionDialog = false,
+                    isFollowUpConfirmDialog = true,
+                    confirmEnabled = true,
+                    blocks = emptyList(),
+                    dontEvolveRows = emptyList(),
+                )
+            }
             if (remainingCloseDelayFrames > 0) {
                 remainingCloseDelayFrames--
                 if (remainingCloseDelayFrames == 0) {
@@ -141,14 +155,18 @@ class SkillEvolutionTest {
             val visible = pages[currentPage]
             val opt = visible.firstOrNull { abs(it.optionY - y) <= 25.0 }
             if (opt != null) {
-                opt.selectedOption = true
-                opt.selectedDontEvolve = false
+                if (optionTapApplies) {
+                    opt.selectedOption = true
+                    opt.selectedDontEvolve = false
+                }
                 return true
             }
             val dont = visible.firstOrNull { abs(it.dontEvolveY - y) <= 25.0 }
             if (dont != null) {
-                dont.selectedDontEvolve = true
-                dont.selectedOption = false
+                if (dontEvolveTapApplies) {
+                    dont.selectedDontEvolve = true
+                    dont.selectedOption = false
+                }
                 return true
             }
             return true
@@ -450,6 +468,67 @@ class SkillEvolutionTest {
             // Initial option tap (0.6s) + post-Confirm wait (~10s).
             val postConfirmWait = device.totalWaitSeconds - 0.6
             assertTrue(postConfirmWait in 9.5..11.5, "Expected ~10s post-Confirm wait, got $postConfirmWait")
+        }
+
+        @Test
+        fun `non-evolution dialog appearing before Confirm returns LeftDialog without tapping Confirm`() {
+            // Simulates a Data Update or unrelated dialog taking over before Confirm is tapped,
+            // both on entry and mid-selection after an option tap.
+            val immediate =
+                FakeSkillEvolutionDevice(
+                    pages = mutableListOf(mutableListOf(FakeSkillEvolutionDevice.FakeBlock("Glittering Star", optionY = 500.0, dontEvolveY = 720.0))),
+                    interruptBeforeConfirmOnCapture = 1,
+                )
+            assertEquals(SkillEvolutionOutcome.LeftDialog, SkillEvolutionRunner.resolve(immediate) {})
+            assertEquals(0, immediate.confirmTaps)
+            assertEquals(0, immediate.followUpTaps)
+            assertTrue(immediate.taps.isEmpty())
+
+            val midSelection =
+                FakeSkillEvolutionDevice(
+                    pages =
+                        mutableListOf(
+                            mutableListOf(
+                                FakeSkillEvolutionDevice.FakeBlock("Glittering Star", optionY = 480.0, dontEvolveY = 620.0),
+                                FakeSkillEvolutionDevice.FakeBlock("Lightning Step", optionY = 980.0, dontEvolveY = 1120.0),
+                            ),
+                        ),
+                    interruptBeforeConfirmOnCapture = 2,
+                )
+            assertEquals(SkillEvolutionOutcome.LeftDialog, SkillEvolutionRunner.resolve(midSelection) {})
+            assertEquals(1, midSelection.taps.size)
+            assertEquals(0, midSelection.confirmTaps)
+            assertEquals(0, midSelection.followUpTaps)
+        }
+
+        @Test
+        fun `repeated ineffective evolution option taps switch to fallback after two tries`() {
+            val device =
+                FakeSkillEvolutionDevice(
+                    pages = mutableListOf(mutableListOf(FakeSkillEvolutionDevice.FakeBlock("Glittering Star", optionY = 500.0, dontEvolveY = 720.0))),
+                    optionTapApplies = false,
+                    dontEvolveTapApplies = true,
+                )
+            val outcome = SkillEvolutionRunner.resolve(device) {}
+            assertEquals(SkillEvolutionOutcome.FallbackConfirmed, outcome)
+            assertEquals(2, device.taps.count { it.third == "skill_evolution_option" })
+            assertEquals(1, device.taps.count { it.third == "skill_evolution_dont_evolve" })
+            assertEquals(1, device.confirmTaps)
+        }
+
+        @Test
+        fun `repeated ineffective fallback taps fail after two tries instead of exhausting step limit`() {
+            val device =
+                FakeSkillEvolutionDevice(
+                    pages = mutableListOf(mutableListOf(FakeSkillEvolutionDevice.FakeBlock("Hidden 1", optionY = 500.0, dontEvolveY = 720.0))),
+                    readableCards = false,
+                    dontEvolveTapApplies = false,
+                )
+            val outcome = SkillEvolutionRunner.resolve(device) {}
+            assertTrue(outcome is SkillEvolutionOutcome.Failed, "Expected failure, got $outcome")
+            assertTrue((outcome as SkillEvolutionOutcome.Failed).reason.contains("Don't evolve"), outcome.reason)
+            assertEquals(2, device.taps.count { it.third == "skill_evolution_dont_evolve" })
+            assertEquals(0, device.confirmTaps)
         }
     }
 

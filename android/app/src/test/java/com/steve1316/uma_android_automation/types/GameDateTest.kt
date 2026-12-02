@@ -418,6 +418,71 @@ class GameDateTest {
         }
 
         @Test
+        fun `resolveFinalsDayRead and dateFromFinalsRead preserve exactness across readable and unreadable rounds`() {
+            val tbExact =
+                GameDate.resolveFinalsDayRead(
+                    dayString = "Climax Races Underway",
+                    scenario = "Trackblazer",
+                    readTrackblazerText = { "1/3" },
+                    readGoalText = { error("not called") },
+                )
+            assertEquals(GameDate.Companion.FinalsDayRead(74, true, "Climax Races Underway"), tbExact)
+            assertTrue(GameDate.dateFromFinalsRead(tbExact).lastUpdateDayExact)
+
+            val tbUnreadable =
+                GameDate.resolveFinalsDayRead(
+                    dayString = "Climax Races Underway",
+                    scenario = "Trackblazer",
+                    readTrackblazerText = { "blur" },
+                    readGoalText = { error("not called") },
+                )
+            assertEquals(GameDate.Companion.FinalsDayRead(73, false, "Climax Races Underway"), tbUnreadable)
+            val tbUnreadableDate = GameDate.dateFromFinalsRead(tbUnreadable)
+            assertEquals(73, tbUnreadableDate.day)
+            assertFalse(tbUnreadableDate.lastUpdateDayExact)
+
+            val tbNoEnergy =
+                GameDate.resolveFinalsDayRead(
+                    dayString = "Climax Races Underway",
+                    scenario = "Trackblazer",
+                    readTrackblazerText = { null },
+                    readGoalText = { error("not called") },
+                )
+            assertEquals(GameDate.Companion.FinalsDayRead(73, false, "Climax Races Underway"), tbNoEnergy)
+
+            val stdExact =
+                GameDate.resolveFinalsDayRead(
+                    dayString = "Finale Season",
+                    scenario = "URA Finale",
+                    readTrackblazerText = { error("not called") },
+                    readGoalText = { "URA Finale Finals" },
+                )
+            assertEquals(GameDate.Companion.FinalsDayRead(75, true, "Finale Season"), stdExact)
+            assertTrue(GameDate.dateFromFinalsRead(stdExact).lastUpdateDayExact)
+
+            val stdUnreadable =
+                GameDate.resolveFinalsDayRead(
+                    dayString = "Finale Season",
+                    scenario = "URA Finale",
+                    readTrackblazerText = { error("not called") },
+                    readGoalText = { "unreadable" },
+                )
+            assertEquals(GameDate.Companion.FinalsDayRead(73, false, "Finale Season"), stdUnreadable)
+            assertFalse(GameDate.dateFromFinalsRead(stdUnreadable).lastUpdateDayExact)
+
+            val nullFallback = GameDate.dateFromFinalsRead(GameDate.Companion.FinalsDayRead(null, false, "Finale Season"))
+            assertEquals(73, nullFallback.day)
+            assertFalse(nullFallback.lastUpdateDayExact)
+
+            // Applying an inexact finale read after an exact turn must flip lastUpdateDayExact back to false.
+            val live = GameDate(day = 72).apply { applyParsedDay(72, exact = true) }
+            assertTrue(live.lastUpdateDayExact)
+            assertTrue(live.applyParsedDay(stdUnreadable.day, exact = stdUnreadable.exact))
+            assertEquals(73, live.day)
+            assertFalse(live.lastUpdateDayExact)
+        }
+
+        @Test
         fun `OCR misread with extra characters still matches`() {
             // OCR might read "O/3" instead of "0/3" - this would NOT match.
             // But "0/3." with a trailing period would still match.
