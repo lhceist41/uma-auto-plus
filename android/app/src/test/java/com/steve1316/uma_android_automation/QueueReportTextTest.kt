@@ -706,6 +706,46 @@ class QueueReportTextTest {
             assertEquals(3, Regex("ledger\\.reasonScreen = navResult\\.lastDetectedState").findAll(startSrc).count())
             assertTrue(startSrc.contains("ledger.finalizeStopScreen = finalizeResult.lastDetectedState"))
             assertTrue(startSrc.contains("ledger.reasonScreen = runError.reasonScreen"))
+
+            // Unknown-screen limit halts report an unrecognised screen rather than the last prior screen (such as POST_RUN_RESULTS).
+            val unknownReport =
+                JSONObject()
+                    .put("kind", "NAVIGATION_FAILED_BETWEEN_RUNS")
+                    .put("queueEnabled", true)
+                    .put("totalRuns", 2)
+                    .put("runReached", 1)
+                    .put("resumable", true)
+                    .put("reasonKey", "STUCK_ON_SCREEN")
+                    .put("reasonScreen", "UNKNOWN")
+            val unknownText = queueReportText(unknownReport)
+            assertTrue(unknownText.reason.endsWith("it stopped on a screen it did not recognise."), unknownText.reason)
+            assertFalse(unknownText.body.contains("post-career results screen"), unknownText.body)
+            assertFalse(unknownText.body.contains("stopped responding"), unknownText.body)
+
+            val unknownFinalizeReport =
+                JSONObject()
+                    .put("kind", "COMPLETED")
+                    .put("queueEnabled", true)
+                    .put("totalRuns", 1)
+                    .put("completedRuns", 1)
+                    .put("finalizeStopKey", "STUCK_ON_SCREEN")
+                    .put("finalizeStopScreen", "UNKNOWN")
+            val unknownFinalizeText = queueReportText(unknownFinalizeReport)
+            assertTrue(unknownFinalizeText.reason.contains("it stopped on a screen it did not recognise."), unknownFinalizeText.reason)
+            assertFalse(unknownFinalizeText.body.contains("post-career results screen"), unknownFinalizeText.body)
+
+            val navSrc = source("$main/CareerLaunchNavigator.kt")
+            val unknownMarker = navSrc.indexOf("captureFailureScreenshot(\"unknown_state\")")
+            assertTrue(unknownMarker >= 0, "Expected unknown_state screenshot marker in CareerLaunchNavigator.kt")
+            val unknownReturnBlock = navSrc.substring(unknownMarker, (unknownMarker + 600).coerceAtMost(navSrc.length))
+            assertTrue(
+                unknownReturnBlock.contains("lastDetectedState = LaunchScreenState.UNKNOWN.name"),
+                "Unknown-screen limit return must pass UNKNOWN instead of stale currentState.name:\n$unknownReturnBlock",
+            )
+            assertFalse(
+                unknownReturnBlock.contains("lastDetectedState = currentState.name"),
+                "Unknown-screen limit return must not reuse stale currentState.name:\n$unknownReturnBlock",
+            )
         }
 
         @Test

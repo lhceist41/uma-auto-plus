@@ -1569,7 +1569,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                     val screenshotPath = captureFailureScreenshot("unknown_state")
                     return NavigationResult(
                         success = false,
-                        lastDetectedState = currentState.name,
+                        lastDetectedState = LaunchScreenState.UNKNOWN.name,
                         failureReason = "Could not identify the current screen after $unknownLimit consecutive attempts. No known buttons or UI elements matched.",
                         failedTransition = "${currentState.name} -> UNKNOWN",
                         isRecoverable = true,

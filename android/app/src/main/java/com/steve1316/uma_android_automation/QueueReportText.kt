@@ -562,6 +562,9 @@ private val STUCK_SCREEN_KEYS = setOf("", "STUCK_ON_SCREEN", "GAME_NOT_RESPONDIN
 private fun stuckScreenText(key: String, r: JSONObject): KeyText? {
     if (key !in STUCK_SCREEN_KEYS) return null
     val screen = r.optString("reasonScreen").trim()
+    if (screen == CareerLaunchNavigator.LaunchScreenState.UNKNOWN.name) {
+        return KeyText("it stopped on a screen it did not recognise.", "Open the game and clear the screen it stopped on")
+    }
     val label = STUCK_SCREEN_LABELS[screen] ?: return null
     return KeyText("it got stuck on $label and could not move past it.", "Open the game and clear the screen it stopped on")
 }
