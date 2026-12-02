@@ -66,6 +66,9 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
      */
     private var sessionPlanningScanComplete: Boolean? = null
 
+    /** Summary of the single persistent unreadable unnamed row waived on the planning scan, or null. */
+    private var sessionWaivedUnnamedRow: String? = null
+
     /** Career-scoped unnamed failure history across completed planning scans. */
     private val planningScanHistory = SkillScanUnnamedHistory()
 
@@ -1831,6 +1834,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         sessionEffectiveTrigger = null
         sessionHeldGoldCost = null
         sessionPlanningScanComplete = null
+        sessionWaivedUnnamedRow = null
         sessionRecoveryRuleActive = null
         sessionRecoveryRequired = null
         sessionRecoverySkill = null
@@ -1938,6 +1942,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
         val parsedEntries: Map<String, SkillListEntry> =
             skillList.parseSkillListEntries(bUseMockData = USE_MOCK_DATA, scanHistory = planningScanHistory)
         sessionPlanningScanComplete = if (USE_MOCK_DATA) true else skillList.lastScanComplete
+        sessionWaivedUnnamedRow = if (USE_MOCK_DATA) null else skillList.lastScanWaivedUnnamedRow?.formatSummary()
         if (parsedEntries.isEmpty() || skillList.getAllSkills().values.none { !it.bIsVirtual }) {
             MessageLog.e(TAG, "[ERROR] start:: Failed to detect skills.")
             recordSkillSpend(SkillSpendOutcome.ABORTED_PARSE, effectiveTrigger, resolvedPlanKey, skillPlanSettings, spBefore = skillPoints, spAfter = skillPoints)
@@ -2305,6 +2310,7 @@ class SkillPlan(private val game: Game, private val campaign: Campaign) {
             cheapestEligiblePrice = exhaustion.cheapestEligiblePrice,
             excludedByReason = exhaustion.excludedByReason,
             timestampMs = System.currentTimeMillis(),
+            waivedUnnamedRow = sessionWaivedUnnamedRow,
         )
     }
 }

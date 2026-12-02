@@ -84,27 +84,37 @@ data class DetailsSkillsResult(val skillNames: List<String>, val uniqueLevel: In
 /** The unique scores through its level bonus, and its name matches its inherited version's row, so counting it as owned too scores it twice. */
 internal fun ownedSkillsWithoutUnique(names: Collection<String>, uniqueName: String?): List<String> = names.filter { it != uniqueName }
 
+/** Identity of an unreadable unnamed row in a skill scan: its list position plus immediate decoded neighbours. */
+internal data class UnnamedRowSignature(
+    val listPosition: Int,
+    val leftAnchor: String?,
+    val rightAnchor: String?,
+) {
+    fun formatSummary(): String = "pos=$listPosition(left=${leftAnchor ?: "top"},right=${rightAnchor ?: "bottom"})"
+}
+
 /**
- * Career-scoped memory of unnamed row failures across completed planning scans so an unreadable row
- * that fails unnamed at the same list position in every complete scan (while every other row
- * decodes) does not stall career finalization, and each ignored row is logged once.
+ * Career-scoped memory of unnamed row failures across completed planning scans so a single
+ * unreadable row that fails unnamed at the same list position with the same neighbours in every
+ * complete scan (while every other row decodes) does not stall career finalization, and each
+ * ignored or waived row is logged once.
  */
 internal class SkillScanUnnamedHistory {
-    private var consistentUnnamedPositions: Set<Int>? = null
-    private val loggedPersistentPositions: MutableSet<Int> = mutableSetOf()
+    private var consistentUnnamedRows: Set<UnnamedRowSignature>? = null
+    private val loggedPersistentRows: MutableSet<UnnamedRowSignature> = mutableSetOf()
     private val loggedObtainedPositions: MutableSet<Int> = mutableSetOf()
 
-    /** List positions that failed unnamed in every prior complete scan of this career. */
-    val priorConsistentUnnamedPositions: Set<Int>
-        get() = consistentUnnamedPositions ?: emptySet()
+    /** Unnamed rows that failed at the same position and neighbours in every prior complete scan of this career. */
+    val priorConsistentUnnamedRows: Set<UnnamedRowSignature>
+        get() = consistentUnnamedRows ?: emptySet()
 
-    fun recordCompleteScan(decodedCount: Int, unnamedPositions: Set<Int>) {
+    fun recordCompleteScan(decodedCount: Int, unnamedRows: Set<UnnamedRowSignature>) {
         if (decodedCount <= 0) return
-        val current = consistentUnnamedPositions
-        consistentUnnamedPositions = if (current == null) unnamedPositions.toSet() else current.intersect(unnamedPositions)
+        val current = consistentUnnamedRows
+        consistentUnnamedRows = if (current == null) unnamedRows.toSet() else current.intersect(unnamedRows)
     }
 
-    fun shouldLogPersistentPosition(position: Int): Boolean = loggedPersistentPositions.add(position)
+    fun shouldLogPersistentRow(row: UnnamedRowSignature): Boolean = loggedPersistentRows.add(row)
 
     fun shouldLogObtainedPosition(position: Int): Boolean = loggedObtainedPositions.add(position)
 }
@@ -113,25 +123,64 @@ internal class SkillScanUnnamedHistory {
  * Tracks rows offered during one [SkillList.parseSkillListEntries] scroll pass so completeness
  * requires both reaching the end of the list and decoding every buyable offered row.
  *
- * Rows that show the Obtained pill cannot be acted on and are ignored. A named or unnamed failure
- * on one frame clears if a later frame decodes the row (via overlap retry or adjacent decoded
- * anchors). When every other row decodes in a [ScanTermination.COMPLETE] scan, unnamed failures at
- * list positions that also failed unnamed in every prior complete scan do not invalidate the scan.
+ * Rows that show only the Obtained pill cannot be acted on and are ignored. A named or unnamed
+ * failure on one frame clears if a later frame decodes the row (via overlap retry or adjacent
+ * decoded anchors when the row was not simply missed between them). When every other row decodes
+ * in a [ScanTermination.COMPLETE] scan, at most one unnamed failure matching the exact position
+ * and neighbours from every prior complete scan may be waived.
  */
 internal class SkillScanRowTracker {
-    private data class UnnamedFailure(
+    private class UnnamedFailure(
         var listPosition: Int,
         val rawKey: String?,
         var leftAnchor: String? = null,
         var rightAnchor: String? = null,
         var resolved: Boolean = false,
-    )
+    ) {
+        fun signature(): UnnamedRowSignature = UnnamedRowSignature(listPosition, leftAnchor, rightAnchor)
+    }
 
     private sealed interface FrameSlot {
-        data class Decoded(val name: String) : FrameSlot
-        data class Obtained(val name: String?) : FrameSlot
-        data class NamedFailed(val name: String) : FrameSlot
-        data class UnnamedFailed(val entry: UnnamedFailure) : FrameSlot
+        val rawKey: String?
+        val isOverlapSlot: Boolean
+        val isOverlapRetry: Boolean
+        val assignedPosition: Int?
+
+        data class Decoded(
+            val name: String,
+            override val rawKey: String? = null,
+            override val isOverlapSlot: Boolean = false,
+            override val isOverlapRetry: Boolean = false,
+            override val assignedPosition: Int? = null,
+        ) : FrameSlot
+
+        data class Obtained(
+            val name: String?,
+            override val rawKey: String? = null,
+            override val isOverlapSlot: Boolean = false,
+            override val isOverlapRetry: Boolean = false,
+            override val assignedPosition: Int? = null,
+        ) : FrameSlot
+
+        data class NamedFailed(
+            val name: String,
+            override val rawKey: String? = null,
+            override val isOverlapSlot: Boolean = false,
+            override val isOverlapRetry: Boolean = false,
+            override val assignedPosition: Int? = null,
+        ) : FrameSlot
+
+        data class UnnamedFailed(
+            val entry: UnnamedFailure,
+            override val isOverlapRetry: Boolean = false,
+        ) : FrameSlot {
+            override val rawKey: String?
+                get() = entry.rawKey
+            override val isOverlapSlot: Boolean
+                get() = isOverlapRetry
+            override val assignedPosition: Int
+                get() = entry.listPosition
+        }
     }
 
     private val decodedNames: MutableSet<String> = mutableSetOf()
@@ -139,9 +188,10 @@ internal class SkillScanRowTracker {
     private val rawKeyToDecodedName: MutableMap<String, String> = mutableMapOf()
     private val canonicalToDecodedName: MutableMap<String, String> = mutableMapOf()
     private val failedNames: MutableSet<String> = mutableSetOf()
-    private val failedRawKeys: MutableSet<String> = mutableSetOf()
+    private val failedNamedRawKeys: MutableSet<String> = mutableSetOf()
     private val unnamedFailures: MutableList<UnnamedFailure> = mutableListOf()
     private val currentFrameSlots: MutableList<FrameSlot> = mutableListOf()
+    private var previousFrameSlots: List<FrameSlot> = emptyList()
     private val obtainedIgnoredListPositions: MutableSet<Int> = linkedSetOf()
     private var nextListPosition: Int = 0
 
@@ -154,13 +204,18 @@ internal class SkillScanRowTracker {
     val unresolvedNamedTitles: Set<String>
         get() = failedNames.filterTo(linkedSetOf()) { it !in decodedKeys }
 
+    val unresolvedUnnamedRows: Set<UnnamedRowSignature>
+        get() = unnamedFailures.filter { !it.resolved }.mapTo(linkedSetOf()) { it.signature() }
+
     val unresolvedUnnamedPositions: Set<Int>
         get() = unnamedFailures.filter { !it.resolved }.mapTo(linkedSetOf()) { it.listPosition }
 
     fun shouldRetryOverlap(rawKey: String?, canonicalName: String? = null): Boolean {
+        val hasUnresolvedUnnamed = rawKey != null && unnamedFailures.any { !it.resolved && it.rawKey == rawKey }
+        if (hasUnresolvedUnnamed) return true
         if (canonicalName != null && canonicalName in decodedKeys) return false
         if (rawKey != null && rawKey in decodedKeys) return false
-        return (rawKey != null && rawKey in failedRawKeys) || (canonicalName != null && canonicalName in failedNames)
+        return (rawKey != null && rawKey in failedNamedRawKeys) || (canonicalName != null && canonicalName in failedNames)
     }
 
     fun recordOverlapAnchor(canonicalName: String?, rawKey: String? = null) {
@@ -168,7 +223,13 @@ internal class SkillScanRowTracker {
             (rawKey?.let { rawKeyToDecodedName[it] })
                 ?: (canonicalName?.let { canonicalToDecodedName[it] })
                 ?: canonicalName
-        currentFrameSlots.add(if (resolvedName != null) FrameSlot.Decoded(resolvedName) else FrameSlot.Obtained(null))
+        currentFrameSlots.add(
+            if (resolvedName != null) {
+                FrameSlot.Decoded(resolvedName, rawKey, isOverlapSlot = true)
+            } else {
+                FrameSlot.Obtained(null, rawKey, isOverlapSlot = true)
+            },
+        )
     }
 
     fun record(
@@ -183,7 +244,7 @@ internal class SkillScanRowTracker {
                 decodedName in decodedNames ||
                     decodedName in failedNames ||
                     (cachedTitle != null && cachedTitle in failedNames) ||
-                    (rawKey != null && rawKey in failedRawKeys)
+                    (rawKey != null && rawKey in failedNamedRawKeys)
             decodedNames.add(decodedName)
             decodedKeys.add(decodedName)
             canonicalToDecodedName[decodedName] = decodedName
@@ -197,66 +258,57 @@ internal class SkillScanRowTracker {
             }
             failedNames.remove(decodedName)
             if (cachedTitle != null) failedNames.remove(cachedTitle)
-            if (rawKey != null) {
-                failedRawKeys.remove(rawKey)
-                resolveUnnamedByRawKey(rawKey)
-            }
-            if (!isOverlapRetry && !alreadyCounted) nextListPosition++
-            currentFrameSlots.add(FrameSlot.Decoded(decodedName))
+            if (rawKey != null) failedNamedRawKeys.remove(rawKey)
+            val assignedPosition = if (!isOverlapRetry && !alreadyCounted) nextListPosition++ else null
+            currentFrameSlots.add(FrameSlot.Decoded(decodedName, rawKey, isOverlapRetry, isOverlapRetry, assignedPosition))
         } else if (isObtained) {
-            val matchingUnnamed = if (rawKey != null) unnamedFailures.firstOrNull { !it.resolved && it.rawKey == rawKey } else null
             val alreadyCounted =
-                matchingUnnamed != null ||
-                    (cachedTitle != null && (cachedTitle in decodedKeys || cachedTitle in failedNames)) ||
-                    (rawKey != null && (rawKey in decodedKeys || rawKey in failedRawKeys))
-            val pos = matchingUnnamed?.listPosition ?: nextListPosition
+                (cachedTitle != null && (cachedTitle in decodedKeys || cachedTitle in failedNames)) ||
+                    (rawKey != null && (rawKey in decodedKeys || rawKey in failedNamedRawKeys))
+            val pos = nextListPosition
             if (cachedTitle != null) {
                 decodedKeys.add(cachedTitle)
                 failedNames.remove(cachedTitle)
             }
             if (rawKey != null) {
                 decodedKeys.add(rawKey)
-                failedRawKeys.remove(rawKey)
-                resolveUnnamedByRawKey(rawKey)
+                failedNamedRawKeys.remove(rawKey)
             }
-            if (!alreadyCounted && !isOverlapRetry) {
-                obtainedIgnoredListPositions.add(pos)
-                nextListPosition++
-            }
-            currentFrameSlots.add(FrameSlot.Obtained(cachedTitle))
-        } else if (cachedTitle != null) {
-            val matchingUnnamed = if (rawKey != null) unnamedFailures.firstOrNull { !it.resolved && it.rawKey == rawKey } else null
-            if (rawKey != null) resolveUnnamedByRawKey(rawKey)
-            if (cachedTitle in decodedKeys) {
-                currentFrameSlots.add(FrameSlot.Decoded(canonicalToDecodedName[cachedTitle] ?: cachedTitle))
-                return
-            }
-            val alreadyFailed = matchingUnnamed != null || cachedTitle in failedNames || (rawKey != null && rawKey in failedRawKeys)
-            failedNames.add(cachedTitle)
-            if (rawKey != null) failedRawKeys.add(rawKey)
-            if (!isOverlapRetry && !alreadyFailed) nextListPosition++
-            currentFrameSlots.add(FrameSlot.NamedFailed(cachedTitle))
-        } else {
-            val existing =
-                if (isOverlapRetry && rawKey != null) {
-                    unnamedFailures.firstOrNull { !it.resolved && it.rawKey == rawKey }
+            val assignedPosition =
+                if (!alreadyCounted && !isOverlapRetry) {
+                    obtainedIgnoredListPositions.add(pos)
+                    nextListPosition++
                 } else {
                     null
                 }
-            if (existing != null) {
-                currentFrameSlots.add(FrameSlot.UnnamedFailed(existing))
-            } else {
-                val failure = UnnamedFailure(listPosition = nextListPosition++, rawKey = rawKey)
-                unnamedFailures.add(failure)
-                if (rawKey != null) failedRawKeys.add(rawKey)
-                currentFrameSlots.add(FrameSlot.UnnamedFailed(failure))
+            currentFrameSlots.add(FrameSlot.Obtained(cachedTitle, rawKey, isOverlapRetry, isOverlapRetry, assignedPosition))
+        } else if (cachedTitle != null) {
+            if (cachedTitle in decodedKeys) {
+                currentFrameSlots.add(FrameSlot.Decoded(canonicalToDecodedName[cachedTitle] ?: cachedTitle, rawKey, isOverlapRetry, isOverlapRetry, null))
+                return
             }
+            val alreadyFailed = cachedTitle in failedNames || (rawKey != null && rawKey in failedNamedRawKeys)
+            failedNames.add(cachedTitle)
+            if (rawKey != null) failedNamedRawKeys.add(rawKey)
+            val assignedPosition = if (!isOverlapRetry && !alreadyFailed) nextListPosition++ else null
+            currentFrameSlots.add(FrameSlot.NamedFailed(cachedTitle, rawKey, isOverlapRetry, isOverlapRetry, assignedPosition))
+        } else {
+            val failure = UnnamedFailure(listPosition = nextListPosition++, rawKey = rawKey)
+            unnamedFailures.add(failure)
+            currentFrameSlots.add(FrameSlot.UnnamedFailed(failure, isOverlapRetry))
         }
+    }
+
+    private fun priorOverlapUnnamedAt(frameIndex: Int, overlapCount: Int): UnnamedFailure? {
+        if (frameIndex >= overlapCount || overlapCount > previousFrameSlots.size) return null
+        val priorIndex = previousFrameSlots.size - overlapCount + frameIndex
+        return (previousFrameSlots.getOrNull(priorIndex) as? FrameSlot.UnnamedFailed)?.entry
     }
 
     fun endFrame() {
         if (currentFrameSlots.isEmpty()) return
 
+        val overlapCount = currentFrameSlots.indexOfFirst { !it.isOverlapSlot }.let { if (it < 0) currentFrameSlots.size else it }
         val frameUnnamed = mutableListOf<UnnamedFailure>()
         for (i in currentFrameSlots.indices) {
             val slot = currentFrameSlots[i]
@@ -271,94 +323,159 @@ internal class SkillScanRowTracker {
         }
 
         val frameUnnamedSet = frameUnnamed.toSet()
+        val initialFramePositions = frameUnnamed.associateWith { it.listPosition }
 
-        // Deduplicate a repeated unnamed failure from a dropped swipe using its raw key or neighbor anchor.
-        for (candidate in frameUnnamed) {
-            if (candidate.resolved) continue
-            val duplicate =
-                unnamedFailures.firstOrNull { prior ->
-                    prior !== candidate &&
+        // Clear a single prior unnamed failure only when its raw key AND frame anchors (or exact overlap slot) match.
+        for (i in currentFrameSlots.indices) {
+            val slot = currentFrameSlots[i]
+            val slotRawKey = slot.rawKey ?: continue
+            if (slot is FrameSlot.UnnamedFailed) continue
+            val leftName = (currentFrameSlots.getOrNull(i - 1) as? FrameSlot.Decoded)?.name
+            val rightName = (currentFrameSlots.getOrNull(i + 1) as? FrameSlot.Decoded)?.name
+            val hasAnchor = leftName != null || rightName != null
+            val priorOverlap = if (slot.isOverlapRetry) priorOverlapUnnamedAt(i, overlapCount) else null
+            val matchedPrior =
+                if (hasAnchor) {
+                    unnamedFailures.firstOrNull { prior ->
                         !prior.resolved &&
-                        prior !in frameUnnamedSet &&
-                        (
-                            (candidate.rawKey != null && prior.rawKey == candidate.rawKey) ||
-                                (candidate.leftAnchor != null && prior.leftAnchor == candidate.leftAnchor) ||
-                                (candidate.rightAnchor != null && prior.rightAnchor == candidate.rightAnchor)
-                        )
+                            prior !in frameUnnamedSet &&
+                            prior.rawKey == slotRawKey &&
+                            prior.leftAnchor == leftName &&
+                            prior.rightAnchor == rightName
+                    }
+                } else {
+                    priorOverlap?.takeIf { !it.resolved && it !in frameUnnamedSet && it.rawKey == slotRawKey && it.leftAnchor == null && it.rightAnchor == null }
+                }
+            if (matchedPrior != null) {
+                matchedPrior.resolved = true
+                slot.assignedPosition?.let { decrementPositionsAfter(it, frameUnnamedSet, initialFramePositions) }
+            }
+        }
+
+        // Merge a repeated unnamed failure from a dropped swipe or overlap retry only when both anchors (or exact overlap slot) match.
+        for (i in currentFrameSlots.indices) {
+            val slot = currentFrameSlots[i]
+            if (slot !is FrameSlot.UnnamedFailed) continue
+            val candidate = slot.entry
+            if (candidate.resolved) continue
+            val hasAnchor = candidate.leftAnchor != null || candidate.rightAnchor != null
+            val priorOverlap = if (slot.isOverlapRetry) priorOverlapUnnamedAt(i, overlapCount) else null
+            val duplicate =
+                if (hasAnchor) {
+                    unnamedFailures.firstOrNull { prior ->
+                        prior !== candidate &&
+                            !prior.resolved &&
+                            prior !in frameUnnamedSet &&
+                            prior.leftAnchor == candidate.leftAnchor &&
+                            prior.rightAnchor == candidate.rightAnchor &&
+                            (candidate.rawKey == null || prior.rawKey == null || prior.rawKey == candidate.rawKey)
+                    }
+                } else {
+                    priorOverlap?.takeIf {
+                        it !== candidate &&
+                            !it.resolved &&
+                            it !in frameUnnamedSet &&
+                            it.leftAnchor == null &&
+                            it.rightAnchor == null &&
+                            candidate.rawKey != null &&
+                            it.rawKey == candidate.rawKey
+                    }
                 }
             if (duplicate != null) {
                 candidate.resolved = true
-                decrementPositionsAfter(candidate.listPosition, frameUnnamedSet)
+                currentFrameSlots[i] = FrameSlot.UnnamedFailed(duplicate, slot.isOverlapRetry)
+                decrementPositionsAfter(initialFramePositions.getValue(candidate), frameUnnamedSet, initialFramePositions)
             }
         }
 
-        // Resolve prior-frame unnamed failures whose neighboring decoded anchor now sits next to a readable row.
+        // Resolve prior-frame unnamed failures whose neighboring decoded anchor now sits next to a readable row,
+        // without resolving when the opposite anchor immediately borders it (meaning row detection skipped the row).
         for (prior in unnamedFailures) {
             if (prior.resolved || prior in frameUnnamedSet) continue
-            val resolvedByLeft =
+            val resolvedSlotByLeft: FrameSlot? =
                 prior.leftAnchor?.let { anchor ->
-                    currentFrameSlots.indices.any { i ->
+                    currentFrameSlots.indices.firstNotNullOfOrNull { i ->
                         val slot = currentFrameSlots[i]
-                        slot is FrameSlot.Decoded &&
-                            slot.name == anchor &&
-                            currentFrameSlots.getOrNull(i + 1).let { it is FrameSlot.Decoded || it is FrameSlot.Obtained }
+                        val nextSlot = currentFrameSlots.getOrNull(i + 1)
+                        val nextName =
+                            when (nextSlot) {
+                                is FrameSlot.Decoded -> nextSlot.name
+                                is FrameSlot.Obtained -> nextSlot.name
+                                else -> null
+                            }
+                        val validReplacement =
+                            slot is FrameSlot.Decoded &&
+                                slot.name == anchor &&
+                                (nextSlot is FrameSlot.Decoded || nextSlot is FrameSlot.Obtained) &&
+                                !(prior.rightAnchor != null && nextName == prior.rightAnchor)
+                        if (validReplacement) nextSlot else null
                     }
-                } == true
-            val resolvedByRight =
+                }
+            val resolvedSlotByRight: FrameSlot? =
                 prior.rightAnchor?.let { anchor ->
-                    currentFrameSlots.indices.any { i ->
+                    currentFrameSlots.indices.firstNotNullOfOrNull { i ->
                         val slot = currentFrameSlots[i]
-                        slot is FrameSlot.Decoded &&
-                            slot.name == anchor &&
-                            currentFrameSlots.getOrNull(i - 1).let { it is FrameSlot.Decoded || it is FrameSlot.Obtained }
+                        val prevSlot = currentFrameSlots.getOrNull(i - 1)
+                        val prevName =
+                            when (prevSlot) {
+                                is FrameSlot.Decoded -> prevSlot.name
+                                is FrameSlot.Obtained -> prevSlot.name
+                                else -> null
+                            }
+                        val validReplacement =
+                            slot is FrameSlot.Decoded &&
+                                slot.name == anchor &&
+                                (prevSlot is FrameSlot.Decoded || prevSlot is FrameSlot.Obtained) &&
+                                !(prior.leftAnchor != null && prevName == prior.leftAnchor)
+                        if (validReplacement) prevSlot else null
                     }
-                } == true
-            if (resolvedByLeft || resolvedByRight) {
+                }
+            val resolvedSlot = resolvedSlotByLeft ?: resolvedSlotByRight
+            if (resolvedSlot != null) {
                 prior.resolved = true
-                decrementPositionsAfter(prior.listPosition, frameUnnamedSet)
+                resolvedSlot.assignedPosition?.let { decrementPositionsAfter(it, frameUnnamedSet, initialFramePositions) }
             }
         }
 
+        previousFrameSlots = currentFrameSlots.toList()
         currentFrameSlots.clear()
     }
 
-    private fun resolveUnnamedByRawKey(rawKey: String) {
-        for (entry in unnamedFailures) {
-            if (!entry.resolved && entry.rawKey == rawKey) {
-                entry.resolved = true
-            }
-        }
-    }
-
-    private fun decrementPositionsAfter(removedPos: Int, frameUnnamedSet: Set<UnnamedFailure>) {
+    private fun decrementPositionsAfter(
+        removedInitialPos: Int,
+        frameUnnamedSet: Set<UnnamedFailure>,
+        initialFramePositions: Map<UnnamedFailure, Int>,
+    ) {
         if (nextListPosition > 0) nextListPosition--
         for (entry in frameUnnamedSet) {
-            if (!entry.resolved && entry.listPosition > removedPos) {
+            val initialPos = initialFramePositions[entry] ?: entry.listPosition
+            if (!entry.resolved && initialPos > removedInitialPos) {
                 entry.listPosition--
             }
         }
     }
 
-    fun persistentNonBlockingUnnamedPositions(
+    fun persistentWaivedUnnamedRow(
         termination: ScanTermination,
-        priorConsistentUnnamedPositions: Set<Int>,
-    ): Set<Int> {
-        if (!termination.isComplete() || decodedCount <= 0 || unresolvedNamedTitles.isNotEmpty()) return emptySet()
-        val currentUnnamed = unresolvedUnnamedPositions
-        if (currentUnnamed.isEmpty() || priorConsistentUnnamedPositions.isEmpty()) return emptySet()
-        return if (currentUnnamed.all { it in priorConsistentUnnamedPositions }) currentUnnamed else emptySet()
+        priorConsistentUnnamedRows: Set<UnnamedRowSignature>,
+    ): UnnamedRowSignature? {
+        if (!termination.isComplete() || decodedCount <= 0 || unresolvedNamedTitles.isNotEmpty()) return null
+        val currentUnnamed = unresolvedUnnamedRows
+        if (currentUnnamed.size != 1 || priorConsistentUnnamedRows.isEmpty()) return null
+        val single = currentUnnamed.single()
+        return single.takeIf { it in priorConsistentUnnamedRows }
     }
 
     fun effectiveUnresolvedCount(
         termination: ScanTermination,
-        priorConsistentUnnamedPositions: Set<Int> = emptySet(),
+        priorConsistentUnnamedRows: Set<UnnamedRowSignature> = emptySet(),
     ): Int {
-        val ignored = persistentNonBlockingUnnamedPositions(termination, priorConsistentUnnamedPositions)
-        return unresolvedNamedTitles.size + (unresolvedUnnamedPositions - ignored).size
+        val waived = persistentWaivedUnnamedRow(termination, priorConsistentUnnamedRows)
+        return unresolvedNamedTitles.size + unresolvedUnnamedRows.size - if (waived != null) 1 else 0
     }
 
     val unresolvedCount: Int
-        get() = unresolvedNamedTitles.size + unresolvedUnnamedPositions.size
+        get() = unresolvedNamedTitles.size + unresolvedUnnamedRows.size
 }
 
 /** True only when the scroll reached the end of the list and every buyable offered row decoded cleanly. */
@@ -502,6 +619,10 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
      * without later succeeding on another frame. Non-zero means an affordable skill may have been
      * missed even if the scroll reached the bottom. */
     var lastScanSkippedRowCount: Int = 0
+        private set
+
+    /** The single persistent unreadable unnamed row waived in the most recent [parseSkillListEntries] pass, or null. */
+    internal var lastScanWaivedUnnamedRow: UnnamedRowSignature? = null
         private set
 
     /** Convenience view of [lastScanTermination] and [lastScanSkippedRowCount] for the completeness evidence. */
@@ -1453,6 +1574,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
 
         lastScanTermination = ScanTermination.FAILED
         lastScanSkippedRowCount = 0
+        lastScanWaivedUnnamedRow = null
 
         // Initialize the ScrollList helper.
         val list: ScrollList? = ScrollList.create(game)
@@ -1523,8 +1645,9 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
         }
         rowTracker.endFrame()
         lastScanTermination = list.lastTermination
-        val priorConsistent = scanHistory?.priorConsistentUnnamedPositions ?: emptySet()
-        val persistentIgnored = rowTracker.persistentNonBlockingUnnamedPositions(lastScanTermination, priorConsistent)
+        val priorConsistent = scanHistory?.priorConsistentUnnamedRows ?: emptySet()
+        val waivedRow = rowTracker.persistentWaivedUnnamedRow(lastScanTermination, priorConsistent)
+        lastScanWaivedUnnamedRow = waivedRow
         lastScanSkippedRowCount = rowTracker.effectiveUnresolvedCount(lastScanTermination, priorConsistent)
 
         for (pos in rowTracker.ignoredObtainedPositions) {
@@ -1532,13 +1655,16 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
                 MessageLog.i(TAG, "[SKILLS] Ignoring unreadable already-obtained skill row at list position $pos.")
             }
         }
-        for (pos in persistentIgnored) {
-            if (scanHistory?.shouldLogPersistentPosition(pos) == true) {
-                MessageLog.i(TAG, "[SKILLS] Ignoring persistent unreadable skill row at list position $pos (failed unnamed in every complete scan while all other rows decoded).")
-            }
+        if (waivedRow != null && scanHistory?.shouldLogPersistentRow(waivedRow) == true) {
+            val leftDesc = waivedRow.leftAnchor ?: "top"
+            val rightDesc = waivedRow.rightAnchor ?: "bottom"
+            MessageLog.i(
+                TAG,
+                "[SKILLS] Waiving persistent unreadable skill row at list position ${waivedRow.listPosition} (neighbours: left=$leftDesc, right=$rightDesc); skill points may stay unspent.",
+            )
         }
         if (lastScanTermination.isComplete()) {
-            scanHistory?.recordCompleteScan(rowTracker.decodedCount, rowTracker.unresolvedUnnamedPositions)
+            scanHistory?.recordCompleteScan(rowTracker.decodedCount, rowTracker.unresolvedUnnamedRows)
         }
 
         MessageLog.i(

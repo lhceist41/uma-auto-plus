@@ -27,6 +27,7 @@ import com.steve1316.uma_android_automation.types.SkillScanUnnamedHistory
 import com.steve1316.uma_android_automation.types.TrackDistance
 import com.steve1316.uma_android_automation.types.TrackSurface
 import com.steve1316.uma_android_automation.types.Trainee
+import com.steve1316.uma_android_automation.types.UnnamedRowSignature
 import com.steve1316.uma_android_automation.types.isSkillScanComplete
 import com.steve1316.uma_android_automation.utils.ScanTermination
 import org.junit.jupiter.api.Assertions.*
@@ -806,12 +807,15 @@ class SkillPlanPurchasingTest {
             val parseBody = skillListSrc.substring(parseStart, parseEnd)
             assertTrue(parseBody.contains("lastScanTermination = ScanTermination.FAILED"))
             assertTrue(parseBody.contains("lastScanSkippedRowCount = 0"))
+            assertTrue(parseBody.contains("lastScanWaivedUnnamedRow = null"))
             assertTrue(parseBody.contains("shouldRetryOverlap ="))
             assertTrue(parseBody.contains("onFrameEnd = { rowTracker.endFrame() }"))
+            assertTrue(parseBody.contains("rowTracker.persistentWaivedUnnamedRow(lastScanTermination, priorConsistent)"))
             assertTrue(parseBody.contains("rowTracker.effectiveUnresolvedCount(lastScanTermination, priorConsistent)"))
             assertTrue(parseBody.contains("is ScrollEntryOutcome.IgnoredObtained"))
             assertTrue(parseBody.contains("[SKILLS] Ignoring unreadable already-obtained skill row"))
-            assertTrue(parseBody.contains("[SKILLS] Ignoring persistent unreadable skill row"))
+            assertTrue(parseBody.contains("[SKILLS] Waiving persistent unreadable skill row"))
+            assertTrue(parseBody.contains("skill points may stay unspent"))
             assertTrue(skillListSrc.contains("isSkillScanComplete(lastScanTermination, lastScanSkippedRowCount)"))
 
             val onEntryStart = skillListSrc.indexOf("private fun onScrollListEntry(")
@@ -839,11 +843,20 @@ class SkillPlanPurchasingTest {
                     .replace("\r\n", "\n")
             assertTrue(skillPlanSrc.contains("private val planningScanHistory = SkillScanUnnamedHistory()"))
             assertTrue(skillPlanSrc.contains("skillList.parseSkillListEntries(bUseMockData = USE_MOCK_DATA, scanHistory = planningScanHistory)"))
+            assertTrue(skillPlanSrc.contains("sessionWaivedUnnamedRow ="))
+            assertTrue(skillPlanSrc.contains("waivedUnnamedRow = sessionWaivedUnnamedRow"))
         }
 
         @Test
-        fun `persistent unnamed row-0 failure still allows adaptive career finish while named buyable failures block`() {
-            fun evidenceFor(scanComplete: Boolean) =
+        fun `persistent unnamed row-0 failure allows adaptive finish only when no affordable eligible skill remains`() {
+            fun evidenceFor(
+                scanComplete: Boolean,
+                waivedRow: UnnamedRowSignature? = null,
+                affordableCount: Int = 0,
+                cheapestAffordableName: String? = null,
+                cheapestAffordablePrice: Int? = null,
+                cheapestEligiblePrice: Int = 120,
+            ) =
                 FinalizeEvidence(
                     sessionOutcome = SkillSpendOutcome.NOTHING_TO_BUY,
                     trigger = SkillCheckTrigger.CAREER_COMPLETE,
@@ -854,15 +867,16 @@ class SkillPlanPurchasingTest {
                     fallbackAttempted = true,
                     verifiedRemainingSp = 90,
                     eligibleCandidateCount = 2,
-                    affordableEligibleCandidateCount = 0,
-                    cheapestAffordableEligibleName = null,
-                    cheapestAffordableEligiblePrice = null,
-                    cheapestEligiblePrice = 120,
+                    affordableEligibleCandidateCount = affordableCount,
+                    cheapestAffordableEligibleName = cheapestAffordableName,
+                    cheapestAffordableEligiblePrice = cheapestAffordablePrice,
+                    cheapestEligiblePrice = cheapestEligiblePrice,
                     excludedByReason = emptyMap(),
                     timestampMs = 1_000L,
+                    waivedUnnamedRow = waivedRow?.formatSummary(),
                 )
 
-            fun runLiveRow0Scan(history: SkillScanUnnamedHistory): Pair<Boolean, Set<Int>> {
+            fun runLiveRow0Scan(history: SkillScanUnnamedHistory): Pair<Boolean, UnnamedRowSignature?> {
                 val tracker = SkillScanRowTracker()
                 // Frame 0: row (0) fails unnamed; every other row decodes.
                 tracker.record(cachedTitle = null, decodedName = null)
@@ -875,42 +889,114 @@ class SkillPlanPurchasingTest {
                 tracker.record("Straightaway Acceleration", "Straightaway Acceleration")
                 tracker.endFrame()
 
-                val prior = history.priorConsistentUnnamedPositions
-                val persistent = tracker.persistentNonBlockingUnnamedPositions(ScanTermination.COMPLETE, prior)
+                val prior = history.priorConsistentUnnamedRows
+                val waived = tracker.persistentWaivedUnnamedRow(ScanTermination.COMPLETE, prior)
                 val effectiveSkipped = tracker.effectiveUnresolvedCount(ScanTermination.COMPLETE, prior)
                 val complete = isSkillScanComplete(ScanTermination.COMPLETE, effectiveSkipped)
-                history.recordCompleteScan(tracker.decodedCount, tracker.unresolvedUnnamedPositions)
-                return complete to persistent
+                history.recordCompleteScan(tracker.decodedCount, tracker.unresolvedUnnamedRows)
+                return complete to waived
             }
 
-            // Live shape without prior mid-career scan: Scan 1 triggers RETRY_SPEND, Scan 2 proves row (0)
-            // fails unnamed in every complete scan and approves FINISH.
+            val expectedSignature = UnnamedRowSignature(0, leftAnchor = null, rightAnchor = "Professor of Curvature")
+
+            // Live shape without prior mid-career scan: Scan 1 triggers RETRY_SPEND, Scan 2 waives the
+            // persistent row-0 signature and approves FINISH with the waiver noted in the finalize reason and telemetry.
             val careerHistory = SkillScanUnnamedHistory()
-            val (scan1Complete, scan1Ignored) = runLiveRow0Scan(careerHistory)
+            val (scan1Complete, scan1Waived) = runLiveRow0Scan(careerHistory)
             assertFalse(scan1Complete)
-            assertTrue(scan1Ignored.isEmpty())
+            assertNull(scan1Waived)
             assertEquals(
                 FinalizeDecision.RETRY_SPEND,
                 evaluateCareerFinalization(SkillSpendMode.ADAPTIVE, detailsSp = 90, evidence = evidenceFor(scan1Complete), retryUsed = false).decision,
             )
 
-            val (scan2Complete, scan2Ignored) = runLiveRow0Scan(careerHistory)
+            val (scan2Complete, scan2Waived) = runLiveRow0Scan(careerHistory)
             assertTrue(scan2Complete)
-            assertEquals(setOf(0), scan2Ignored)
-            assertTrue(careerHistory.shouldLogPersistentPosition(0))
-            assertFalse(careerHistory.shouldLogPersistentPosition(0))
+            assertEquals(expectedSignature, scan2Waived)
+            assertTrue(careerHistory.shouldLogPersistentRow(expectedSignature))
+            assertFalse(careerHistory.shouldLogPersistentRow(expectedSignature))
+            val finishEvidence = evidenceFor(scan2Complete, waivedRow = scan2Waived)
+            val finishEval = evaluateCareerFinalization(SkillSpendMode.ADAPTIVE, detailsSp = 90, evidence = finishEvidence, retryUsed = true)
+            assertEquals(FinalizeDecision.FINISH, finishEval.decision)
+            assertTrue(finishEval.reason.contains(expectedSignature.formatSummary()))
+            assertTrue(finishEval.reason.contains("skill points may stay unspent"))
+            val telemetryRecord =
+                SkillSpendTelemetry.buildCareerFinalizeRecord(
+                    timestamp = 1_000L,
+                    decision = finishEval.decision.name,
+                    reason = finishEval.reason,
+                    careerToken = "tok-1",
+                    trainee = "Oguri Cap",
+                    scenario = "UraFinale",
+                    objective = "careerComplete",
+                    queueRun = 1,
+                    verifiedRemainingSp = 90,
+                    retryUsed = true,
+                    evidence = finishEvidence,
+                )
+            assertEquals(expectedSignature.formatSummary(), telemetryRecord.getString("waivedUnnamedRow"))
+
+            // Even with a waived persistent unnamed row, an affordable eligible candidate still prevents FINISH.
+            val affordableEvidence =
+                evidenceFor(
+                    scanComplete = scan2Complete,
+                    waivedRow = scan2Waived,
+                    affordableCount = 1,
+                    cheapestAffordableName = "Corner Adept ○",
+                    cheapestAffordablePrice = 80,
+                    cheapestEligiblePrice = 80,
+                )
             assertEquals(
-                FinalizeDecision.FINISH,
-                evaluateCareerFinalization(SkillSpendMode.ADAPTIVE, detailsSp = 90, evidence = evidenceFor(scan2Complete), retryUsed = true).decision,
+                FinalizeDecision.RETRY_SPEND,
+                evaluateCareerFinalization(SkillSpendMode.ADAPTIVE, detailsSp = 90, evidence = affordableEvidence, retryUsed = false).decision,
+            )
+            assertEquals(
+                FinalizeDecision.BLOCK,
+                evaluateCareerFinalization(SkillSpendMode.ADAPTIVE, detailsSp = 90, evidence = affordableEvidence, retryUsed = true).decision,
             )
 
+            // Zero-eligible FINISH reason also surfaces the waived unnamed row note.
+            val zeroEligibleFinish =
+                evaluateCareerFinalization(
+                    SkillSpendMode.ADAPTIVE,
+                    detailsSp = 90,
+                    evidence =
+                        FinalizeEvidence(
+                            sessionOutcome = SkillSpendOutcome.NOTHING_TO_BUY,
+                            trigger = SkillCheckTrigger.CAREER_COMPLETE,
+                            planKey = "careerComplete",
+                            scanComplete = scan2Complete,
+                            plannerComplete = true,
+                            confirmationComplete = true,
+                            fallbackAttempted = true,
+                            verifiedRemainingSp = 90,
+                            eligibleCandidateCount = 0,
+                            affordableEligibleCandidateCount = 0,
+                            cheapestAffordableEligibleName = null,
+                            cheapestAffordableEligiblePrice = null,
+                            cheapestEligiblePrice = null,
+                            excludedByReason = emptyMap(),
+                            timestampMs = 1_000L,
+                            waivedUnnamedRow = expectedSignature.formatSummary(),
+                        ),
+                    retryUsed = true,
+                )
+            assertEquals(FinalizeDecision.FINISH, zeroEligibleFinish.decision)
+            assertTrue(zeroEligibleFinish.reason.contains(expectedSignature.formatSummary()))
+            assertTrue(zeroEligibleFinish.reason.contains("skill points may stay unspent"))
+
             // With an earlier mid-career complete scan that hit the same unnamed row (0), career-end Scan 1 finishes immediately.
-            val (scan3Complete, scan3Ignored) = runLiveRow0Scan(careerHistory)
+            val (scan3Complete, scan3Waived) = runLiveRow0Scan(careerHistory)
             assertTrue(scan3Complete)
-            assertEquals(setOf(0), scan3Ignored)
+            assertEquals(expectedSignature, scan3Waived)
             assertEquals(
                 FinalizeDecision.FINISH,
-                evaluateCareerFinalization(SkillSpendMode.ADAPTIVE, detailsSp = 90, evidence = evidenceFor(scan3Complete), retryUsed = false).decision,
+                evaluateCareerFinalization(
+                    SkillSpendMode.ADAPTIVE,
+                    detailsSp = 90,
+                    evidence = evidenceFor(scan3Complete, waivedRow = scan3Waived),
+                    retryUsed = false,
+                ).decision,
             )
 
             // Contrast: a named, buyable row staying unread across both scans keeps the scan incomplete and BLOCKs.
@@ -920,9 +1006,9 @@ class SkillPlanPurchasingTest {
                 tracker.record(cachedTitle = "Professor of Curvature", decodedName = null, isObtained = false, rawKey = "Professor of Curvature")
                 tracker.record("Swinging Maestro", "Swinging Maestro")
                 tracker.endFrame()
-                val skipped = tracker.effectiveUnresolvedCount(ScanTermination.COMPLETE, namedHistory.priorConsistentUnnamedPositions)
+                val skipped = tracker.effectiveUnresolvedCount(ScanTermination.COMPLETE, namedHistory.priorConsistentUnnamedRows)
                 val complete = isSkillScanComplete(ScanTermination.COMPLETE, skipped)
-                namedHistory.recordCompleteScan(tracker.decodedCount, tracker.unresolvedUnnamedPositions)
+                namedHistory.recordCompleteScan(tracker.decodedCount, tracker.unresolvedUnnamedRows)
                 assertFalse(complete)
                 val expected = if (retryUsed) FinalizeDecision.BLOCK else FinalizeDecision.RETRY_SPEND
                 assertEquals(
@@ -930,6 +1016,310 @@ class SkillPlanPurchasingTest {
                     evaluateCareerFinalization(SkillSpendMode.ADAPTIVE, detailsSp = 90, evidence = evidenceFor(complete), retryUsed = retryUsed).decision,
                 )
             }
+        }
+
+        @Test
+        fun `waiver requires exact neighbour identity, at most one row, and presence in every prior complete scan`() {
+            // (a) Two persistent unnamed positions across both scans keep the scan incomplete (at most one row waived).
+            val twoRowHistory = SkillScanUnnamedHistory()
+            fun scanTwoPersistent(): Pair<UnnamedRowSignature?, Int> {
+                val tracker = SkillScanRowTracker()
+                tracker.record(null, null)
+                tracker.record("Professor of Curvature", "Professor of Curvature")
+                tracker.record(null, null)
+                tracker.record("Swinging Maestro", "Swinging Maestro")
+                tracker.endFrame()
+                val prior = twoRowHistory.priorConsistentUnnamedRows
+                val waived = tracker.persistentWaivedUnnamedRow(ScanTermination.COMPLETE, prior)
+                val effective = tracker.effectiveUnresolvedCount(ScanTermination.COMPLETE, prior)
+                twoRowHistory.recordCompleteScan(tracker.decodedCount, tracker.unresolvedUnnamedRows)
+                return waived to effective
+            }
+            val (firstTwoWaived, firstTwoEff) = scanTwoPersistent()
+            assertNull(firstTwoWaived)
+            assertEquals(2, firstTwoEff)
+            val (secondTwoWaived, secondTwoEff) = scanTwoPersistent()
+            assertNull(secondTwoWaived)
+            assertEquals(2, secondTwoEff)
+            assertFalse(isSkillScanComplete(ScanTermination.COMPLETE, secondTwoEff))
+
+            // (b) A different right or left neighbour at the same list position across scans does not qualify for waiver.
+            val neighborChangeHistory = SkillScanUnnamedHistory()
+            val scanA = SkillScanRowTracker()
+            scanA.record(null, null)
+            scanA.record("Professor of Curvature", "Professor of Curvature")
+            scanA.endFrame()
+            neighborChangeHistory.recordCompleteScan(scanA.decodedCount, scanA.unresolvedUnnamedRows)
+
+            val scanB = SkillScanRowTracker()
+            scanB.record(null, null)
+            scanB.record("Swinging Maestro", "Swinging Maestro")
+            scanB.endFrame()
+            assertNull(scanB.persistentWaivedUnnamedRow(ScanTermination.COMPLETE, neighborChangeHistory.priorConsistentUnnamedRows))
+            assertEquals(1, scanB.effectiveUnresolvedCount(ScanTermination.COMPLETE, neighborChangeHistory.priorConsistentUnnamedRows))
+            assertFalse(isSkillScanComplete(ScanTermination.COMPLETE, scanB.effectiveUnresolvedCount(ScanTermination.COMPLETE, neighborChangeHistory.priorConsistentUnnamedRows)))
+
+            val leftChangeHistory = SkillScanUnnamedHistory()
+            val leftScanA = SkillScanRowTracker()
+            leftScanA.record("Corner Adept ○", "Corner Adept ○")
+            leftScanA.record(null, null)
+            leftScanA.record("Swinging Maestro", "Swinging Maestro")
+            leftScanA.endFrame()
+            leftChangeHistory.recordCompleteScan(leftScanA.decodedCount, leftScanA.unresolvedUnnamedRows)
+
+            val leftScanB = SkillScanRowTracker()
+            leftScanB.record("Professor of Curvature", "Professor of Curvature")
+            leftScanB.record(null, null)
+            leftScanB.record("Swinging Maestro", "Swinging Maestro")
+            leftScanB.endFrame()
+            assertNull(leftScanB.persistentWaivedUnnamedRow(ScanTermination.COMPLETE, leftChangeHistory.priorConsistentUnnamedRows))
+            assertEquals(1, leftScanB.effectiveUnresolvedCount(ScanTermination.COMPLETE, leftChangeHistory.priorConsistentUnnamedRows))
+
+            // (c) A prior complete scan where position 0 decoded cleanly prevents waiving a later unnamed failure at position 0.
+            val cleanFirstHistory = SkillScanUnnamedHistory()
+            val cleanScan = SkillScanRowTracker()
+            cleanScan.record("Corner Adept ○", "Corner Adept ○")
+            cleanScan.record("Professor of Curvature", "Professor of Curvature")
+            cleanScan.endFrame()
+            cleanFirstHistory.recordCompleteScan(cleanScan.decodedCount, cleanScan.unresolvedUnnamedRows)
+
+            val laterFailScan = SkillScanRowTracker()
+            laterFailScan.record(null, null)
+            laterFailScan.record("Professor of Curvature", "Professor of Curvature")
+            laterFailScan.endFrame()
+            assertNull(laterFailScan.persistentWaivedUnnamedRow(ScanTermination.COMPLETE, cleanFirstHistory.priorConsistentUnnamedRows))
+            assertEquals(1, laterFailScan.effectiveUnresolvedCount(ScanTermination.COMPLETE, cleanFirstHistory.priorConsistentUnnamedRows))
+            assertFalse(isSkillScanComplete(ScanTermination.COMPLETE, laterFailScan.effectiveUnresolvedCount(ScanTermination.COMPLETE, cleanFirstHistory.priorConsistentUnnamedRows)))
+
+            // Intersecting a later clean scan clears earlier persistent unnamed signatures as well.
+            val intermittentHistory = SkillScanUnnamedHistory()
+            val fail1 = SkillScanRowTracker()
+            fail1.record(null, null)
+            fail1.record("Professor of Curvature", "Professor of Curvature")
+            fail1.endFrame()
+            intermittentHistory.recordCompleteScan(fail1.decodedCount, fail1.unresolvedUnnamedRows)
+            intermittentHistory.recordCompleteScan(decodedCount = 2, unnamedRows = emptySet())
+            assertTrue(intermittentHistory.priorConsistentUnnamedRows.isEmpty())
+            assertNull(laterFailScan.persistentWaivedUnnamedRow(ScanTermination.COMPLETE, intermittentHistory.priorConsistentUnnamedRows))
+        }
+
+        @Test
+        fun `neighbour anchor resolution rejects skipped rows, requires both anchors to merge, and scopes rawKey clears`() {
+            // Missed row between A and B: frame 1 [A, unreadable, B], frame 2 [A, B, C] must keep the row unresolved.
+            val missedRow = SkillScanRowTracker()
+            missedRow.record("A", "A")
+            missedRow.record(null, null)
+            missedRow.record("B", "B")
+            missedRow.endFrame()
+            assertEquals(setOf(UnnamedRowSignature(1, "A", "B")), missedRow.unresolvedUnnamedRows)
+            missedRow.recordOverlapAnchor("A")
+            missedRow.recordOverlapAnchor("B")
+            missedRow.record("C", "C")
+            missedRow.endFrame()
+            assertEquals(setOf(UnnamedRowSignature(1, "A", "B")), missedRow.unresolvedUnnamedRows)
+            assertEquals(1, missedRow.unresolvedCount)
+
+            // Mirror check: right anchor bordered directly by left anchor ([X, A, B]) also keeps the row unresolved.
+            val missedRowMirror = SkillScanRowTracker()
+            missedRowMirror.record("A", "A")
+            missedRowMirror.record(null, null)
+            missedRowMirror.record("B", "B")
+            missedRowMirror.endFrame()
+            missedRowMirror.record("X", "X")
+            missedRowMirror.recordOverlapAnchor("A")
+            missedRowMirror.recordOverlapAnchor("B")
+            missedRowMirror.endFrame()
+            assertEquals(setOf(UnnamedRowSignature(1, "A", "B")), missedRowMirror.unresolvedUnnamedRows)
+            assertEquals(1, missedRowMirror.unresolvedCount)
+
+            // Control 1: unreadable row seen unreadable again between the same anchors deduplicates and stays unresolved.
+            val repeatedUnreadable = SkillScanRowTracker()
+            repeatedUnreadable.record("A", "A")
+            repeatedUnreadable.record(null, null)
+            repeatedUnreadable.record("B", "B")
+            repeatedUnreadable.endFrame()
+            repeatedUnreadable.recordOverlapAnchor("A")
+            repeatedUnreadable.record(null, null)
+            repeatedUnreadable.recordOverlapAnchor("B")
+            repeatedUnreadable.endFrame()
+            assertEquals(setOf(UnnamedRowSignature(1, "A", "B")), repeatedUnreadable.unresolvedUnnamedRows)
+            assertEquals(1, repeatedUnreadable.unresolvedCount)
+
+            // Control 2: decoding the missing row between A and B resolves it even when only one anchor stays visible.
+            val decodedBetween = SkillScanRowTracker()
+            decodedBetween.record("A", "A")
+            decodedBetween.record(null, null)
+            decodedBetween.record("B", "B")
+            decodedBetween.endFrame()
+            decodedBetween.recordOverlapAnchor("A")
+            decodedBetween.record("X", "X")
+            decodedBetween.recordOverlapAnchor("B")
+            decodedBetween.endFrame()
+            assertTrue(decodedBetween.unresolvedUnnamedRows.isEmpty())
+            assertEquals(0, decodedBetween.unresolvedCount)
+
+            val decodedLeftOnly = SkillScanRowTracker()
+            decodedLeftOnly.record("A", "A")
+            decodedLeftOnly.record(null, null)
+            decodedLeftOnly.record("B", "B")
+            decodedLeftOnly.endFrame()
+            decodedLeftOnly.recordOverlapAnchor("A")
+            decodedLeftOnly.record("X", "X")
+            decodedLeftOnly.endFrame()
+            assertEquals(0, decodedLeftOnly.unresolvedCount)
+
+            val decodedRightOnly = SkillScanRowTracker()
+            decodedRightOnly.record("A", "A")
+            decodedRightOnly.record(null, null)
+            decodedRightOnly.record("B", "B")
+            decodedRightOnly.endFrame()
+            decodedRightOnly.record("X", "X")
+            decodedRightOnly.recordOverlapAnchor("B")
+            decodedRightOnly.endFrame()
+            assertEquals(0, decodedRightOnly.unresolvedCount)
+
+            // Shared single anchor (left-only or right-only) does not merge two distinct unnamed failures.
+            val partialRightAnchor = SkillScanRowTracker()
+            partialRightAnchor.record("A", "A")
+            partialRightAnchor.record(null, null)
+            partialRightAnchor.record("B", "B")
+            partialRightAnchor.endFrame()
+            partialRightAnchor.recordOverlapAnchor("A")
+            partialRightAnchor.record(null, null)
+            partialRightAnchor.record("C", "C")
+            partialRightAnchor.endFrame()
+            assertEquals(
+                setOf(
+                    UnnamedRowSignature(1, "A", "B"),
+                    UnnamedRowSignature(3, "A", "C"),
+                ),
+                partialRightAnchor.unresolvedUnnamedRows,
+            )
+            assertEquals(2, partialRightAnchor.unresolvedCount)
+
+            val partialLeftAnchor = SkillScanRowTracker()
+            partialLeftAnchor.record("A", "A")
+            partialLeftAnchor.record(null, null)
+            partialLeftAnchor.record("C", "C")
+            partialLeftAnchor.endFrame()
+            partialLeftAnchor.record("B", "B")
+            partialLeftAnchor.record(null, null)
+            partialLeftAnchor.recordOverlapAnchor("C")
+            partialLeftAnchor.endFrame()
+            assertEquals(
+                setOf(
+                    UnnamedRowSignature(1, "A", "C"),
+                    UnnamedRowSignature(4, "B", "C"),
+                ),
+                partialLeftAnchor.unresolvedUnnamedRows,
+            )
+            assertEquals(2, partialLeftAnchor.unresolvedCount)
+
+            // Shared raw OCR text clears only the unnamed failure matching both anchors, even on NamedFailed upgrades,
+            // and still triggers overlap retries while another unnamed failure with that rawKey remains unresolved.
+            val scopedRawKey = SkillScanRowTracker()
+            scopedRawKey.record("A", "A")
+            scopedRawKey.record(null, null, rawKey = "???")
+            scopedRawKey.record("B", "B")
+            scopedRawKey.endFrame()
+            scopedRawKey.record("D", "D")
+            scopedRawKey.record(null, null, rawKey = "???")
+            scopedRawKey.record("E", "E")
+            scopedRawKey.endFrame()
+            assertEquals(2, scopedRawKey.unresolvedCount)
+
+            // Same left anchor only (A, E) or same right anchor only (D, B) with NamedFailed must not clear (A, B).
+            scopedRawKey.recordOverlapAnchor("A")
+            scopedRawKey.record("Corner Adept ○", null, rawKey = "???", isOverlapRetry = true)
+            scopedRawKey.recordOverlapAnchor("E")
+            scopedRawKey.endFrame()
+            scopedRawKey.recordOverlapAnchor("D")
+            scopedRawKey.record("Corner Recovery ○", null, rawKey = "???", isOverlapRetry = true)
+            scopedRawKey.recordOverlapAnchor("B")
+            scopedRawKey.endFrame()
+            assertEquals(
+                setOf(UnnamedRowSignature(1, "A", "B"), UnnamedRowSignature(4, "D", "E")),
+                scopedRawKey.unresolvedUnnamedRows,
+            )
+
+            // Exact matching anchors (D, E) on a NamedFailed upgrade clears only (D, E), leaving (A, B) unresolved.
+            scopedRawKey.recordOverlapAnchor("D")
+            scopedRawKey.record("Swinging Maestro", null, rawKey = "???", isOverlapRetry = true)
+            scopedRawKey.recordOverlapAnchor("E")
+            scopedRawKey.endFrame()
+            assertEquals(setOf(UnnamedRowSignature(1, "A", "B")), scopedRawKey.unresolvedUnnamedRows)
+
+            // Decoding Swinging Maestro with rawKey="???" still keeps shouldRetryOverlap true for the remaining (A, B) failure.
+            scopedRawKey.recordOverlapAnchor("D")
+            scopedRawKey.record("Swinging Maestro", "Swinging Maestro", rawKey = "???", isOverlapRetry = true)
+            scopedRawKey.recordOverlapAnchor("E")
+            scopedRawKey.endFrame()
+            assertEquals(setOf(UnnamedRowSignature(1, "A", "B")), scopedRawKey.unresolvedUnnamedRows)
+            assertTrue(scopedRawKey.shouldRetryOverlap("???", null))
+
+            // Anchorless unnamed failure at pos 0 is not falsely cleared by a new scrolled frame row at index 0 with the same rawKey.
+            val anchorlessNoFalseClear = SkillScanRowTracker()
+            anchorlessNoFalseClear.record(null, null, rawKey = "???")
+            anchorlessNoFalseClear.record(null, null, isObtained = true)
+            anchorlessNoFalseClear.record("A", "A")
+            anchorlessNoFalseClear.endFrame()
+            anchorlessNoFalseClear.record("Swinging Maestro", "Swinging Maestro", rawKey = "???", isOverlapRetry = false)
+            anchorlessNoFalseClear.record(null, null, isObtained = true)
+            anchorlessNoFalseClear.endFrame()
+            assertEquals(setOf(UnnamedRowSignature(0, null, null)), anchorlessNoFalseClear.unresolvedUnnamedRows)
+
+            // Anchorless unnamed failure on a scrolled frame (pos 4) clears and deduplicates cleanly on overlap retry at frame index 0.
+            val anchorlessScrolledOverlap = SkillScanRowTracker()
+            anchorlessScrolledOverlap.record("A", "A")
+            anchorlessScrolledOverlap.record("B", "B")
+            anchorlessScrolledOverlap.record("C", "C")
+            anchorlessScrolledOverlap.endFrame()
+            anchorlessScrolledOverlap.record(null, null, isObtained = true)
+            anchorlessScrolledOverlap.record(null, null, rawKey = "noisy")
+            anchorlessScrolledOverlap.record(null, null, isObtained = true)
+            anchorlessScrolledOverlap.endFrame()
+            assertEquals(setOf(UnnamedRowSignature(4, null, null)), anchorlessScrolledOverlap.unresolvedUnnamedRows)
+            // First overlap retry still fails unnamed: must merge into pos 4 without duplicating.
+            anchorlessScrolledOverlap.record(null, null, rawKey = "noisy", isOverlapRetry = true)
+            anchorlessScrolledOverlap.recordOverlapAnchor(null)
+            anchorlessScrolledOverlap.record("D", "D")
+            anchorlessScrolledOverlap.endFrame()
+            assertEquals(setOf(UnnamedRowSignature(4, null, null)), anchorlessScrolledOverlap.unresolvedUnnamedRows)
+            // Second overlap retry upgrades it to NamedFailed at frame index 0 (overlap of 2 of 3 previous slots): clears pos 4.
+            anchorlessScrolledOverlap.record("Professor of Curvature", null, rawKey = "noisy", isOverlapRetry = true)
+            anchorlessScrolledOverlap.recordOverlapAnchor(null)
+            anchorlessScrolledOverlap.recordOverlapAnchor("D")
+            anchorlessScrolledOverlap.endFrame()
+            assertTrue(anchorlessScrolledOverlap.unresolvedUnnamedRows.isEmpty())
+            assertEquals(setOf("Professor of Curvature"), anchorlessScrolledOverlap.unresolvedNamedTitles)
+
+            // Resolving a prior-frame unnamed failure via a later slot in the current frame preserves positions of earlier unnamed slots.
+            val sameFrameOrder = SkillScanRowTracker()
+            sameFrameOrder.record(null, null)
+            sameFrameOrder.record("B", "B")
+            sameFrameOrder.endFrame()
+            assertEquals(setOf(UnnamedRowSignature(0, null, "B")), sameFrameOrder.unresolvedUnnamedRows)
+            // Frame 1 has a new unnamed failure first (pos 2), then decodes A before B to resolve pos 0.
+            sameFrameOrder.record(null, null)
+            sameFrameOrder.record("A", "A")
+            sameFrameOrder.recordOverlapAnchor("B")
+            sameFrameOrder.endFrame()
+            assertEquals(setOf(UnnamedRowSignature(2, null, "A")), sameFrameOrder.unresolvedUnnamedRows)
+
+            // Resolving two prior-frame unnamed failures in the same frame shifts a trailing new unnamed slot twice.
+            val multiResolve = SkillScanRowTracker()
+            multiResolve.record(null, null)
+            multiResolve.record("B", "B")
+            multiResolve.record(null, null)
+            multiResolve.record("C", "C")
+            multiResolve.endFrame()
+            multiResolve.record("A", "A")
+            multiResolve.recordOverlapAnchor("B")
+            multiResolve.record("X", "X")
+            multiResolve.recordOverlapAnchor("C")
+            multiResolve.record(null, null)
+            multiResolve.endFrame()
+            assertEquals(setOf(UnnamedRowSignature(4, "C", null)), multiResolve.unresolvedUnnamedRows)
         }
 
         @Test
@@ -999,24 +1389,24 @@ class SkillPlanPurchasingTest {
 
             // (f) Negative guards: different unnamed position, extra unnamed failure, zero decoded rows, or partial scan stay incomplete.
             val shiftHistory = SkillScanUnnamedHistory()
-            shiftHistory.recordCompleteScan(decodedCount = 3, unnamedPositions = setOf(0))
+            shiftHistory.recordCompleteScan(decodedCount = 3, unnamedRows = setOf(UnnamedRowSignature(0, leftAnchor = null, rightAnchor = "A")))
             val shifted = SkillScanRowTracker()
             shifted.record("A", "A")
             shifted.record(null, null)
             shifted.endFrame()
             assertEquals(setOf(1), shifted.unresolvedUnnamedPositions)
-            assertEquals(1, shifted.effectiveUnresolvedCount(ScanTermination.COMPLETE, shiftHistory.priorConsistentUnnamedPositions))
+            assertEquals(1, shifted.effectiveUnresolvedCount(ScanTermination.COMPLETE, shiftHistory.priorConsistentUnnamedRows))
 
             val partialOnly = SkillScanRowTracker()
             partialOnly.record(null, null)
             partialOnly.record("A", "A")
             partialOnly.endFrame()
-            assertEquals(1, partialOnly.effectiveUnresolvedCount(ScanTermination.TIMED_OUT_PARTIAL, shiftHistory.priorConsistentUnnamedPositions))
+            assertEquals(1, partialOnly.effectiveUnresolvedCount(ScanTermination.TIMED_OUT_PARTIAL, shiftHistory.priorConsistentUnnamedRows))
 
             val zeroDecoded = SkillScanRowTracker()
             zeroDecoded.record(null, null)
             zeroDecoded.endFrame()
-            assertEquals(1, zeroDecoded.effectiveUnresolvedCount(ScanTermination.COMPLETE, shiftHistory.priorConsistentUnnamedPositions))
+            assertEquals(1, zeroDecoded.effectiveUnresolvedCount(ScanTermination.COMPLETE, shiftHistory.priorConsistentUnnamedRows))
 
             // (g) In-place upgrade / negative-twin pre-upgrade canonical name clears prior failedNames and resolves overlap anchors.
             val upgradeRetry = SkillScanRowTracker()

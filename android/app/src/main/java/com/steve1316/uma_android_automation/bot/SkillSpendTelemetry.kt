@@ -186,6 +186,7 @@ object SkillSpendTelemetry {
             if (e.excludedByReason.isNotEmpty()) {
                 record.put("excludedCandidateCountsByReason", JSONObject().apply { e.excludedByReason.forEach { (k, v) -> put(k, v) } })
             }
+            e.waivedUnnamedRow?.let { record.put("waivedUnnamedRow", it) }
             record.put("sessionOutcome", e.sessionOutcome.token())
         }
         return record

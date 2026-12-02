@@ -50,6 +50,8 @@ internal data class FinalizeEvidence(
     /** Keys: wrong_axes, negative, inherited_unique, double_circle. */
     val excludedByReason: Map<String, Int>,
     val timestampMs: Long,
+    /** Set when a single persistent unreadable unnamed row was waived during the planning scan. */
+    val waivedUnnamedRow: String? = null,
 ) {
     fun fallbackExhausted(): Boolean = fallbackAttempted && affordableEligibleCandidateCount == 0
 
@@ -119,10 +121,12 @@ internal fun evaluateCareerFinalization(
             evidence.cheapestAffordableEligiblePrice.takeIf { (evidence.excludedByReason[DEAD_TAP_EXCLUSION] ?: 0) > 0 },
         )
     }
+    val waivedNote =
+        evidence.waivedUnnamedRow?.let { " One persistent unreadable row ($it) was waived; skill points may stay unspent." } ?: ""
     if (evidence.eligibleCandidateCount == 0) {
         return FinalizeEvaluation(
             FinalizeDecision.FINISH,
-            "No eligible compatible candidates remain after a complete scan; remaining $sp points are unspendable. Excluded candidates: ${evidence.excludedSummary()}.",
+            "No eligible compatible candidates remain after a complete scan; remaining $sp points are unspendable. Excluded candidates: ${evidence.excludedSummary()}.$waivedNote",
         )
     }
     val cheapestEligible = evidence.cheapestEligiblePrice
@@ -130,7 +134,7 @@ internal fun evaluateCareerFinalization(
         return FinalizeEvaluation(
             FinalizeDecision.FINISH,
             "Remaining $sp points are below the cheapest eligible compatible candidate ($cheapestEligible points; " +
-                "${evidence.eligibleCandidateCount} eligible, none affordable). Excluded candidates: ${evidence.excludedSummary()}.",
+                "${evidence.eligibleCandidateCount} eligible, none affordable). Excluded candidates: ${evidence.excludedSummary()}.$waivedNote",
         )
     }
     // Contradictory evidence (eligible candidates, none affordable, yet the cheapest fits the balance): never finish.
