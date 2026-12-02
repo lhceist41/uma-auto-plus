@@ -163,6 +163,7 @@ internal class SkillScanRowTracker {
             override val isOverlapRetry: Boolean = false,
             override val assignedPosition: Int? = null,
             override val consumedAtRecord: Boolean = true,
+            val canResolveOwnOverlap: Boolean = false,
         ) : FrameSlot
 
         data class NamedFailed(
@@ -290,6 +291,10 @@ internal class SkillScanRowTracker {
                 resolvedNamedFailure ||
                     (cachedTitle != null && cachedTitle in decodedKeys) ||
                     (rawKey != null && rawKey in decodedKeys)
+            val canResolveOwnOverlap =
+                isOverlapRetry &&
+                    !alreadyCounted &&
+                    (cachedTitle == null || cachedTitle !in consumedResolverNames)
             val pos = nextListPosition
             if (cachedTitle != null) {
                 decodedKeys.add(cachedTitle)
@@ -307,7 +312,17 @@ internal class SkillScanRowTracker {
                 } else {
                     null
                 }
-            currentFrameSlots.add(FrameSlot.Obtained(cachedTitle, rawKey, isOverlapRetry, isOverlapRetry, assignedPosition, consumedAtRecord = true))
+            currentFrameSlots.add(
+                FrameSlot.Obtained(
+                    cachedTitle,
+                    rawKey,
+                    isOverlapRetry,
+                    isOverlapRetry,
+                    assignedPosition,
+                    consumedAtRecord = true,
+                    canResolveOwnOverlap = canResolveOwnOverlap,
+                ),
+            )
         } else if (cachedTitle != null) {
             if (cachedTitle in decodedKeys) {
                 currentFrameSlots.add(
@@ -409,7 +424,14 @@ internal class SkillScanRowTracker {
         for (i in currentFrameSlots.indices) {
             val slot = currentFrameSlots[i]
             val slotRawKey = slot.rawKey ?: continue
-            if (slot is FrameSlot.UnnamedFailed || isSlotConsumed(i, slot, consumedResolverIndices)) continue
+            if (slot is FrameSlot.UnnamedFailed) continue
+            val slotConsumed = isSlotConsumed(i, slot, consumedResolverIndices)
+            val allowOwnOverlapOnly =
+                slotConsumed &&
+                    slot is FrameSlot.Obtained &&
+                    slot.canResolveOwnOverlap &&
+                    i !in consumedResolverIndices
+            if (slotConsumed && !allowOwnOverlapOnly) continue
             val leftName = (currentFrameSlots.getOrNull(i - 1) as? FrameSlot.Decoded)?.name
             val rightName = (currentFrameSlots.getOrNull(i + 1) as? FrameSlot.Decoded)?.name
             val hasAnchor = leftName != null || rightName != null
@@ -443,18 +465,22 @@ internal class SkillScanRowTracker {
                         (sharedAnchor || bothAnchorlessInSameSlot || titleMatchesRawKey)
                 }
             val matchedPrior =
-                matchedOverlap
-                    ?: if (hasAnchor) {
-                        unnamedFailures.firstOrNull { prior ->
-                            !prior.resolved &&
-                                prior !in frameUnnamedSet &&
-                                prior.rawKey == slotRawKey &&
-                                prior.leftAnchor == leftName &&
-                                prior.rightAnchor == rightName
+                if (allowOwnOverlapOnly) {
+                    matchedOverlap
+                } else {
+                    matchedOverlap
+                        ?: if (hasAnchor) {
+                            unnamedFailures.firstOrNull { prior ->
+                                !prior.resolved &&
+                                    prior !in frameUnnamedSet &&
+                                    prior.rawKey == slotRawKey &&
+                                    prior.leftAnchor == leftName &&
+                                    prior.rightAnchor == rightName
+                            }
+                        } else {
+                            null
                         }
-                    } else {
-                        null
-                    }
+                }
             if (matchedPrior != null) {
                 markSlotConsumed(i, slot, consumedResolverIndices)
                 matchedPrior.resolved = true

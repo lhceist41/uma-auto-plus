@@ -1578,6 +1578,61 @@ class SkillPlanPurchasingTest {
             obtainedRowConsumesSlot.endFrame()
             assertEquals(1, obtainedRowConsumesSlot.unresolvedCount)
 
+            // A titled Obtained row stays consumed across frames even if it decodes normally on a later frame
+            // while an adjacent unread row is missed (both plain replay and overlap-anchor shapes).
+            val obtainedThenDecoded = SkillScanRowTracker()
+            obtainedThenDecoded.record("A", "A")
+            obtainedThenDecoded.record(null, null)
+            obtainedThenDecoded.record("N", null, isObtained = true)
+            obtainedThenDecoded.endFrame()
+            assertEquals(1, obtainedThenDecoded.unresolvedCount)
+            obtainedThenDecoded.record("A", "A")
+            obtainedThenDecoded.record("N", "N")
+            obtainedThenDecoded.endFrame()
+            assertEquals(1, obtainedThenDecoded.unresolvedCount)
+
+            val obtainedThenDecodedOverlap = SkillScanRowTracker()
+            obtainedThenDecodedOverlap.record("A", "A")
+            obtainedThenDecodedOverlap.record(null, null)
+            obtainedThenDecodedOverlap.record("N", null, isObtained = true)
+            obtainedThenDecodedOverlap.endFrame()
+            assertEquals(1, obtainedThenDecodedOverlap.unresolvedCount)
+            obtainedThenDecodedOverlap.recordOverlapAnchor("A")
+            obtainedThenDecodedOverlap.record("N", "N")
+            obtainedThenDecodedOverlap.record("C", "C")
+            obtainedThenDecodedOverlap.endFrame()
+            assertEquals(1, obtainedThenDecodedOverlap.unresolvedCount)
+
+            // An unread row that reappears as Obtained on its own overlap retry resolves its own positional prior.
+            val unreadReappearsAsObtained = SkillScanRowTracker()
+            unreadReappearsAsObtained.record("A", "A")
+            unreadReappearsAsObtained.record(null, null, rawKey = "Obtained Skill")
+            unreadReappearsAsObtained.endFrame()
+            assertEquals(1, unreadReappearsAsObtained.unresolvedCount)
+            unreadReappearsAsObtained.record("Obtained Skill", null, isObtained = true, rawKey = "Obtained Skill", isOverlapRetry = true)
+            unreadReappearsAsObtained.record("B", "B")
+            unreadReappearsAsObtained.endFrame()
+            assertEquals(0, unreadReappearsAsObtained.unresolvedCount)
+            assertTrue(unreadReappearsAsObtained.unresolvedUnnamedRows.isEmpty())
+
+            // Two-frame variant: unread across frame 1 and frame 2 overlap retry, then Obtained on frame 3 overlap retry.
+            val unreadReappearsAsObtainedTwoFrame = SkillScanRowTracker()
+            unreadReappearsAsObtainedTwoFrame.record("A", "A")
+            unreadReappearsAsObtainedTwoFrame.record(null, null, rawKey = "blur")
+            unreadReappearsAsObtainedTwoFrame.endFrame()
+            assertEquals(1, unreadReappearsAsObtainedTwoFrame.unresolvedCount)
+            unreadReappearsAsObtainedTwoFrame.recordOverlapAnchor("A")
+            unreadReappearsAsObtainedTwoFrame.record(null, null, rawKey = "blur", isOverlapRetry = true)
+            unreadReappearsAsObtainedTwoFrame.record("B", "B")
+            unreadReappearsAsObtainedTwoFrame.endFrame()
+            assertEquals(1, unreadReappearsAsObtainedTwoFrame.unresolvedCount)
+            unreadReappearsAsObtainedTwoFrame.recordOverlapAnchor("A")
+            unreadReappearsAsObtainedTwoFrame.record("Obtained Skill", null, isObtained = true, rawKey = "blur", isOverlapRetry = true)
+            unreadReappearsAsObtainedTwoFrame.recordOverlapAnchor("B")
+            unreadReappearsAsObtainedTwoFrame.endFrame()
+            assertEquals(0, unreadReappearsAsObtainedTwoFrame.unresolvedCount)
+            assertTrue(unreadReappearsAsObtainedTwoFrame.unresolvedUnnamedRows.isEmpty())
+
             // Merging an overlap retry into a prior unnamed failure keeps the newest non-null anchors
             // so an interior row reports its real neighbour instead of top/bottom.
             val mergedRightAnchor = SkillScanRowTracker()
