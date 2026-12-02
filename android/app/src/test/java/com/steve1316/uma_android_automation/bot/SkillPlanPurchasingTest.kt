@@ -1432,6 +1432,22 @@ class SkillPlanPurchasingTest {
             bothAdjacentDecoded.record("B", "B")
             bothAdjacentDecoded.endFrame()
             assertEquals(0, bothAdjacentDecoded.unresolvedCount)
+
+            // Right-anchor resolution must also skip a slot already consumed by left-anchor resolution (no raw keys).
+            val rightAnchorConsumed = SkillScanRowTracker()
+            rightAnchorConsumed.record("A", "A")
+            rightAnchorConsumed.record(null, null)
+            rightAnchorConsumed.record("C", "C")
+            rightAnchorConsumed.endFrame()
+            rightAnchorConsumed.record("D", "D")
+            rightAnchorConsumed.record(null, null)
+            rightAnchorConsumed.record("B", "B")
+            rightAnchorConsumed.endFrame()
+            rightAnchorConsumed.record("A", "A")
+            rightAnchorConsumed.record("M", "M")
+            rightAnchorConsumed.record("B", "B")
+            rightAnchorConsumed.endFrame()
+            assertEquals(1, rightAnchorConsumed.unresolvedCount)
         }
 
         @Test
