@@ -690,12 +690,12 @@ describe("the report explains itself and is deterministic", () => {
 })
 
 describe("the shipped catalogue", () => {
-    test("parses, indexes, and carries the four playable scenarios", () => {
+    test("parses, indexes, and carries the shipped scenarios", () => {
         const raw = JSON.parse(readFileSync(join(__dirname, "..", "..", "..", "data", "support_cards.json"), "utf8"))
         const data = parseSupportCardData(raw)
         const index = buildSupportCardIndex(data)
         expect(data.cards.length).toBeGreaterThan(200)
-        expect(data.scenarios.map((s) => s.id)).toEqual([1, 2, 3, 4])
+        expect(data.scenarios.map((s) => s.id)).toEqual([1, 2, 3, 4, 5])
         expect(resolveScenario(index, "Grand Concert")?.id).toBe(3)
         // The Grand Concert scenario names its own characters, which is what scenario awareness reads.
         expect(index.scenarioSpecialCharaIds(3).size).toBeGreaterThan(0)

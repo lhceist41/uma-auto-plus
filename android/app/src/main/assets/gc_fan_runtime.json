@@ -6098,7 +6098,12 @@
       ]
     },
     "Twin Turbo": {
-      "fanGoals": [],
+      "fanGoals": [
+        {
+          "turn": 29,
+          "targetFans": 5000
+        }
+      ],
       "mandatoryRaces": [
         {
           "turn": 37,

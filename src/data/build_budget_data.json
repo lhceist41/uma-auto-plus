@@ -168,19 +168,19 @@
     "S"
   ],
   "counts": {
-    "factorGroups": 408,
+    "factorGroups": 417,
     "factorsByFamily": {
       "stat": 5,
       "aptitude": 10,
       "race": 34,
-      "skill": 236,
-      "scenario": 4,
+      "skill": 242,
+      "scenario": 5,
       "bonus": 3,
-      "unique": 116
+      "unique": 118
     },
-    "traineeCards": 118,
-    "traineeBaseRows": 373,
-    "trainingEffectRows": 72
+    "traineeCards": 120,
+    "traineeBaseRows": 381,
+    "trainingEffectRows": 90
   },
   "careerTurns": [
     {
@@ -201,6 +201,11 @@
     {
       "scenarioId": 4,
       "turnSetId": 4,
+      "totalTurns": 78
+    },
+    {
+      "scenarioId": 5,
+      "turnSetId": 5,
       "totalTurns": 78
     }
   ],
@@ -245,6 +250,16 @@
           "Power": 0,
           "Guts": 0,
           "Wit": 300
+        }
+      },
+      {
+        "scenarioId": 5,
+        "bonus": {
+          "Speed": 300,
+          "Stamina": 200,
+          "Power": 300,
+          "Guts": 100,
+          "Wit": 100
         }
       }
     ]
@@ -11498,6 +11513,129 @@
       ]
     },
     {
+      "groupId": 20252,
+      "factorType": 4,
+      "family": "white",
+      "subfamily": "skill",
+      "canonicalName": "Break the Mold",
+      "maxRarity": 3,
+      "factorIds": [
+        2025201,
+        2025202,
+        2025203
+      ],
+      "effectGroupIds": [
+        41,
+        42,
+        43
+      ],
+      "effects": [
+        {
+          "targetType": 41,
+          "kind": "SKILL",
+          "stat": null,
+          "aptitude": null,
+          "levels": 5,
+          "value1": [
+            202522,
+            202522,
+            202522,
+            202522,
+            202522
+          ],
+          "value2": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "groupId": 20253,
+      "factorType": 4,
+      "family": "white",
+      "subfamily": "skill",
+      "canonicalName": "Graceful Gait",
+      "maxRarity": 3,
+      "factorIds": [
+        2025301,
+        2025302,
+        2025303
+      ],
+      "effectGroupIds": [
+        41,
+        42,
+        43
+      ],
+      "effects": [
+        {
+          "targetType": 41,
+          "kind": "SKILL",
+          "stat": null,
+          "aptitude": null,
+          "levels": 5,
+          "value1": [
+            202532,
+            202532,
+            202532,
+            202532,
+            202532
+          ],
+          "value2": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "groupId": 20255,
+      "factorType": 4,
+      "family": "white",
+      "subfamily": "skill",
+      "canonicalName": "High Speed",
+      "maxRarity": 3,
+      "factorIds": [
+        2025501,
+        2025502,
+        2025503
+      ],
+      "effectGroupIds": [
+        41,
+        42,
+        43
+      ],
+      "effects": [
+        {
+          "targetType": 41,
+          "kind": "SKILL",
+          "stat": null,
+          "aptitude": null,
+          "levels": 5,
+          "value1": [
+            202552,
+            202552,
+            202552,
+            202552,
+            202552
+          ],
+          "value2": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        }
+      ]
+    },
+    {
       "groupId": 21001,
       "factorType": 4,
       "family": "white",
@@ -12754,6 +12892,129 @@
       ]
     },
     {
+      "groupId": 21026,
+      "factorType": 4,
+      "family": "white",
+      "subfamily": "skill",
+      "canonicalName": "Sun's Blessing",
+      "maxRarity": 3,
+      "factorIds": [
+        2102601,
+        2102602,
+        2102603
+      ],
+      "effectGroupIds": [
+        41,
+        42,
+        43
+      ],
+      "effects": [
+        {
+          "targetType": 41,
+          "kind": "SKILL",
+          "stat": null,
+          "aptitude": null,
+          "levels": 5,
+          "value1": [
+            210262,
+            210262,
+            210262,
+            210262,
+            210262
+          ],
+          "value2": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "groupId": 21027,
+      "factorType": 4,
+      "family": "white",
+      "subfamily": "skill",
+      "canonicalName": "Sea's Blessing",
+      "maxRarity": 3,
+      "factorIds": [
+        2102701,
+        2102702,
+        2102703
+      ],
+      "effectGroupIds": [
+        41,
+        42,
+        43
+      ],
+      "effects": [
+        {
+          "targetType": 41,
+          "kind": "SKILL",
+          "stat": null,
+          "aptitude": null,
+          "levels": 5,
+          "value1": [
+            210272,
+            210272,
+            210272,
+            210272,
+            210272
+          ],
+          "value2": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "groupId": 21028,
+      "factorType": 4,
+      "family": "white",
+      "subfamily": "skill",
+      "canonicalName": "Earth's Blessing",
+      "maxRarity": 3,
+      "factorIds": [
+        2102801,
+        2102802,
+        2102803
+      ],
+      "effectGroupIds": [
+        41,
+        42,
+        43
+      ],
+      "effects": [
+        {
+          "targetType": 41,
+          "kind": "SKILL",
+          "stat": null,
+          "aptitude": null,
+          "levels": 5,
+          "value1": [
+            210282,
+            210282,
+            210282,
+            210282,
+            210282
+          ],
+          "value2": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        }
+      ]
+    },
+    {
       "groupId": 30001,
       "factorType": 6,
       "family": "white",
@@ -12954,6 +13215,60 @@
           "targetType": 4,
           "kind": "START_STAT",
           "stat": "Guts",
+          "aptitude": null,
+          "levels": 3,
+          "value1": [
+            10,
+            20,
+            30
+          ],
+          "value2": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "groupId": 30005,
+      "factorType": 6,
+      "family": "white",
+      "subfamily": "scenario",
+      "canonicalName": "Grandmasters",
+      "maxRarity": 3,
+      "factorIds": [
+        3000501,
+        3000502,
+        3000503
+      ],
+      "effectGroupIds": [
+        51,
+        52,
+        53
+      ],
+      "effects": [
+        {
+          "targetType": 1,
+          "kind": "START_STAT",
+          "stat": "Speed",
+          "aptitude": null,
+          "levels": 3,
+          "value1": [
+            10,
+            20,
+            30
+          ],
+          "value2": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "targetType": 3,
+          "kind": "START_STAT",
+          "stat": "Power",
           "aptitude": null,
           "levels": 3,
           "value1": [
@@ -20673,6 +20988,102 @@
       ]
     },
     {
+      "groupId": 105701,
+      "factorType": 3,
+      "family": "unique",
+      "subfamily": "unique",
+      "canonicalName": "Lyrical Journey",
+      "maxRarity": 3,
+      "factorIds": [
+        10570101,
+        10570102,
+        10570103
+      ],
+      "effectGroupIds": [
+        31,
+        32,
+        33
+      ],
+      "effects": [
+        {
+          "targetType": 41,
+          "kind": "SKILL",
+          "stat": null,
+          "aptitude": null,
+          "levels": 4,
+          "value1": [
+            900571,
+            900571,
+            900571,
+            900571
+          ],
+          "value2": [
+            1,
+            2,
+            2,
+            3
+          ]
+        },
+        {
+          "targetType": 61,
+          "kind": "MAX_STAT",
+          "stat": "Speed",
+          "aptitude": null,
+          "levels": 4,
+          "value1": [
+            1,
+            2,
+            2,
+            2
+          ],
+          "value2": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "targetType": 62,
+          "kind": "MAX_STAT",
+          "stat": "Stamina",
+          "aptitude": null,
+          "levels": 4,
+          "value1": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "value2": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "targetType": 65,
+          "kind": "MAX_STAT",
+          "stat": "Wit",
+          "aptitude": null,
+          "levels": 4,
+          "value1": [
+            1,
+            1,
+            1,
+            2
+          ],
+          "value2": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
       "groupId": 105801,
       "factorType": 3,
       "family": "unique",
@@ -21566,6 +21977,64 @@
             1,
             1,
             2
+          ],
+          "value2": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "groupId": 106601,
+      "factorType": 3,
+      "family": "unique",
+      "subfamily": "unique",
+      "canonicalName": "Turbo BLAST!",
+      "maxRarity": 3,
+      "factorIds": [
+        10660101,
+        10660102,
+        10660103
+      ],
+      "effectGroupIds": [
+        31,
+        32,
+        33
+      ],
+      "effects": [
+        {
+          "targetType": 41,
+          "kind": "SKILL",
+          "stat": null,
+          "aptitude": null,
+          "levels": 4,
+          "value1": [
+            900661,
+            900661,
+            900661,
+            900661
+          ],
+          "value2": [
+            1,
+            2,
+            2,
+            3
+          ]
+        },
+        {
+          "targetType": 61,
+          "kind": "MAX_STAT",
+          "stat": "Speed",
+          "aptitude": null,
+          "levels": 4,
+          "value1": [
+            3,
+            4,
+            5,
+            6
           ],
           "value2": [
             0,
@@ -24055,6 +24524,21 @@
       "runningStyle": 3
     },
     {
+      "cardId": 105701,
+      "charaId": 1057,
+      "character": "Mr. C.B.",
+      "outfit": "[Clear Bliss]",
+      "defaultRarity": 3,
+      "growth": {
+        "speed": 10,
+        "stamina": 10,
+        "power": 0,
+        "guts": 0,
+        "wit": 10
+      },
+      "runningStyle": 4
+    },
+    {
       "cardId": 105801,
       "charaId": 1058,
       "character": "Meisho Doto",
@@ -24218,6 +24702,21 @@
         "wit": 0
       },
       "runningStyle": 2
+    },
+    {
+      "cardId": 106601,
+      "charaId": 1066,
+      "character": "Twin Turbo",
+      "outfit": "[Turbo Engine! Full Throttle!]",
+      "defaultRarity": 1,
+      "growth": {
+        "speed": 30,
+        "stamina": 0,
+        "power": 0,
+        "guts": 0,
+        "wit": 0
+      },
+      "runningStyle": 1
     },
     {
       "cardId": 106701,
@@ -31255,6 +31754,75 @@
       }
     },
     {
+      "cardId": 105701,
+      "starLevel": 3,
+      "startStats": {
+        "Speed": 101,
+        "Stamina": 86,
+        "Power": 92,
+        "Guts": 83,
+        "Wit": 88
+      },
+      "aptitudes": {
+        "sprint": "G",
+        "mile": "B",
+        "medium": "A",
+        "long": "A",
+        "turf": "A",
+        "dirt": "G",
+        "front": "G",
+        "pace": "E",
+        "late": "A",
+        "end": "A"
+      }
+    },
+    {
+      "cardId": 105701,
+      "starLevel": 4,
+      "startStats": {
+        "Speed": 112,
+        "Stamina": 95,
+        "Power": 103,
+        "Guts": 92,
+        "Wit": 98
+      },
+      "aptitudes": {
+        "sprint": "G",
+        "mile": "B",
+        "medium": "A",
+        "long": "A",
+        "turf": "A",
+        "dirt": "G",
+        "front": "G",
+        "pace": "E",
+        "late": "A",
+        "end": "A"
+      }
+    },
+    {
+      "cardId": 105701,
+      "starLevel": 5,
+      "startStats": {
+        "Speed": 123,
+        "Stamina": 105,
+        "Power": 113,
+        "Guts": 102,
+        "Wit": 107
+      },
+      "aptitudes": {
+        "sprint": "G",
+        "mile": "B",
+        "medium": "A",
+        "long": "A",
+        "turf": "A",
+        "dirt": "G",
+        "front": "G",
+        "pace": "E",
+        "late": "A",
+        "end": "A"
+      }
+    },
+    {
       "cardId": 105801,
       "starLevel": 3,
       "startStats": {
@@ -32124,6 +32692,121 @@
         "dirt": "G",
         "front": "A",
         "pace": "A",
+        "late": "G",
+        "end": "G"
+      }
+    },
+    {
+      "cardId": 106601,
+      "starLevel": 1,
+      "startStats": {
+        "Speed": 99,
+        "Stamina": 71,
+        "Power": 78,
+        "Guts": 86,
+        "Wit": 66
+      },
+      "aptitudes": {
+        "sprint": "G",
+        "mile": "A",
+        "medium": "A",
+        "long": "E",
+        "turf": "A",
+        "dirt": "F",
+        "front": "A",
+        "pace": "G",
+        "late": "G",
+        "end": "G"
+      }
+    },
+    {
+      "cardId": 106601,
+      "starLevel": 2,
+      "startStats": {
+        "Speed": 106,
+        "Stamina": 76,
+        "Power": 83,
+        "Guts": 92,
+        "Wit": 68
+      },
+      "aptitudes": {
+        "sprint": "G",
+        "mile": "A",
+        "medium": "A",
+        "long": "E",
+        "turf": "A",
+        "dirt": "F",
+        "front": "A",
+        "pace": "G",
+        "late": "G",
+        "end": "G"
+      }
+    },
+    {
+      "cardId": 106601,
+      "starLevel": 3,
+      "startStats": {
+        "Speed": 112,
+        "Stamina": 80,
+        "Power": 88,
+        "Guts": 97,
+        "Wit": 73
+      },
+      "aptitudes": {
+        "sprint": "G",
+        "mile": "A",
+        "medium": "A",
+        "long": "E",
+        "turf": "A",
+        "dirt": "F",
+        "front": "A",
+        "pace": "G",
+        "late": "G",
+        "end": "G"
+      }
+    },
+    {
+      "cardId": 106601,
+      "starLevel": 4,
+      "startStats": {
+        "Speed": 124,
+        "Stamina": 89,
+        "Power": 97,
+        "Guts": 108,
+        "Wit": 82
+      },
+      "aptitudes": {
+        "sprint": "G",
+        "mile": "A",
+        "medium": "A",
+        "long": "E",
+        "turf": "A",
+        "dirt": "F",
+        "front": "A",
+        "pace": "G",
+        "late": "G",
+        "end": "G"
+      }
+    },
+    {
+      "cardId": 106601,
+      "starLevel": 5,
+      "startStats": {
+        "Speed": 137,
+        "Stamina": 98,
+        "Power": 107,
+        "Guts": 119,
+        "Wit": 89
+      },
+      "aptitudes": {
+        "sprint": "G",
+        "mile": "A",
+        "medium": "A",
+        "long": "E",
+        "turf": "A",
+        "dirt": "F",
+        "front": "A",
+        "pace": "G",
         "late": "G",
         "end": "G"
       }
@@ -34754,6 +35437,440 @@
       "energy": 5,
       "mood": 0,
       "skillPoints": 3,
+      "undecodedTargets": [],
+      "failureRateByLevel": [
+        null,
+        null,
+        null,
+        null,
+        324
+      ]
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 101,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": "Speed",
+      "isCamp": false,
+      "stats": {
+        "Speed": 10,
+        "Stamina": 0,
+        "Power": 3,
+        "Guts": 0,
+        "Wit": 0
+      },
+      "energy": -19,
+      "mood": 0,
+      "skillPoints": 5,
+      "undecodedTargets": [],
+      "failureRateByLevel": [
+        520,
+        524,
+        528,
+        532,
+        536
+      ]
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 102,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": "Power",
+      "isCamp": false,
+      "stats": {
+        "Speed": 0,
+        "Stamina": 4,
+        "Power": 9,
+        "Guts": 0,
+        "Wit": 0
+      },
+      "energy": -20,
+      "mood": 0,
+      "skillPoints": 5,
+      "undecodedTargets": [],
+      "failureRateByLevel": [
+        516,
+        520,
+        524,
+        528,
+        532
+      ]
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 103,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": "Guts",
+      "isCamp": false,
+      "stats": {
+        "Speed": 2,
+        "Stamina": 0,
+        "Power": 3,
+        "Guts": 9,
+        "Wit": 0
+      },
+      "energy": -20,
+      "mood": 0,
+      "skillPoints": 5,
+      "undecodedTargets": [],
+      "failureRateByLevel": [
+        532,
+        536,
+        540,
+        544,
+        548
+      ]
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 105,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": "Stamina",
+      "isCamp": false,
+      "stats": {
+        "Speed": 0,
+        "Stamina": 8,
+        "Power": 0,
+        "Guts": 6,
+        "Wit": 0
+      },
+      "energy": -20,
+      "mood": 0,
+      "skillPoints": 5,
+      "undecodedTargets": [],
+      "failureRateByLevel": [
+        507,
+        511,
+        515,
+        519,
+        523
+      ]
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 106,
+      "subId": 1,
+      "resultState": 1,
+      "trainingType": "Wit",
+      "isCamp": false,
+      "stats": {
+        "Speed": 0,
+        "Stamina": 0,
+        "Power": 0,
+        "Guts": 0,
+        "Wit": 0
+      },
+      "energy": 5,
+      "mood": 0,
+      "skillPoints": 0,
+      "undecodedTargets": [],
+      "failureRateByLevel": [
+        320,
+        321,
+        322,
+        323,
+        324
+      ]
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 106,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": "Wit",
+      "isCamp": false,
+      "stats": {
+        "Speed": 2,
+        "Stamina": 0,
+        "Power": 0,
+        "Guts": 0,
+        "Wit": 8
+      },
+      "energy": 5,
+      "mood": 0,
+      "skillPoints": 5,
+      "undecodedTargets": [],
+      "failureRateByLevel": [
+        320,
+        321,
+        322,
+        323,
+        324
+      ]
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 301,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": null,
+      "isCamp": false,
+      "stats": {
+        "Speed": 0,
+        "Stamina": 0,
+        "Power": 0,
+        "Guts": 0,
+        "Wit": 0
+      },
+      "energy": 10,
+      "mood": 1,
+      "skillPoints": 0,
+      "undecodedTargets": [],
+      "failureRateByLevel": []
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 302,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": null,
+      "isCamp": false,
+      "stats": {
+        "Speed": 0,
+        "Stamina": 0,
+        "Power": 0,
+        "Guts": 0,
+        "Wit": 0
+      },
+      "energy": 0,
+      "mood": 2,
+      "skillPoints": 0,
+      "undecodedTargets": [],
+      "failureRateByLevel": []
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 303,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": null,
+      "isCamp": false,
+      "stats": {
+        "Speed": 0,
+        "Stamina": 0,
+        "Power": 0,
+        "Guts": 0,
+        "Wit": 0
+      },
+      "energy": 30,
+      "mood": 1,
+      "skillPoints": 0,
+      "undecodedTargets": [],
+      "failureRateByLevel": []
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 303,
+      "subId": 2,
+      "resultState": 2,
+      "trainingType": null,
+      "isCamp": false,
+      "stats": {
+        "Speed": 0,
+        "Stamina": 0,
+        "Power": 0,
+        "Guts": 0,
+        "Wit": 0
+      },
+      "energy": 20,
+      "mood": 1,
+      "skillPoints": 0,
+      "undecodedTargets": [],
+      "failureRateByLevel": []
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 303,
+      "subId": 3,
+      "resultState": 2,
+      "trainingType": null,
+      "isCamp": false,
+      "stats": {
+        "Speed": 0,
+        "Stamina": 0,
+        "Power": 0,
+        "Guts": 0,
+        "Wit": 0
+      },
+      "energy": 10,
+      "mood": 1,
+      "skillPoints": 0,
+      "undecodedTargets": [],
+      "failureRateByLevel": []
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 304,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": null,
+      "isCamp": false,
+      "stats": {
+        "Speed": 0,
+        "Stamina": 0,
+        "Power": 0,
+        "Guts": 0,
+        "Wit": 0
+      },
+      "energy": 40,
+      "mood": 1,
+      "skillPoints": 0,
+      "undecodedTargets": [
+        101
+      ],
+      "failureRateByLevel": []
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 601,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": "Speed",
+      "isCamp": true,
+      "stats": {
+        "Speed": 14,
+        "Stamina": 0,
+        "Power": 5,
+        "Guts": 0,
+        "Wit": 0
+      },
+      "energy": -25,
+      "mood": 0,
+      "skillPoints": 5,
+      "undecodedTargets": [],
+      "failureRateByLevel": [
+        null,
+        null,
+        null,
+        null,
+        536
+      ]
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 602,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": "Stamina",
+      "isCamp": true,
+      "stats": {
+        "Speed": 0,
+        "Stamina": 12,
+        "Power": 0,
+        "Guts": 8,
+        "Wit": 0
+      },
+      "energy": -26,
+      "mood": 0,
+      "skillPoints": 5,
+      "undecodedTargets": [],
+      "failureRateByLevel": [
+        null,
+        null,
+        null,
+        null,
+        523
+      ]
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 603,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": "Power",
+      "isCamp": true,
+      "stats": {
+        "Speed": 0,
+        "Stamina": 6,
+        "Power": 13,
+        "Guts": 0,
+        "Wit": 0
+      },
+      "energy": -26,
+      "mood": 0,
+      "skillPoints": 5,
+      "undecodedTargets": [],
+      "failureRateByLevel": [
+        null,
+        null,
+        null,
+        null,
+        532
+      ]
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 604,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": "Guts",
+      "isCamp": true,
+      "stats": {
+        "Speed": 3,
+        "Stamina": 0,
+        "Power": 4,
+        "Guts": 13,
+        "Wit": 0
+      },
+      "energy": -26,
+      "mood": 0,
+      "skillPoints": 5,
+      "undecodedTargets": [],
+      "failureRateByLevel": [
+        null,
+        null,
+        null,
+        null,
+        548
+      ]
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 605,
+      "subId": 1,
+      "resultState": 1,
+      "trainingType": "Wit",
+      "isCamp": true,
+      "stats": {
+        "Speed": 0,
+        "Stamina": 0,
+        "Power": 0,
+        "Guts": 0,
+        "Wit": 0
+      },
+      "energy": 5,
+      "mood": 0,
+      "skillPoints": 0,
+      "undecodedTargets": [],
+      "failureRateByLevel": [
+        null,
+        null,
+        null,
+        null,
+        324
+      ]
+    },
+    {
+      "scenarioId": 5,
+      "commandId": 605,
+      "subId": 1,
+      "resultState": 2,
+      "trainingType": "Wit",
+      "isCamp": true,
+      "stats": {
+        "Speed": 4,
+        "Stamina": 0,
+        "Power": 0,
+        "Guts": 0,
+        "Wit": 12
+      },
+      "energy": 5,
+      "mood": 0,
+      "skillPoints": 5,
       "undecodedTargets": [],
       "failureRateByLevel": [
         null,

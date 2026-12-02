@@ -52,9 +52,9 @@
         2
       ]
     },
-    "hpRecoveryWitnessCount": 72,
-    "hpSelfDrainWitnessCount": 16,
-    "hpOpponentEffectWitnessCount": 21
+    "hpRecoveryWitnessCount": 149,
+    "hpSelfDrainWitnessCount": 19,
+    "hpOpponentEffectWitnessCount": 28
   },
   "tracks": {
     "10001": "Sapporo",
@@ -3578,6 +3578,46 @@
       ]
     },
     {
+      "id": 202551,
+      "name": "Divine Speed",
+      "desc": "Surge ahead and slightly recover endurance sometime during the second half of the race.",
+      "rarity": 2,
+      "condition1": "distance_rate_after_random==50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 202552,
+      "name": "High Speed",
+      "desc": "Slightly surge ahead and minimally recover endurance sometime during the second half of the race.",
+      "rarity": 1,
+      "condition1": "distance_rate_after_random==50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 35,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
       "id": 210021,
       "name": "Burning Spirit STA",
       "desc": "Burn bright with team spirit, recovering endurance in proportion to the total Stamina of racing team members mid-race.",
@@ -3978,6 +4018,1724 @@
         {
           "slot": "1_2",
           "hpValueRaw": 50,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100101111,
+      "name": "Gluttonous Ruler",
+      "desc": "Recover endurance and slightly increase velocity mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_random==1",
+      "precondition1": "",
+      "condition2": "0",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100103111,
+      "name": "Overwhelming Advance",
+      "desc": "Increase velocity, very slightly increase acceleration, and slightly recover endurance after passing another runner late-race. (Long)",
+      "rarity": 6,
+      "condition1": "distance_type==4&phase==2&change_order_onetime<0",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_3",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100302111,
+      "name": "Racing Prodigy",
+      "desc": "Recover endurance and slightly increase velocity when positioned toward the front mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_random==1&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100302211,
+      "name": "To the Ends of the Earth",
+      "desc": "Recover endurance and slightly increase velocity when moving sideways. (Medium)",
+      "rarity": 6,
+      "condition1": "distance_type==3&is_move_lane==1&accumulatetime>=10@distance_type==3&is_move_lane==2&accumulatetime>=10",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100402111,
+      "name": "You Can't Handle Me \u2606",
+      "desc": "Greatly recover endurance on an uphill. (Front Runner)",
+      "rarity": 6,
+      "condition1": "running_style==1&slope==1&accumulatetime>=10",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100501211,
+      "name": "Entertainer",
+      "desc": "Recover endurance and slightly increase velocity when positioned toward the front mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_random==1&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100502111,
+      "name": "Stunning Trick",
+      "desc": "When positioned toward the front mid-race and a runner behind rushes, reduce that runner's endurance and increase the skill user's own velocity.",
+      "rarity": 6,
+      "condition1": "phase==1&order_rate<=50&temptation_opponent_count_behind>=1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": -300,
+          "targetType": 20,
+          "targetValue": 10
+        }
+      ]
+    },
+    {
+      "id": 100601111,
+      "name": "Kasamatsu's Bottomless Pit",
+      "desc": "Greatly recover endurance mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_random==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100601211,
+      "name": "Cornered by the Beast",
+      "desc": "Increase acceleration and slightly recover endurance on corners.",
+      "rarity": 6,
+      "condition1": "all_corner_random==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 300000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100602111,
+      "name": "Full Belly, Full Energy",
+      "desc": "Greatly recover endurance mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_random==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100602211,
+      "name": "Holiday Miracle",
+      "desc": "Increase velocity and slightly recover endurance when near the inner rail on the final corner. (Long)",
+      "rarity": 6,
+      "condition1": "distance_type==4&is_finalcorner==1&corner!=0&lane_type==0",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100701111,
+      "name": "Her Lordship Seeth All",
+      "desc": "Moderately widen field of view and slightly recover endurance when moving sideways. (End Closer)",
+      "rarity": 6,
+      "condition1": "running_style==4&is_move_lane==1@running_style==4&is_move_lane==2",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100701211,
+      "name": "It's All Goin' Downhill from Here!",
+      "desc": "Recover endurance and slightly increase velocity on a downhill. (End Closer)",
+      "rarity": 6,
+      "condition1": "running_style==4&slope==2&accumulatetime>=10",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100801111,
+      "name": "A Swig of Strength",
+      "desc": "Recover endurance and slightly increase velocity when entering a mid-race straight.",
+      "rarity": 6,
+      "condition1": "phase==1&corner==0",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100802111,
+      "name": "Cuttin' Through!",
+      "desc": "Increase maneuverability and slightly recover endurance when the way ahead is blocked in the last spurt.",
+      "rarity": 6,
+      "condition1": "infront_near_lane_time>=1&is_lastspurt==1&hp_per>=1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 300000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_3",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100901111,
+      "name": "Perfectly Tuned",
+      "desc": "Increase velocity and slightly recover endurance when positioned toward the front mid-race. (Medium)",
+      "rarity": 6,
+      "condition1": "distance_type==3&phase_random==1&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100901211,
+      "name": "First Place Is MINE!",
+      "desc": "Recover endurance and slightly increase velocity when positioned toward the front mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_random==1&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 100902111,
+      "name": "Rough Queen",
+      "desc": "Greatly recover endurance on an uphill. (Front Runner)",
+      "rarity": 6,
+      "condition1": "running_style==1&slope==1&accumulatetime>=10",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 101102111,
+      "name": "Comforting Heal",
+      "desc": "Recover endurance and slightly increase velocity mid-race. (Long)",
+      "rarity": 6,
+      "condition1": "distance_type==4&phase_random==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 101102211,
+      "name": "The Magic of Courage",
+      "desc": "Recover endurance and slightly increase velocity when positioned midpack or further back mid-race. (Late Surger)",
+      "rarity": 6,
+      "condition1": "running_style==3&phase_random==1&order_rate>=40",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 101301211,
+      "name": "Top-Class Composure",
+      "desc": "Recover endurance and slightly increase velocity when positioned toward the front upon approaching mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_laterhalf_random==0&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 101302111,
+      "name": "Rigorous Rest",
+      "desc": "Recover endurance and slightly increase velocity mid-race. (Long)",
+      "rarity": 6,
+      "condition1": "distance_type==4&phase_random==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 101303211,
+      "name": "An Earnest Breather",
+      "desc": "If the skill user began the race without a late start, massively recover endurance in the early part of mid-race. (Pace, Long)",
+      "rarity": 6,
+      "condition1": "is_badstart==0&running_style==2&distance_type==4&phase_firsthalf_random==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 950,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 101401211,
+      "name": "Performing Perfecto!",
+      "desc": "Recover endurance and slightly increase velocity when positioned toward the front upon approaching mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_laterhalf_random==0&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 101502111,
+      "name": "Maestro of the Waltz",
+      "desc": "Greatly recover endurance on a corner.",
+      "rarity": 6,
+      "condition1": "corner_random==1@corner_random==2@corner_random==3@corner_random==4",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 101702111,
+      "name": "Unwavering Expression",
+      "desc": "Greatly recover endurance when positioned toward the front upon approaching mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_laterhalf_random==0&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 101901111,
+      "name": "Ultimate Uma Simp",
+      "desc": "Increase velocity and slightly recover endurance when near several other runners.",
+      "rarity": 6,
+      "condition1": "near_count>=3&accumulatetime>=5",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 101902111,
+      "name": "Run Like the Fic's Due Tomorrow!",
+      "desc": "Increase velocity and slightly recover endurance after passing another runner mid-race.",
+      "rarity": 6,
+      "condition1": "phase==1&change_order_onetime<0",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 300000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 101902211,
+      "name": "Back for More Moe!",
+      "desc": "Increase velocity and slightly recover endurance when positioned toward the back mid-race. (Dirt)",
+      "rarity": 6,
+      "condition1": "ground_type==2&phase_random==1&order_rate>=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102002111,
+      "name": "Run If You Can \u266a",
+      "desc": "Increase velocity and slightly recover endurance when positioned toward the front mid-race. (Front Runner)",
+      "rarity": 6,
+      "condition1": "running_style==1&phase_random==1&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102002211,
+      "name": "Record Runner",
+      "desc": "Increase velocity and slightly recover endurance when passed or engaged in a challenge early or mid-race. (Front Runner)",
+      "rarity": 6,
+      "condition1": "running_style==1&phase<=1&change_order_onetime>0&accumulatetime>=5@running_style==1&phase<=1&blocked_side_continuetime>=2&accumulatetime>=5",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102201111,
+      "name": "Royal Star",
+      "desc": "Increase ability to break out of the pack and slightly recover endurance on the final corner. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&is_finalcorner_random==1&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102301111,
+      "name": "All According to Plan",
+      "desc": "Greatly recover endurance when positioned toward the front upon approaching mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_laterhalf_random==0&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102301211,
+      "name": "Strategic Cooldown",
+      "desc": "Greatly recover endurance mid-race. (Long)",
+      "rarity": 6,
+      "condition1": "distance_type==4&phase_random==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102302111,
+      "name": "Very Important Positioning",
+      "desc": "Greatly recover endurance when trying to pass another runner. (Long)",
+      "rarity": 6,
+      "condition1": "distance_type==4&is_overtake==1&accumulatetime>=5",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102401111,
+      "name": "You copy?",
+      "desc": "Greatly recover endurance on a straight mid-race.",
+      "rarity": 6,
+      "condition1": "phase==1&corner==0",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102401211,
+      "name": "I copy!",
+      "desc": "Increase maneuverability and slightly recover endurance when the way ahead is blocked in the last spurt.",
+      "rarity": 6,
+      "condition1": "infront_near_lane_time>=1&is_lastspurt==1&hp_per>=1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 300000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_3",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102402111,
+      "name": "Soft White Whisper",
+      "desc": "Reduce the endurance of runners ahead and slightly increase own velocity when the way ahead is jammed mid-race. (Medium)",
+      "rarity": 6,
+      "condition1": "distance_type==3&phase==1&blocked_front_continuetime>=1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": -300,
+          "targetType": 9,
+          "targetValue": 18
+        }
+      ]
+    },
+    {
+      "id": 102402211,
+      "name": "Barrel Roll!",
+      "desc": "Greatly recover endurance with flawless cornering.",
+      "rarity": 6,
+      "condition1": "corner_random==1@corner_random==2@corner_random==3@corner_random==4",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102501111,
+      "name": "Coffee Break",
+      "desc": "Recover endurance and slightly increase velocity when positioned midpack or further back mid-race. (Late Surger)",
+      "rarity": 6,
+      "condition1": "running_style==3&phase_random==1&order_rate>=40",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102501211,
+      "name": "Don't Leave Me...",
+      "desc": "Slightly leech endurance from runners ahead and slightly increase velocity when positioned toward the back mid-race. (Long)",
+      "rarity": 6,
+      "condition1": "distance_type==4&phase_random==1&order>=5",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": -100,
+          "targetType": 9,
+          "targetValue": 5
+        },
+        {
+          "slot": "1_2",
+          "hpValueRaw": 350,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102601211,
+      "name": "Overcome Any Strife",
+      "desc": "Recover endurance and slightly increase velocity when positioned toward the front mid-race. (Medium)",
+      "rarity": 6,
+      "condition1": "distance_type==3&phase_random==1&order<=3",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102602111,
+      "name": "Malfunction Mitigation",
+      "desc": "Increase velocity and slightly recover endurance when positioned toward the front mid-race. (Front Runner)",
+      "rarity": 6,
+      "condition1": "running_style==1&phase_random==1&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 102801211,
+      "name": "Always Hungry for More!",
+      "desc": "Recover endurance and slightly increase velocity mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_random==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 103001211,
+      "name": "Dark Assassin",
+      "desc": "Recover endurance and slightly increase velocity mid-race. (Long)",
+      "rarity": 6,
+      "condition1": "distance_type==4&phase_random==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 103002111,
+      "name": "I Can Do This!",
+      "desc": "Recover endurance and slightly increase velocity when positioned toward the front upon approaching mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_laterhalf_random==0&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 103002211,
+      "name": "Trick and Treat",
+      "desc": "When positioned toward the front mid-race and a runner behind rushes, reduce that runner's endurance and increase the skill user's own velocity.",
+      "rarity": 6,
+      "condition1": "phase==1&order_rate<=50&temptation_opponent_count_behind>=1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": -300,
+          "targetType": 20,
+          "targetValue": 10
+        }
+      ]
+    },
+    {
+      "id": 103101111,
+      "name": "Stubborn Sis",
+      "desc": "Recover endurance and slightly increase velocity on an uphill. (Front Runner)",
+      "rarity": 6,
+      "condition1": "running_style==1&slope==1&accumulatetime>=10",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 103201211,
+      "name": "Efficient Rest Methodology",
+      "desc": "Recover endurance and slightly increase velocity when positioned toward the front mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_random==1&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 103301111,
+      "name": "Quiet Promise",
+      "desc": "Recover endurance and slightly increase velocity when following directly behind a runner. (End Closer)",
+      "rarity": 6,
+      "condition1": "running_style==4&infront_near_lane_time>=1&accumulatetime>=10",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 103401211,
+      "name": "Expert on the Dirt",
+      "desc": "Increase velocity and greatly recover endurance when positioned toward the back mid-race. (Dirt)",
+      "rarity": 6,
+      "condition1": "ground_type==2&phase_random==1&order_rate>=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 103501211,
+      "name": "Winning Road",
+      "desc": "Increase velocity and slightly recover endurance when positioned midpack or further back mid-race. (Late Surger)",
+      "rarity": 6,
+      "condition1": "running_style==3&phase_random==1&order_rate>=40",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 103601111,
+      "name": "Uplift",
+      "desc": "Increase velocity and slightly recover endurance when positioned toward the back mid-race. (Medium)",
+      "rarity": 6,
+      "condition1": "distance_type==3&phase_random==1&order_rate>=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 104001111,
+      "name": "Pristine Foresight",
+      "desc": "Recover endurance, moderately increase own velocity, and moderately decrease velocity of runners ahead when positioned toward the back upon approaching mid-race. (Mile)",
+      "rarity": 6,
+      "condition1": "distance_type==2&phase_laterhalf_random==0&order_rate>50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 104002111,
+      "name": "Golden Formation",
+      "desc": "Decrease movement of runners ahead and slightly recover endurance when positioned toward the back early-race. (Mile)",
+      "rarity": 6,
+      "condition1": "distance_type==2&phase_random==0&order_rate>50&accumulatetime>=3",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 104002211,
+      "name": "Geared to Strike",
+      "desc": "Recover endurance and slightly increase velocity when positioned midpack or further back upon approaching mid-race. (Late Surger)",
+      "rarity": 6,
+      "condition1": "running_style==3&phase_laterhalf_random==0&order_rate>=40",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 104401111,
+      "name": "After-School Magical Girl",
+      "desc": "Recover endurance and slightly increase velocity on a downhill. (End Closer)",
+      "rarity": 6,
+      "condition1": "running_style==4&slope==2&accumulatetime>=10",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 104501211,
+      "name": "Motherly Maestro",
+      "desc": "Greatly recover endurance with flawless cornering.",
+      "rarity": 6,
+      "condition1": "corner_random==1@corner_random==2@corner_random==3@corner_random==4",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 104502111,
+      "name": "Expert Caretaker",
+      "desc": "Increase velocity and slightly recover endurance on a corner.",
+      "rarity": 6,
+      "condition1": "all_corner_random==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 300000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 104502211,
+      "name": "Mummy's Sweet Whispers",
+      "desc": "Reduce the endurance of runners ahead and slightly recover own endurance when the way ahead is jammed mid-race. (Medium)",
+      "rarity": 6,
+      "condition1": "distance_type==3&phase==1&blocked_front_continuetime>=1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": -300,
+          "targetType": 9,
+          "targetValue": 18
+        },
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 104601211,
+      "name": "Umadol \u266a Chart Topper!",
+      "desc": "Increase velocity and slightly recover endurance when engaging in a challenge mid-race. (Dirt)",
+      "rarity": 6,
+      "condition1": "ground_type==2&phase==1&blocked_side_continuetime>=2",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 104602111,
+      "name": "Rising to Umadol Stardom!",
+      "desc": "Increase velocity and slightly recover endurance when engaging in a challenge mid-race. (Dirt)",
+      "rarity": 6,
+      "condition1": "ground_type==2&phase==1&blocked_side_continuetime>=2",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 104701111,
+      "name": "Halfway to Heroism",
+      "desc": "Greatly recover endurance when positioned toward the front mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_random==1&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 104801111,
+      "name": "Lezzgo!",
+      "desc": "Increase acceleration and slightly recover endurance in the early part of late-race. (Pace/Late)",
+      "rarity": 6,
+      "condition1": "running_style==3&phase_firsthalf_random==2@running_style==2&phase_firsthalf_random==2",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 104801211,
+      "name": "Trendsetter",
+      "desc": "Recover endurance and slightly increase velocity mid-race. (Pace/Late)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_random==1@running_style==3&phase_random==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 104901111,
+      "name": "It's All or Nothing",
+      "desc": "Massively increase velocity in the second half of the race, but also massively increase fatigue sometimes.",
+      "rarity": 6,
+      "condition1": "distance_rate_after_random==50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": -10000,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 105001111,
+      "name": "Cutting-Edge Senses",
+      "desc": "Recover endurance and slightly increase velocity when positioned around the very back mid-race. (End Closer)",
+      "rarity": 6,
+      "condition1": "running_style==4&phase_random==1&distance_diff_rate>=75",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 105101111,
+      "name": "Petals in the Breeze",
+      "desc": "Increase velocity and slightly recover endurance on a straight.",
+      "rarity": 6,
+      "condition1": "straight_random==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 300000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 105201111,
+      "name": "I'll Keep Trying!",
+      "desc": "Increase navigation and greatly recover endurance when the way ahead is jammed early or mid-race.",
+      "rarity": 6,
+      "condition1": "phase<=1&accumulatetime>=5&blocked_front_continuetime>=1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 105201211,
+      "name": "I Won't Lose!",
+      "desc": "Recover endurance and slightly increase velocity when passed mid-race.",
+      "rarity": 6,
+      "condition1": "phase==1&change_order_onetime>0",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 105801211,
+      "name": "I-I'm Doing My Best!",
+      "desc": "Recover endurance and slightly increase velocity when passed mid-race.",
+      "rarity": 6,
+      "condition1": "phase==1&change_order_onetime>0",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 105802111,
+      "name": "For My Rival!",
+      "desc": "Increase acceleration and slightly recover endurance when positioned toward the front in the early part of late-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_firsthalf_random==2&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 105802211,
+      "name": "Soul Guide",
+      "desc": "Recover endurance and slightly increase velocity on a corner.",
+      "rarity": 6,
+      "condition1": "corner_random==1@corner_random==2@corner_random==3@corner_random==4",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 105901111,
+      "name": "Cold Look",
+      "desc": "Reduce the endurance of runners ahead and slightly surge ahead when positioned toward the back late-race. (Late Surger)",
+      "rarity": 6,
+      "condition1": "running_style==3&phase_random==2&order_rate>50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": -300,
+          "targetType": 4,
+          "targetValue": 18
+        }
+      ]
+    },
+    {
+      "id": 106002211,
+      "name": "Keep the Cheers Comin'",
+      "desc": "Increase acceleration, moderately increase navigation, and slightly recover endurance when the way ahead is blocked in the last spurt.",
+      "rarity": 6,
+      "condition1": "infront_near_lane_time>=1&is_lastspurt==1&hp_per>=1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 300000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_3",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 106201111,
+      "name": "Goin' My Way!",
+      "desc": "Recover endurance and slightly increase velocity when surrounded mid-race.",
+      "rarity": 6,
+      "condition1": "phase==1&is_surrounded==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 106201211,
+      "name": "Ei, Ei, Mun!",
+      "desc": "Increase velocity, very slightly increase acceleration, and slightly recover endurance after passing another runner late-race. (Long)",
+      "rarity": 6,
+      "condition1": "distance_type==4&phase==2&change_order_onetime<0",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_3",
+          "hpValueRaw": 150,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 106601111,
+      "name": "1000% Output!",
+      "desc": "Greatly expend endurance to massively increase velocity in the early part of mid-race. (Front Runner)",
+      "rarity": 6,
+      "condition1": "phase_firsthalf_random==1&running_style==1",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": -400,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 106701111,
+      "name": "Indestructable",
+      "desc": "Recover endurance and slightly increase velocity when positioned midpack or further back upon approaching mid-race. (Late Surger)",
+      "rarity": 6,
+      "condition1": "running_style==3&phase_laterhalf_random==0&order_rate>=40",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 106702111,
+      "name": "Beyond My Station",
+      "desc": "Very slightly expend endurance to increase acceleration when positioned midpack or further back in the last spurt. (Late, Long)",
+      "rarity": 6,
+      "condition1": "distance_type==4&running_style==3&is_lastspurt==1&order_rate>=40",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_2",
+          "hpValueRaw": -50,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 106702211,
+      "name": "The Dawn Always Comes!",
+      "desc": "Slightly leech endurance from runners ahead and slightly increase velocity when positioned toward the back mid-race. (Long)",
+      "rarity": 6,
+      "condition1": "distance_type==4&phase_random==1&order>=5",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": -100,
+          "targetType": 9,
+          "targetValue": 5
+        },
+        {
+          "slot": "1_2",
+          "hpValueRaw": 350,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 107101111,
+      "name": "Eternal Light",
+      "desc": "Recover endurance and slightly increase velocity when positioned toward the front mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_random==1&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 107401111,
+      "name": "Ladylike Resolve",
+      "desc": "Greatly recover endurance when passed mid-race.",
+      "rarity": 6,
+      "condition1": "phase==1&change_order_onetime>0",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 750,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 107401211,
+      "name": "Immovable as a Mountain",
+      "desc": "Slightly decrease velocity and massively recover endurance when positioned midpack in the early part of mid-race. (Long)",
+      "rarity": 6,
+      "condition1": "distance_type==4&phase_firsthalf_random==1&order_rate>=40&order_rate<=80",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 950,
+          "targetType": 1,
+          "targetValue": 0
+        }
+      ]
+    },
+    {
+      "id": 109901111,
+      "name": "Thinkin' About Tomakomai Food",
+      "desc": "Recover endurance and slightly increase velocity when positioned toward the front upon approaching mid-race. (Pace Chaser)",
+      "rarity": 6,
+      "condition1": "running_style==2&phase_laterhalf_random==0&order_rate<=50",
+      "precondition1": "",
+      "condition2": "",
+      "precondition2": "",
+      "cooldown1Raw": 5000000,
+      "cooldown2Raw": 0,
+      "effects": [
+        {
+          "slot": "1_1",
+          "hpValueRaw": 550,
           "targetType": 1,
           "targetValue": 0
         }

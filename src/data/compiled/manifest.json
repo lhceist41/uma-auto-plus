@@ -6,7 +6,7 @@
     "skillsSchemaVersion": 1,
     "racesSchemaVersion": 1
   },
-  "fingerprint": "90d17fbb2b66edeef89f43780a0a2af887d66260fbddfab9ce98663e8535f748",
+  "fingerprint": "0cacf7a5ce17c62e24fe1cf4f03bfd8335e0200408fb9e6a5a487f12fb041816",
   "knownProvenance": {
     "generator": "scripts/data-scraper",
     "recordedSourceVersion": null,
@@ -17,7 +17,7 @@
     {
       "family": "objectives",
       "path": "src/data/character_objectives.json",
-      "sha256": "8ab13a7a68992674fa115c65c59c9d3dabfc6757015e067f27b44bee1c2e364e",
+      "sha256": "f93311cec93a859f817b810d8061ddab56ddf3a1103ff632de1154df719c12d5",
       "recordCount": 74,
       "provenance": {
         "origin": "data-scraper",
@@ -88,12 +88,7 @@
     }
   ],
   "validation": {
-    "warnings": [
-      {
-        "code": "largeCountChange",
-        "detail": "skills: record count changed 634 -> 884 (delta 250)"
-      }
-    ],
+    "warnings": [],
     "info": [
       {
         "code": "bareRaceNameCollision",
