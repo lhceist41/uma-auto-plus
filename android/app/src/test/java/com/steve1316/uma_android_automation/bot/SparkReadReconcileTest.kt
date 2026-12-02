@@ -1112,4 +1112,26 @@ class SparkReadReconcileTest {
         // An empty reading is never complete, so it can only ever fall through to the pager.
         assertEquals(SparkReadAuthority.PAGER_ONLY, result.authority)
     }
+
+    @Test
+    fun `partial pager reads of the renamed Twin Turbo unique still reconcile to the earlier capture`() {
+        val earlier =
+            reading(
+                stat("Speed", 2),
+                apt("Mile", 2),
+                unique("10000000% OUTPUT!", 2),
+                white("JBC Sprint", 1, SparkWhiteClass.RACE),
+            )
+        for (partial in listOf("0000000% OUTPUT!", "10000000% OUTPU")) {
+            val pager =
+                SparkSetReading(
+                    listOf(stat("Speed", 2), apt("Mile", 2), unique(partial, 2)),
+                    SparkScanTermination.ALIGNMENT_FAILED,
+                )
+            val result = reconcile(capture(earlier), pager)
+            assertEquals(SparkReadAuthority.EARLIER_CAPTURE, result.authority, "partial=$partial")
+            assertEquals(SparkReconcileRefusal.NONE, result.refusal, "partial=$partial")
+            assertSame(earlier, result.effective, "partial=$partial")
+        }
+    }
 }

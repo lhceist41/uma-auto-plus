@@ -390,6 +390,62 @@ class SparkChooserModelTest {
             assertTrue(SparkTextNorm.namesCompatible("10000000% OUTPUT!", "1000% Output!"))
             assertTrue(SparkTextNorm.plannedSkillMatches("10000000% OUTPUT!", "1000% Output!"))
             assertTrue(SparkTextNorm.plannedSkillMatches("1000% Output!", "10000000% OUTPUT!"))
+
+            // Partial reads of the renamed title must remain compatible with the full renamed title.
+            val partials =
+                listOf(
+                    "0000000% OUTPUT!",
+                    "000000% OUTPUT!",
+                    "10000000% OUTPU",
+                    "10000000% OUT",
+                    "0000000% OUTPU",
+                )
+            for (partial in partials) {
+                assertTrue(SparkTextNorm.namesCompatible("10000000% OUTPUT!", partial), "full vs $partial")
+                assertTrue(SparkTextNorm.namesCompatible(partial, "10000000% OUTPUT!"), "$partial vs full")
+            }
+        }
+
+        @Test
+        fun `alias compatibility changes only pairs involving the two Twin Turbo titles across the factor catalog`() {
+            var dir: java.io.File? = java.io.File(System.getProperty("user.dir") ?: ".")
+            var asset: java.io.File? = null
+            repeat(5) {
+                val a = java.io.File(dir, "src/main/assets/veteran_factor_domain.json")
+                val b = java.io.File(dir, "android/app/src/main/assets/veteran_factor_domain.json")
+                if (a.isFile) asset = a else if (b.isFile) asset = b
+                dir = dir?.parentFile
+            }
+            val families = org.json.JSONObject(requireNotNull(asset) { "missing veteran_factor_domain.json" }.readText()).getJSONObject("families")
+            val names = linkedSetOf("10000000% OUTPUT!")
+            for (family in families.keys()) {
+                val arr = families.getJSONArray(family)
+                for (i in 0 until arr.length()) names.add(arr.getString(i))
+            }
+            val list = names.toList().sorted()
+
+            fun rawFold(s: String): String = s.lowercase().replace('0', 'o').replace('1', 'i').replace('l', 'i').filter { it.isLetterOrDigit() }
+            fun rawPairCompat(a: String, b: String): Boolean {
+                val fa = rawFold(a)
+                val fb = rawFold(b)
+                if (fa.isEmpty() || fb.isEmpty() || fa == fb) return true
+                val shorter = if (fa.length <= fb.length) fa else fb
+                val longer = if (fa.length <= fb.length) fb else fa
+                return shorter.length >= 5 && longer.contains(shorter)
+            }
+            fun rawCompat(a: String, b: String): Boolean = rawPairCompat(a, b) || rawPairCompat(a.replace('|', 'i'), b.replace('|', 'i'))
+
+            val changed = mutableListOf<Pair<String, String>>()
+            for (i in list.indices) {
+                val a = list[i]
+                for (j in i + 1 until list.size) {
+                    val b = list[j]
+                    if (SparkTextNorm.namesCompatible(a, b) != rawCompat(a, b)) {
+                        changed.add(a to b)
+                    }
+                }
+            }
+            assertEquals(listOf("1000% Output!" to "10000000% OUTPUT!"), changed)
         }
     }
 }

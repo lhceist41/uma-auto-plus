@@ -640,16 +640,26 @@ object SparkTextNorm {
         }
     }
 
+    private fun rawFoldKey(text: String): String = fold(text).filter { it.isLetterOrDigit() }
+
     private fun normalizedFoldKey(text: String): String {
-        val key = fold(text).filter { it.isLetterOrDigit() }
+        val key = rawFoldKey(text)
         if (key.isEmpty()) return key
         for (group in SKILL_NAME_ALIAS_GROUPS) {
-            val canonical = fold(group.first()).filter { it.isLetterOrDigit() }
-            if (group.any { fold(it).filter { c -> c.isLetterOrDigit() } == key }) {
+            val canonical = rawFoldKey(group.first())
+            if (group.any { rawFoldKey(it) == key }) {
                 return canonical
             }
         }
         return key
+    }
+
+    private fun foldKeysCompatible(fa: String, fb: String): Boolean {
+        if (fa.isEmpty() || fb.isEmpty()) return true
+        if (fa == fb) return true
+        val shorter = if (fa.length <= fb.length) fa else fb
+        val longer = if (fa.length <= fb.length) fb else fa
+        return shorter.length >= 5 && longer.contains(shorter)
     }
 
     fun namesEqual(a: String?, b: String?): Boolean {
@@ -684,15 +694,9 @@ object SparkTextNorm {
     }
 
     // OCR reads a Roman numeral "I" as "|" but also adds "|" as a border artifact, so both readings are tried.
-    private fun foldedNamesCompatible(a: String, b: String): Boolean {
-        val fa = normalizedFoldKey(a)
-        val fb = normalizedFoldKey(b)
-        if (fa.isEmpty() || fb.isEmpty()) return true
-        if (fa == fb) return true
-        val shorter = if (fa.length <= fb.length) fa else fb
-        val longer = if (fa.length <= fb.length) fb else fa
-        return shorter.length >= 5 && longer.contains(shorter)
-    }
+    private fun foldedNamesCompatible(a: String, b: String): Boolean =
+        foldKeysCompatible(normalizedFoldKey(a), normalizedFoldKey(b)) ||
+            foldKeysCompatible(rawFoldKey(a), rawFoldKey(b))
 }
 
 data class SparkStarEvidence(val stars: Int, val ambiguousSlots: Int)
