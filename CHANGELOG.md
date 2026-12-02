@@ -45,7 +45,7 @@ New releases start with a one-line summary, then list what you need to do, what 
 - **Careers:** Stop before Finals and Stop at Date now fire on mandatory race days (including Turn 72 goal races and the Unity Cup final) instead of racing first, and resuming continues cleanly.
 - **Careers:** scenario mismatch checks now run after resumed launches, launches starting past Scenario Select, and race-day re-entries, catching wrong-scenario careers before playing a turn.
 - **Skills:** Optimize Skills and skill filters now require matching all chosen distance, style and surface preferences together, and skills whose buy tap the game refused are skipped during career-end replanning.
-- **Skills:** unreadable skill points no longer end buying early as zero SP, unreadable skill rows no longer finish skill buying early, and failed critical-race scans no longer loop on one turn.
+- **Skills:** unreadable skill points no longer end buying early as zero SP, unreadable buyable skill rows no longer finish skill buying early, and failed critical-race scans no longer loop on one turn.
 - **Racing:** a race planned as mandatory in the Racing Plan is now entered by name even with fan farming off or in the Junior Year, instead of the bot's usual pick (rival first, then prediction, then fans). If the planned race is not on the list, the bot skips racing that turn. Force Racing still comes first, and with fan farming off so does an unmet fan goal near its deadline. Races picked by the usual selection now show their real name and grade in the log instead of no name and OP, so the Alarm Clock options "G1 only" and "G1 + Twinkle Star Climax finale" can now also buy an Alarm Clock to retry such a G1 race when it is lost (default still Never).
 - **Racing:** extra races now respect the G1 trophy gate (including in Grand Concert) and Trackblazer's Finals, Summer and locked-race guards, and Pre-OP or blank race filters no longer drop eligible races.
 - **Racing:** mandatory planned races now verify which race row was actually tapped before recording its grade, fans and log line, preventing a mis-tapped G3 from triggering a G1-only Alarm Clock retry.
@@ -63,6 +63,7 @@ New releases start with a one-line summary, then list what you need to do, what 
 - **Game data and new presets:** Shinko Windy (Wicked Punk) is in, so the bot knows her events, objectives and Grand Concert fan goals, and she has research-graded presets for all four scenarios (464 presets across 116 trainee cards). She runs as a dirt Mile Pace Chaser: her URA Finale preset races dirt from Junior on for the 3000 fans due at the start of her Classic year and aims at the four dirt Mile G1s her secret event asks for. Unity Cup and Trackblazer show a caution for her turf F aptitude.
 - **3200m goal presets:** Eishin Flash, Inari One, Air Shakur and Biwa Hayahide (every card) now aim sparks at Speed and Stamina for Tenno Sho (Spring) in URA Finale, Unity Cup and Grand Concert.
 - **3200m goal presets:** their URA Finale and Unity Cup presets (plus Biwa Hayahide in Grand Concert) also train Stamina second, and Inari One's Stamina target rises to 800.
+- **Turf presets:** Inari One (both cards) no longer plans Dirt skills in Trackblazer, where character goal races do not run, keeping planned Dirt skills only in Turf presets that race Dirt.
 
 ## [1.9.0] - 2026-11-17
 
