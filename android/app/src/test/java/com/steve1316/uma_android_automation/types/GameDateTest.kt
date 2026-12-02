@@ -382,6 +382,39 @@ class GameDateTest {
             assertEquals(73, GameDate.parseTrackblazerFinaleDay(""))
             assertEquals(73, GameDate.parseTrackblazerFinaleDay("garbage"))
             assertEquals(73, GameDate.parseTrackblazerFinaleDay("3/3"))
+            assertNull(GameDate.parseTrackblazerFinaleDayOrNull(""))
+            assertNull(GameDate.parseTrackblazerFinaleDayOrNull("garbage"))
+            assertNull(GameDate.parseTrackblazerFinaleDayOrNull("3/3"))
+            assertEquals(73, GameDate.parseTrackblazerFinaleDayOrNull("0/3"))
+            assertEquals(74, GameDate.parseTrackblazerFinaleDayOrNull("1/3"))
+            assertEquals(75, GameDate.parseTrackblazerFinaleDayOrNull("2/3"))
+        }
+
+        @Test
+        fun `parseFinaleGoalDay distinguishes readable finale rounds from unreadable text`() {
+            assertEquals(73, GameDate.parseFinaleGoalDay("URA Finale Qualifier"))
+            assertEquals(74, GameDate.parseFinaleGoalDay("URA Finale Semi-Final"))
+            assertEquals(75, GameDate.parseFinaleGoalDay("URA Finale Finals"))
+            assertNull(GameDate.parseFinaleGoalDay(""))
+            assertNull(GameDate.parseFinaleGoalDay("unreadable goal banner"))
+        }
+
+        @Test
+        fun `applyParsedDay tracks whether the finale round was read exactly`() {
+            val date = GameDate(day = 71)
+            assertTrue(date.applyParsedDay(73, exact = false))
+            assertEquals(73, date.day)
+            assertTrue(date.dayObserved)
+            assertTrue(date.lastUpdateSucceeded)
+            assertFalse(date.lastUpdateDayExact)
+
+            assertTrue(date.applyParsedDay(74, exact = true))
+            assertEquals(74, date.day)
+            assertTrue(date.lastUpdateDayExact)
+
+            assertFalse(date.applyParsedDay(null))
+            assertFalse(date.lastUpdateSucceeded)
+            assertFalse(date.lastUpdateDayExact)
         }
 
         @Test

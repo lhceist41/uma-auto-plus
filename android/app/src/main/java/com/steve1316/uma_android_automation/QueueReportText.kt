@@ -465,7 +465,7 @@ internal val REPORT_REASON_KEYS =
         "GAME_NOT_RESPONDING" to
             KeyText("the game stopped responding to taps while the bot's own taps still reached the screen, and UMA Auto+ could not get it going again. $CLOSE_FROZEN_GAME.", null),
         "PURCHASE_PROMPT" to KeyText("the game opened a Carat purchase or age check, which the bot never touches.", "Close it in the game"),
-        "STOP_BEFORE_FINALS" to KeyText("you enabled Stop before Finals, and the career reached turn 72.", null),
+        "STOP_BEFORE_FINALS" to KeyText("you enabled Stop before Finals, and the career reached the finals.", null),
         "STOP_AT_DATE" to KeyText("you enabled Stop at Date, and the career reached the configured stop date.", null),
     )
 

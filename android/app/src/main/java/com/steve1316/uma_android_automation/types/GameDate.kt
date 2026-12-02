@@ -44,6 +44,9 @@ class GameDate {
     /** Whether the most recent [update] (or [updateDay]) call produced a fresh date read, rather than leaving [day] at a prior turn's value. */
     var lastUpdateSucceeded: Boolean = false
 
+    /** Whether the most recent successful [update] (or [updateDay]) read the exact turn rather than defaulting an unreadable Finale round to turn 73. */
+    var lastUpdateDayExact: Boolean = false
+
     /** Whether the game is in the Pre-Debut phase (Turns 1-11). */
     var bIsPreDebut: Boolean = false
 
@@ -208,15 +211,15 @@ class GameDate {
             // Special case for Finale season (Turns 73-75) and for date strings that indicate it is the Finale season.
             if (isFinaleString(dayString, scenario)) {
                 // Pass the cached day string to avoid redundant OCR operations.
-                val (finalsDay, _) = getFinalsDay(imageUtils = imageUtils, cachedDayString = dayString, scenario = scenario)
-                if (finalsDay == null) {
+                val finalsRead = getFinalsDayWithExactness(imageUtils = imageUtils, cachedDayString = dayString, scenario = scenario)
+                if (finalsRead.day == null) {
                     MessageLog.w(TAG, "[WARN] fromDateString:: Could not determine day in finale season. Defaulting to first day of finale (Turn 73).")
-                    return GameDate(day = 73)
+                    return GameDate(day = 73).apply { lastUpdateDayExact = false }
                 }
-                return GameDate(day = finalsDay)
+                return GameDate(day = finalsRead.day).apply { lastUpdateDayExact = finalsRead.exact }
             }
 
-            return parseYearPhaseMonth(dayString)
+            return parseYearPhaseMonth(dayString)?.apply { lastUpdateDayExact = true }
         }
 
         /**
@@ -305,6 +308,20 @@ class GameDate {
             return lower.contains("finale") || (scenario == "Trackblazer" && lower.contains("climax races underway"))
         }
 
+        /** Result of reading a Finale screen's round; [exact] is false when the round could not be read and defaulted to turn 73. */
+        internal data class FinalsDayRead(val day: Int?, val exact: Boolean, val dayString: String?)
+
+        /** Parses the Trackblazer Finale "X / 3" indicator, returning null when the round cannot be read. */
+        internal fun parseTrackblazerFinaleDayOrNull(detectedText: String): Int? {
+            val text = detectedText.lowercase()
+            return when {
+                text.contains("0/3") -> 73
+                text.contains("1/3") -> 74
+                text.contains("2/3") -> 75
+                else -> null
+            }
+        }
+
         /**
          * Parses OCR text from the Trackblazer Finale screen to determine the turn number.
          *
@@ -314,13 +331,20 @@ class GameDate {
          * @param detectedText The OCR text detected from the Trackblazer Finale indicator.
          * @return The turn number (73, 74, or 75). Defaults to 73 if text is unrecognizable.
          */
-        fun parseTrackblazerFinaleDay(detectedText: String): Int {
-            val text = detectedText.lowercase()
+        fun parseTrackblazerFinaleDay(detectedText: String): Int =
+            parseTrackblazerFinaleDayOrNull(detectedText) ?: 73
+
+        /** Parses the Finale round from standard scenario goal text ("Qualifier", "Semi-Final", "Finals"), or null when unreadable. */
+        internal fun parseFinaleGoalDay(goalText: String): Int? {
+            val normalized = goalText.trim().lowercase()
+            if (normalized.isEmpty()) return null
+            fun goalTextMatch(query: String, threshold: Double = 0.9): Boolean =
+                TextUtils.findMostSimilarSubstring(normalized, query, threshold) != null
             return when {
-                text.contains("0/3") -> 73
-                text.contains("1/3") -> 74
-                text.contains("2/3") -> 75
-                else -> 73 // Default to first finale turn.
+                goalTextMatch("qualifier") -> 73
+                goalTextMatch("semifinal") -> 74
+                goalTextMatch("finals") -> 75
+                else -> null
             }
         }
 
@@ -358,16 +382,21 @@ class GameDate {
          * @return A Pair containing the detected day number (73-75) and the day string.
          */
         fun getFinalsDay(imageUtils: CustomImageUtils, cachedDayString: String? = null, isOnMainScreen: Boolean = false, scenario: String? = null): Pair<Int?, String?> {
+            val read = getFinalsDayWithExactness(imageUtils, cachedDayString, isOnMainScreen, scenario)
+            return Pair(read.day, read.dayString)
+        }
+
+        internal fun getFinalsDayWithExactness(imageUtils: CustomImageUtils, cachedDayString: String? = null, isOnMainScreen: Boolean = false, scenario: String? = null): FinalsDayRead {
             // Get the day string first to check if we're in finals before doing expensive OCR operations.
             val dayString: String = cachedDayString ?: imageUtils.determineDayString(isOnMainScreen)
             if (dayString == null) {
                 MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not detect day string.")
-                return Pair(null, null)
+                return FinalsDayRead(null, false, null)
             }
 
             // Early exit if the string doesn't indicate we are in the Finale season.
             if (!isFinaleString(dayString, scenario)) {
-                return Pair(null, dayString)
+                return FinalsDayRead(null, false, dayString)
             }
 
             // The Trackblazer scenario shows "X / 3" turns remaining for the Climax finals.
@@ -389,50 +418,35 @@ class GameDate {
                             debugName = "TrackblazerFinaleDay",
                         ).lowercase()
 
-                    val finaleDay = parseTrackblazerFinaleDay(detectedText)
-                    when (finaleDay) {
-                        73 -> MessageLog.i(TAG, "[DATE] Trackblazer Finale Qualifier (Turn 73).")
-                        74 -> MessageLog.i(TAG, "[DATE] Trackblazer Finale Semi-Final (Turn 74).")
-                        75 -> MessageLog.i(TAG, "[DATE] Trackblazer Finale Finals (Turn 75).")
+                    val exactDay = parseTrackblazerFinaleDayOrNull(detectedText)
+                    if (exactDay != null) {
+                        when (exactDay) {
+                            73 -> MessageLog.i(TAG, "[DATE] Trackblazer Finale Qualifier (Turn 73).")
+                            74 -> MessageLog.i(TAG, "[DATE] Trackblazer Finale Semi-Final (Turn 74).")
+                            75 -> MessageLog.i(TAG, "[DATE] Trackblazer Finale Finals (Turn 75).")
+                        }
+                        return FinalsDayRead(exactDay, true, dayString)
                     }
-                    return Pair(finaleDay, dayString)
+                    MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not parse Trackblazer finale round. Defaulting to turn 73.")
+                    return FinalsDayRead(73, false, dayString)
                 } else {
                     MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not find energy asset for Trackblazer finale detection. Defaulting to turn 73.")
-                    return Pair(73, dayString)
+                    return FinalsDayRead(73, false, dayString)
                 }
             }
 
             // For other scenarios, we check the goal text for "Qualifier", "Semi-Final", or "Finals".
-            val goalText = imageUtils.getGoalText().lowercase()
-
-            // Helper to match goal text substrings.
-            fun goalTextMatch(target: String, query: String, threshold: Double = 0.9): Boolean {
-                return TextUtils.findMostSimilarSubstring(target, query, threshold) != null
-            }
-
-            val finalsDay =
-                when {
-                    goalTextMatch(goalText, "qualifier") -> {
-                        MessageLog.i(TAG, "[DATE] Finale Qualifier (Turn 73).")
-                        73
-                    }
-
-                    goalTextMatch(goalText, "semifinal") -> {
-                        MessageLog.i(TAG, "[DATE] Finale Semi-Final (Turn 74).")
-                        74
-                    }
-
-                    goalTextMatch(goalText, "finals") -> {
-                        MessageLog.i(TAG, "[DATE] Finale Finals (Turn 75).")
-                        75
-                    }
-
-                    else -> {
-                        MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not determine Finals date. Defaulting to turn 73.")
-                        73
-                    }
+            val exactDay = parseFinaleGoalDay(imageUtils.getGoalText())
+            if (exactDay != null) {
+                when (exactDay) {
+                    73 -> MessageLog.i(TAG, "[DATE] Finale Qualifier (Turn 73).")
+                    74 -> MessageLog.i(TAG, "[DATE] Finale Semi-Final (Turn 74).")
+                    75 -> MessageLog.i(TAG, "[DATE] Finale Finals (Turn 75).")
                 }
-            return Pair(finalsDay, dayString)
+                return FinalsDayRead(exactDay, true, dayString)
+            }
+            MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not determine Finals date. Defaulting to turn 73.")
+            return FinalsDayRead(73, false, dayString)
         }
     }
 
@@ -478,6 +492,7 @@ class GameDate {
         // one place that can distinguish a read turn from the constructed default.
         this.dayObserved = true
         this.lastUpdateSucceeded = true
+        this.lastUpdateDayExact = true
 
         // Recalculate season flags.
         bIsPreDebut = this.day < 12
@@ -517,12 +532,14 @@ class GameDate {
     // //////////////////////////////////////////////////////////////////////////////////////////////////
 
     /** Applies an OCR-parsed day, clearing [lastUpdateSucceeded] without disturbing [day] or [dayObserved] when the read failed. */
-    internal fun applyParsedDay(parsedDay: Int?): Boolean {
+    internal fun applyParsedDay(parsedDay: Int?, exact: Boolean = true): Boolean {
         if (parsedDay == null) {
             this.lastUpdateSucceeded = false
+            this.lastUpdateDayExact = false
             return false
         }
         updateDay(parsedDay)
+        this.lastUpdateDayExact = exact
         return true
     }
 
@@ -539,10 +556,18 @@ class GameDate {
     fun update(imageUtils: CustomImageUtils, scenario: String? = null, isOnMainScreen: Boolean = false): Boolean {
         val dayBefore = day
         // First try to detect if we're in the Finale season.
-        val (finalsDay, cachedDayString) = getFinalsDay(imageUtils, isOnMainScreen = isOnMainScreen, scenario = scenario)
-        val parsedDay: Int? =
-            finalsDay ?: fromDateString(s = cachedDayString, imageUtils = imageUtils, scenario = scenario)?.day
-        if (!applyParsedDay(parsedDay)) {
+        val finalsRead = getFinalsDayWithExactness(imageUtils, isOnMainScreen = isOnMainScreen, scenario = scenario)
+        val parsedDay: Int?
+        val exact: Boolean
+        if (finalsRead.day != null) {
+            parsedDay = finalsRead.day
+            exact = finalsRead.exact
+        } else {
+            val parsedDate = fromDateString(s = finalsRead.dayString, imageUtils = imageUtils, scenario = scenario)
+            parsedDay = parsedDate?.day
+            exact = parsedDate?.lastUpdateDayExact ?: false
+        }
+        if (!applyParsedDay(parsedDay, exact = exact)) {
             MessageLog.e(TAG, "[ERROR] GameDate.update:: fromDateString returned null.")
             return false
         }

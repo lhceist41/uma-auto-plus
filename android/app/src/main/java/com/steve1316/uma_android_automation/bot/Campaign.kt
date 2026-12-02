@@ -301,12 +301,12 @@ internal fun seedStopInitialTurn(initialTurn: Int, currentDay: Int, dayObserved:
 internal fun shouldStopBeforeFinals(currentDay: Int, initialTurn: Int, dateReadFresh: Boolean = true): Boolean =
     dateReadFresh && currentDay >= 72 && initialTurn in 0 until 72
 
-/** Notification and log wording for the Finals stop: turn 72-73 stops before the finals, turn 74+ notes the missed turn 72 date read. */
-internal fun finalsStopNotificationMessage(currentDay: Int): String =
-    if (currentDay >= 74) {
-        "Stopping bot at the finals (turn $currentDay); the turn 72 date was not read."
-    } else {
-        "Stopping bot before the finals on turn $currentDay."
+/** Notification and log wording for the Finals stop: turn 72-73 stops before the finals, turn 74+ notes the missed turn 72 date read, and an unreadable finale round omits a turn number. */
+internal fun finalsStopNotificationMessage(currentDay: Int, exactTurnKnown: Boolean = true): String =
+    when {
+        !exactTurnKnown -> "Stopping bot at the finals; the exact finale turn could not be read."
+        currentDay >= 74 -> "Stopping bot at the finals (turn $currentDay); the turn 72 date was not read."
+        else -> "Stopping bot before the finals on turn $currentDay."
     }
 
 /** Stops at a configured date only when a fresh date read shows the run crossed into [targetDay] from an earlier turn, so resuming on [targetDay] continues cleanly. */
@@ -2251,8 +2251,9 @@ abstract class Campaign(game: Game) : Task(game) {
 
         // Stop on turn 72 (or on the next freshly read Finale turn if turn-72 race-day reads failed) only when the run progressed from before turn 72.
         if (shouldStopBeforeFinals(date.day, stopBeforeFinalsInitialTurnNumber, dateReadFresh)) {
-            val stopMessage = finalsStopNotificationMessage(date.day)
-            MessageLog.v(TAG, "\n[END] Detected turn ${date.day}. $stopMessage")
+            val stopMessage = finalsStopNotificationMessage(date.day, exactTurnKnown = date.lastUpdateDayExact)
+            val turnLabel = if (date.lastUpdateDayExact) "turn ${date.day}" else "the finals (exact turn unreadable)"
+            MessageLog.v(TAG, "\n[END] Detected $turnLabel. $stopMessage")
             game.notificationMessage = stopMessage
             return true
         }
@@ -3877,7 +3878,7 @@ abstract class Campaign(game: Game) : Task(game) {
 
         if (checkFinalsStop(dateReadFresh)) {
             StartModule.queueStopKey = "STOP_BEFORE_FINALS"
-            StartModule.queueStopTurn = date.day
+            StartModule.queueStopTurn = date.day.takeIf { date.lastUpdateDayExact }
             StartModule.queueStopReason = game.notificationMessage
             StartModule.queueStopRequested = true
             throw InterruptedException(game.notificationMessage)

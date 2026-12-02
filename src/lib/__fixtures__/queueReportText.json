@@ -2556,7 +2556,7 @@
             },
             "text": {
                 "title": "Queue paused",
-                "reason": "The bot stopped the queue with 1 of 3 runs done: you enabled Stop before Finals, and the career reached turn 72.",
+                "reason": "The bot stopped the queue with 1 of 3 runs done: you enabled Stop before Finals, and the career reached the finals.",
                 "nextAction": "Press Start in UMA Auto+ within 24 hours, with Run Queue on and the same number of runs, to continue the queue."
             }
         },
@@ -2637,7 +2637,7 @@
             },
             "text": {
                 "title": "Run stopped",
-                "reason": "The bot stopped the run: you enabled Stop before Finals, and the career reached turn 72.",
+                "reason": "The bot stopped the run: you enabled Stop before Finals, and the career reached the finals.",
                 "nextAction": "Press Start in UMA Auto+."
             }
         },

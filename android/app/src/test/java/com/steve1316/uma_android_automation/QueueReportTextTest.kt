@@ -394,7 +394,7 @@ class QueueReportTextTest {
             assertTrue(unityFn.contains("updateDate(isOnMainScreen = false)") && unityFn.contains("checkConfiguredTurnStops(dateReadFresh = date.lastUpdateSucceeded)"))
             val gameDateSrc = source("$main/types/GameDate.kt")
             val updateFn = gameDateSrc.substringAfter("fun update(imageUtils: CustomImageUtils")
-            assertTrue(updateFn.contains("if (!applyParsedDay(parsedDay))"))
+            assertTrue(updateFn.contains("if (!applyParsedDay(parsedDay, exact = exact))"))
 
             // A genuine crash without a reason key still reads as an unexpected error.
             val unkeyed = queueReportText(single("TASK_RESULT_UNHANDLED_EXCEPTION", ""))
@@ -464,13 +464,17 @@ class QueueReportTextTest {
             assertTrue(shouldStopBeforeFinals(date.day, finalsInitial, date.lastUpdateSucceeded))
             assertTrue(shouldStopAtDate(date.day, targetDay = 72, initialTurn = stopDateInitial, dateReadFresh = date.lastUpdateSucceeded))
 
-            // Finals stop wording distinguishes stopping before the finals (turn 72-73) from the turn 74-75 fallback.
+            // Finals stop wording distinguishes stopping before the finals (turn 72-73), the turn 74-75 fallback,
+            // and an unreadable finale round that must not report a guessed turn number.
             assertEquals("Stopping bot before the finals on turn 72.", finalsStopNotificationMessage(72))
             assertEquals("Stopping bot before the finals on turn 73.", finalsStopNotificationMessage(73))
             assertEquals("Stopping bot at the finals (turn 74); the turn 72 date was not read.", finalsStopNotificationMessage(74))
             assertEquals("Stopping bot at the finals (turn 75); the turn 72 date was not read.", finalsStopNotificationMessage(75))
+            val unreadableFinalsMsg = finalsStopNotificationMessage(73, exactTurnKnown = false)
+            assertEquals("Stopping bot at the finals; the exact finale turn could not be read.", unreadableFinalsMsg)
+            assertFalse(unreadableFinalsMsg.contains("73"))
             val finalsFn = source("$main/bot/Campaign.kt").substringAfter("open fun checkFinalsStop(").substringBefore("open fun checkStopAtDate(")
-            assertTrue(finalsFn.contains("finalsStopNotificationMessage(date.day)"))
+            assertTrue(finalsFn.contains("finalsStopNotificationMessage(date.day, exactTurnKnown = date.lastUpdateDayExact)"))
         }
 
         @Test
@@ -488,8 +492,10 @@ class QueueReportTextTest {
                     .also { obj -> if (turn != null) obj.put("reasonTurn", turn) }
                     .put("runs", JSONArray().put(JSONObject().put("run", 1).put("resultCode", "TASK_RESULT_MANUALLY_STOPPED")))
 
-            // Absent reasonTurn keeps the default turn 72 wording.
-            assertTrue(queueReportText(finalsReport("STOPPED_BY_BOT", null)).reason.endsWith("you enabled Stop before Finals, and the career reached turn 72."))
+            // Absent reasonTurn (including an unreadable finale round) reports the finals stop without guessing a turn number.
+            val unknownTurnReason = queueReportText(finalsReport("STOPPED_BY_BOT", null)).reason
+            assertTrue(unknownTurnReason.endsWith("you enabled Stop before Finals, and the career reached the finals."), unknownTurnReason)
+            assertFalse(unknownTurnReason.contains("72") || unknownTurnReason.contains("73"), unknownTurnReason)
             assertTrue(queueReportText(finalsReport("SINGLE_RUN_ENDED", 72)).reason.endsWith("you enabled Stop before Finals, and the career reached turn 72."))
             assertTrue(queueReportText(finalsReport("STOPPED_BY_BOT", 73)).reason.endsWith("you enabled Stop before Finals, and the career reached turn 73."))
             assertTrue(
@@ -524,7 +530,7 @@ class QueueReportTextTest {
             assertFalse(unsetLedger.report(verdict, 2_000L).toJson().has("reasonTurn"))
 
             val campaignStops = source("$main/bot/Campaign.kt").substringAfter("internal fun checkConfiguredTurnStops(").substringBefore("private fun produceGoalSnapshotIfDue(")
-            assertTrue(campaignStops.contains("StartModule.queueStopTurn = date.day"))
+            assertTrue(campaignStops.contains("StartModule.queueStopTurn = date.day.takeIf { date.lastUpdateDayExact }"))
             val startSrc = source("$main/StartModule.kt")
             assertTrue(startSrc.contains("queueStopTurn = null"))
             val writer = startSrc.substringAfter("private fun writeSessionReport(ledger: SessionLedger): QueueReport? {").substringBefore("\n    }\n")
