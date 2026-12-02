@@ -213,11 +213,16 @@ class GameDate {
             return parseYearPhaseMonth(dayString)?.apply { lastUpdateDayExact = true }
         }
 
-        /** Computes the exact Pre-Debut [GameDate] from remaining turns until Debut (turns 1-12). */
+        /**
+         * Computes the Pre-Debut [GameDate] from remaining turns until Debut (turns 1-12).
+         * Marks the day exact only when [remainingTurns] > 0; a failed read (-1) or 0
+         * (including Grand Concert pre-debut where no countdown exists) keeps day 12 for
+         * existing stop logic without claiming an exact Turn 12 read.
+         */
         internal fun parsePreDebutDate(remainingTurns: Int): GameDate {
             if (remainingTurns <= 0) {
-                // Turn 12 is the Debut race (Junior Year Late June).
-                return GameDate(DateYear.JUNIOR, DateMonth.JUNE, DatePhase.LATE).apply { lastUpdateDayExact = true }
+                // Turn 12 is the Debut race (Junior Year Late June); not exact because failed reads (-1) and Grand Concert pre-debut also land here.
+                return GameDate(DateYear.JUNIOR, DateMonth.JUNE, DatePhase.LATE).apply { lastUpdateDayExact = false }
             }
             val turnsInPreDebut = 12
             val currTurn = (turnsInPreDebut - remainingTurns).coerceIn(1, 11)

@@ -483,9 +483,9 @@ class GameDateTest {
         }
 
         @Test
-        fun `pre-debut dates are exact so Stop at Date reports the real Junior Jan-Jun turn`() {
-            for (remainingTurns in 11 downTo 0) {
-                val expectedTurn = if (remainingTurns <= 0) 12 else 12 - remainingTurns
+        fun `pre-debut dates are exact only when remaining turns are positive and mark zero or failed reads inexact`() {
+            for (remainingTurns in 11 downTo 1) {
+                val expectedTurn = 12 - remainingTurns
                 val parsed = GameDate.parsePreDebutDate(remainingTurns)
                 assertEquals(expectedTurn, parsed.day, "remainingTurns=$remainingTurns")
                 assertTrue(parsed.lastUpdateDayExact, "Pre-Debut turn $expectedTurn must be exact")
@@ -504,6 +504,38 @@ class GameDateTest {
                 assertTrue(msg.contains("Turn $expectedTurn"), msg)
                 assertFalse(msg.contains("at the finals"), msg)
                 assertFalse(msg.contains("finale turn could not be read"), msg)
+            }
+
+            // Failed read (-1) or zero remaining turns (including Grand Concert pre-debut) keeps day 12
+            // so stop decisions stay unchanged, but is marked inexact so Turn 12 is not reported as exact.
+            for (inexactRemaining in listOf(0, -1)) {
+                val parsed = GameDate.parsePreDebutDate(inexactRemaining)
+                assertEquals(12, parsed.day, "remainingTurns=$inexactRemaining")
+                assertFalse(parsed.lastUpdateDayExact, "remainingTurns=$inexactRemaining must not be marked exact")
+
+                val live = GameDate(day = 1)
+                assertTrue(live.applyParsedDay(parsed.day, exact = parsed.lastUpdateDayExact))
+                assertEquals(12, live.day)
+                assertNull(live.day.takeIf { live.lastUpdateDayExact })
+                assertTrue(
+                    com.steve1316.uma_android_automation.bot.shouldStopAtDate(
+                        currentDay = live.day,
+                        targetDay = 12,
+                        initialTurn = 1,
+                        dateReadFresh = live.lastUpdateSucceeded,
+                    ),
+                )
+
+                val msg =
+                    com.steve1316.uma_android_automation.bot.stopAtDateNotificationMessage(
+                        stopAtDate = "Junior Year Late Jun",
+                        targetDay = 12,
+                        currentDay = live.day,
+                        exactTurnKnown = live.lastUpdateDayExact,
+                    )
+                assertTrue(msg.contains("exact pre-debut turn could not be read"), msg)
+                assertFalse(msg.contains("at the finals"), msg)
+                assertFalse(msg.contains("at the specified date: Junior Year Late Jun (Turn 12)."), msg)
             }
         }
 

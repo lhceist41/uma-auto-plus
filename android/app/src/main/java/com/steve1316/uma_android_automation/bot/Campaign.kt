@@ -315,7 +315,7 @@ internal fun finalsStopNotificationMessage(currentDay: Int, exactTurnKnown: Bool
 /** The Skill List screen's green Confirm pill shares most of Next's template pixels; never match Next, NextRaceEnd, or Skip there so misc checks exit via Back instead. */
 internal fun shouldCheckMiscNextOnScreen(onSkillListScreen: Boolean): Boolean = !onSkillListScreen
 
-/** Notification and log wording for Stop at Date: reports the actual stop turn, noting when it fired after passing the target turn or on an unreadable finale round. */
+/** Notification and log wording for Stop at Date: reports the actual stop turn, noting when it fired after passing the target turn or on an unreadable finale/pre-debut turn. */
 internal fun stopAtDateNotificationMessage(
     stopAtDate: String,
     targetDay: Int,
@@ -323,7 +323,8 @@ internal fun stopAtDateNotificationMessage(
     exactTurnKnown: Boolean = true,
 ): String =
     when {
-        !exactTurnKnown -> "Stopping bot at the finals after passing the specified date: $stopAtDate (Turn $targetDay); the exact finale turn could not be read."
+        !exactTurnKnown && currentDay >= 73 -> "Stopping bot at the finals after passing the specified date: $stopAtDate (Turn $targetDay); the exact finale turn could not be read."
+        !exactTurnKnown -> "Stopping bot during Pre-Debut for the specified date: $stopAtDate (Turn $targetDay); the exact pre-debut turn could not be read."
         currentDay > targetDay -> "Stopping bot on turn $currentDay after passing the specified date: $stopAtDate (Turn $targetDay)."
         else -> "Stopping bot at the specified date: $stopAtDate (Turn $currentDay)."
     }
@@ -2334,7 +2335,12 @@ abstract class Campaign(game: Game) : Task(game) {
 
             if (shouldStopAtDate(date.day, targetDay, stopAtDateInitialTurnNumber, dateReadFresh)) {
                 val stopMessage = stopAtDateNotificationMessage(stopAtDate, targetDay, date.day, exactTurnKnown = date.lastUpdateDayExact)
-                val actualTurnLabel = if (date.lastUpdateDayExact) "Turn ${date.day}" else "the finals (exact turn unreadable)"
+                val actualTurnLabel =
+                    when {
+                        date.lastUpdateDayExact -> "Turn ${date.day}"
+                        date.day >= 73 -> "the finals (exact turn unreadable)"
+                        else -> "Pre-Debut (exact turn unreadable)"
+                    }
                 MessageLog.v(TAG, "\n[END] Reached target date: $stopAtDate (target Turn $targetDay, stopped on $actualTurnLabel). $stopMessage")
                 game.notificationMessage = stopMessage
                 return true
