@@ -2,6 +2,7 @@ package com.steve1316.uma_android_automation
 
 import com.steve1316.uma_android_automation.bot.Game
 import com.steve1316.uma_android_automation.bot.TaskResultCode
+import com.steve1316.uma_android_automation.bot.finalsStopNotificationMessage
 import com.steve1316.uma_android_automation.bot.seedStopInitialTurn
 import com.steve1316.uma_android_automation.bot.shouldStopAtDate
 import com.steve1316.uma_android_automation.bot.shouldStopBeforeFinals
@@ -462,6 +463,14 @@ class QueueReportTextTest {
             assertTrue(date.lastUpdateSucceeded)
             assertTrue(shouldStopBeforeFinals(date.day, finalsInitial, date.lastUpdateSucceeded))
             assertTrue(shouldStopAtDate(date.day, targetDay = 72, initialTurn = stopDateInitial, dateReadFresh = date.lastUpdateSucceeded))
+
+            // Finals stop wording distinguishes stopping before the finals (turn 72-73) from the turn 74-75 fallback.
+            assertEquals("Stopping bot before the finals on turn 72.", finalsStopNotificationMessage(72))
+            assertEquals("Stopping bot before the finals on turn 73.", finalsStopNotificationMessage(73))
+            assertEquals("Stopping bot at the finals (turn 74); the turn 72 date was not read.", finalsStopNotificationMessage(74))
+            assertEquals("Stopping bot at the finals (turn 75); the turn 72 date was not read.", finalsStopNotificationMessage(75))
+            val finalsFn = source("$main/bot/Campaign.kt").substringAfter("open fun checkFinalsStop(").substringBefore("open fun checkStopAtDate(")
+            assertTrue(finalsFn.contains("finalsStopNotificationMessage(date.day)"))
         }
 
         @Test

@@ -301,6 +301,14 @@ internal fun seedStopInitialTurn(initialTurn: Int, currentDay: Int, dayObserved:
 internal fun shouldStopBeforeFinals(currentDay: Int, initialTurn: Int, dateReadFresh: Boolean = true): Boolean =
     dateReadFresh && currentDay >= 72 && initialTurn in 0 until 72
 
+/** Notification and log wording for the Finals stop: turn 72-73 stops before the finals, turn 74+ notes the missed turn 72 date read. */
+internal fun finalsStopNotificationMessage(currentDay: Int): String =
+    if (currentDay >= 74) {
+        "Stopping bot at the finals (turn $currentDay); the turn 72 date was not read."
+    } else {
+        "Stopping bot before the finals on turn $currentDay."
+    }
+
 /** Stops at a configured date only when a fresh date read shows the run crossed into [targetDay] from an earlier turn, so resuming on [targetDay] continues cleanly. */
 internal fun shouldStopAtDate(currentDay: Int, targetDay: Int, initialTurn: Int, dateReadFresh: Boolean = true): Boolean =
     dateReadFresh && currentDay >= targetDay && initialTurn in 0 until targetDay
@@ -2241,10 +2249,11 @@ abstract class Campaign(game: Game) : Task(game) {
 
         MessageLog.i(TAG, "\n[FINALS] Checking if bot should stop before the finals.")
 
-        // Stop on turn 72 (or on turn 73 Main screen if turn-72 race-day reads failed) only when the run progressed from before turn 72.
+        // Stop on turn 72 (or on the next freshly read Finale turn if turn-72 race-day reads failed) only when the run progressed from before turn 72.
         if (shouldStopBeforeFinals(date.day, stopBeforeFinalsInitialTurnNumber, dateReadFresh)) {
-            MessageLog.v(TAG, "\n[END] Detected turn ${date.day}. Stopping bot before the finals.")
-            game.notificationMessage = "Stopping bot before the finals on turn ${date.day}."
+            val stopMessage = finalsStopNotificationMessage(date.day)
+            MessageLog.v(TAG, "\n[END] Detected turn ${date.day}. $stopMessage")
+            game.notificationMessage = stopMessage
             return true
         }
 
