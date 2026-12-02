@@ -103,7 +103,7 @@ class SharedCourseRaceLookupTest {
                 resolved++
             }
         }
-        assertEquals(87, resolved, "recount after a game-data refresh")
+        assertEquals(89, resolved, "recount after a game-data refresh")
     }
 
     @Test
