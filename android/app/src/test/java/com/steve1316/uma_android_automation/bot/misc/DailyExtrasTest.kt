@@ -153,10 +153,13 @@ private class FakeGame(
     private var homeArrivesAtMs = -1L
     private var loginRewardsLeft = -1
     var framesSaved = 0
+    val clubPopupChecksAfterTap = mutableListOf<ExtrasTarget?>()
 
-    override fun screen(): ExtrasScreen {
+    override fun screen(checkClubRankingPopup: Boolean): ExtrasScreen {
+        if (checkClubRankingPopup) clubPopupChecksAfterTap += taps.lastOrNull()
         if (homeArrivesAtMs >= 0 && elapsedMs >= homeArrivesAtMs && screen == CLUB) screen = HOME
-        return dialogTitle?.let { extrasDialogScreen(it) ?: UNKNOWN } ?: if (spendingShowing) spendingScreen else screen
+        val resolved = dialogTitle?.let { extrasDialogScreen(it) ?: UNKNOWN } ?: if (spendingShowing) spendingScreen else screen
+        return if (resolved == CLUB_RANKING_RESULTS && !checkClubRankingPopup) UNKNOWN else resolved
     }
 
     override fun press(target: ExtrasTarget): Boolean {
@@ -1339,31 +1342,46 @@ class DailyExtrasTest {
         for (good in listOf("CLUB RANKING RESULTS!", "CLUB RANKING\nRESULTS", "Club Ranking Results", "CLU8 RANKING RESULTS", "CLUB RANK1NG RESULTS!")) {
             assertTrue(isClubRankingResultsTitle(good), good)
         }
-        for (bad in listOf("", "Club", "Rewards", "Club Rewards", "Rank 1234", "Race Results", "Ranking")) {
+        for (bad in listOf("", "Club", "Rewards", "Club Rewards", "Rank 1234", "Race Results", "Ranking", "Club Ranking", "CLUB RANKING", "Club Rankings", "Club Ranking Rewards")) {
             assertFalse(isClubRankingResultsTitle(bad), bad)
         }
     }
 
     @Test
-    fun `extrasScreenOf detects Club Ranking Results only when no stop dialog or known screen matched`() {
+    fun `extrasScreenOf detects Club Ranking Results only when opted in and no stop dialog or known screen matched`() {
+        // Default (checkClubRankingPopup = false): OCR fallback must not run on arbitrary unknown frames.
         var popupChecked = false
         assertEquals(
-            CLUB_RANKING_RESULTS,
+            UNKNOWN,
             extrasScreenOf(
                 dialogScreen = { null },
                 shows = { false },
                 showsClubRankingPopup = { popupChecked = true; true },
             ),
         )
+        assertFalse(popupChecked)
+
+        // Opted in right after pressing Club: matches when no stop dialog or known screen matched.
+        popupChecked = false
+        assertEquals(
+            CLUB_RANKING_RESULTS,
+            extrasScreenOf(
+                dialogScreen = { null },
+                shows = { false },
+                checkClubRankingPopup = true,
+                showsClubRankingPopup = { popupChecked = true; true },
+            ),
+        )
         assertTrue(popupChecked)
 
-        // Normal Club screen must not invoke the popup OCR fallback.
+        // Normal Club screen must not invoke the popup OCR fallback even when opted in.
         popupChecked = false
         assertEquals(
             CLUB,
             extrasScreenOf(
                 dialogScreen = { null },
                 shows = { it == LabelClubMenu },
+                checkClubRankingPopup = true,
                 showsClubRankingPopup = { popupChecked = true; true },
             ),
         )
@@ -1376,6 +1394,7 @@ class DailyExtrasTest {
             extrasScreenOf(
                 dialogScreen = { PURCHASE_CARATS_PROMPT },
                 shows = { false },
+                checkClubRankingPopup = true,
                 showsClubRankingPopup = { popupChecked = true; true },
             ),
         )
@@ -1383,14 +1402,31 @@ class DailyExtrasTest {
     }
 
     @Test
+    fun `closeClubRankingResultsIfShown taps Close only when the current frame still matches the popup`() {
+        var tapped = 0
+        assertTrue(closeClubRankingResultsIfShown(currentScreen = { CLUB_RANKING_RESULTS }, tapClose = { tapped++ }))
+        assertEquals(1, tapped)
+
+        for (other in listOf(CLUB, HOME, UNKNOWN, PURCHASE_CARATS_PROMPT)) {
+            tapped = 0
+            assertFalse(closeClubRankingResultsIfShown(currentScreen = { other }, tapClose = { tapped++ }), "$other")
+            assertEquals(0, tapped, "$other")
+        }
+    }
+
+    @Test
     fun `monthly Club Ranking Results popup is closed once while waiting for Club and the request completes`() {
-        val game = FakeGame(clubRankingPopup = true)
+        val game = FakeGame(clubRankingPopup = true, shopBadge = true)
         val logs = mutableListOf<String>()
-        val notes = DailyExtras(game, collectRewards = false, clubRequest = true, requestItem = "Dirt Racing Shoes") { logs += it }.run()
-        assertEquals(listOf("Club: requested Dirt Racing Shoes"), notes)
+        val notes = DailyExtras(game, collectRewards = true, buyDailySales = true, clubRequest = true, requestItem = "Dirt Racing Shoes") { logs += it }.run()
+        assertTrue("Club: requested Dirt Racing Shoes" in notes, notes.toString())
         assertEquals("Dirt Racing Shoes", game.requested)
         assertEquals(1, game.taps.count { it == CLUB_RANKING_CLOSE })
-        assertEquals(listOf(CLUB_BUTTON, CLUB_RANKING_CLOSE, ITEM_REQUEST_BUTTON, CONFIRM, HOME_TAB), game.taps)
+        assertTrue(game.clubPopupChecksAfterTap.isNotEmpty())
+        assertTrue(
+            game.clubPopupChecksAfterTap.all { it == CLUB_BUTTON },
+            "Club ranking popup OCR check may only run right after CLUB_BUTTON, saw after: ${game.clubPopupChecksAfterTap}",
+        )
         assertTrue(logs.any { it.contains("Club ranking results popup appeared") }, logs.toString())
         assertEquals(HOME, game.screen)
     }
@@ -1404,7 +1440,8 @@ class DailyExtrasTest {
         assertFalse(CONFIRM in game.taps)
         assertEquals(CLUB_BUTTON, game.taps.first())
         assertEquals(CLUB_RANKING_CLOSE, game.taps[1])
-        // One tap during club()'s wait plus at most BACK_HOME_ROUNDS during backToHome().
-        assertEquals(1 + DailyExtras.BACK_HOME_ROUNDS, game.taps.count { it == CLUB_RANKING_CLOSE })
+        // Only the single Close tap right after the Club button press; backToHome() never runs the popup fallback.
+        assertEquals(1, game.taps.count { it == CLUB_RANKING_CLOSE })
+        assertTrue(game.clubPopupChecksAfterTap.all { it == CLUB_BUTTON }, game.clubPopupChecksAfterTap.toString())
     }
 }

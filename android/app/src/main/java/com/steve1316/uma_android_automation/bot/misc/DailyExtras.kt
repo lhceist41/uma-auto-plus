@@ -339,7 +339,7 @@ internal enum class ExtrasTarget {
 
 /** The game side of [DailyExtras]. One implementation drives the game; the tests drive a scripted fake. */
 internal interface ExtrasDevice {
-    fun screen(): ExtrasScreen
+    fun screen(checkClubRankingPopup: Boolean = false): ExtrasScreen
 
     /** Taps [target]; false when it is not on screen. */
     fun press(target: ExtrasTarget): Boolean
@@ -498,7 +498,7 @@ internal class DailyExtras(
 
     private fun club(): String {
         if (!pressOnHome(ExtrasTarget.CLUB_BUTTON)) return "Club button not found"
-        var screen = awaitAny(ExtrasScreen.CLUB, ExtrasScreen.CLUB_RANKING_RESULTS, polls = 20)
+        var screen = awaitAny(ExtrasScreen.CLUB, ExtrasScreen.CLUB_RANKING_RESULTS, polls = 20, checkClubRankingPopup = true)
         if (screen == ExtrasScreen.CLUB_RANKING_RESULTS) {
             log("Club ranking results popup appeared; closing it.")
             if (!device.press(ExtrasTarget.CLUB_RANKING_CLOSE)) return "Club ranking results popup did not close"
@@ -627,12 +627,11 @@ internal class DailyExtras(
         val started = clockMs()
         val rounds = mutableListOf<String>()
         while (rounds.size < BACK_HOME_ROUNDS && clockMs() - started < BACK_HOME_MILLIS) {
-            val screen = awaitAny(*ExtrasScreen.entries.filter { it != ExtrasScreen.UNKNOWN }.toTypedArray(), polls = 3)
+            val screen = awaitAny(*ExtrasScreen.entries.filter { it != ExtrasScreen.UNKNOWN && it != ExtrasScreen.CLUB_RANKING_RESULTS }.toTypedArray(), polls = 3)
             if (screen == ExtrasScreen.HOME) return true
             val pressed =
                 when (screen) {
                     ExtrasScreen.CLUB -> device.press(ExtrasTarget.HOME_TAB)
-                    ExtrasScreen.CLUB_RANKING_RESULTS -> device.press(ExtrasTarget.CLUB_RANKING_CLOSE)
                     ExtrasScreen.MISSIONS, ExtrasScreen.SHOP_MENU, ExtrasScreen.DAILY_SALES -> device.press(ExtrasTarget.BACK)
                     ExtrasScreen.CONFIRM_REQUEST, ExtrasScreen.ITEM_REQUEST_PICKER, ExtrasScreen.SPENDING_DIALOG, ExtrasScreen.CONFIRM_EXCHANGE -> device.press(ExtrasTarget.CANCEL)
                     ExtrasScreen.ITEM_REQUEST_TOO_SOON -> device.press(ExtrasTarget.OK)
@@ -659,9 +658,9 @@ internal class DailyExtras(
     private fun awaitScreen(screen: ExtrasScreen, polls: Int = SCREEN_POLLS): ExtrasScreen? = awaitAny(screen, polls = polls)
 
     /** Polls until one of [screens] shows, cancelling spending dialogs on the way; null when none showed. */
-    private fun awaitAny(vararg screens: ExtrasScreen, polls: Int = SCREEN_POLLS): ExtrasScreen? {
+    private fun awaitAny(vararg screens: ExtrasScreen, polls: Int = SCREEN_POLLS, checkClubRankingPopup: Boolean = false): ExtrasScreen? {
         repeat(polls) {
-            val now = device.screen()
+            val now = device.screen(checkClubRankingPopup)
             when (now) {
                 ExtrasScreen.GAME_UPDATE_PROMPT -> DialogUtils.stopForGameUpdate()
                 ExtrasScreen.DATA_UPDATE_PROMPT -> DialogUtils.stopForDataUpdate()
@@ -749,15 +748,23 @@ internal fun extrasDialogScreen(title: String?): ExtrasScreen? =
 private const val CLUB_RANKING_CLOSE_X = 540.0
 private const val CLUB_RANKING_CLOSE_Y = 1765.0
 
-/** Matches OCR of the monthly "CLUB RANKING RESULTS!" popup header while rejecting plain Club, Rewards, or Race Results text. */
+/** Matches OCR of the monthly "CLUB RANKING RESULTS!" popup header while rejecting plain Club Ranking, Rewards, or Race Results text. */
 internal fun isClubRankingResultsTitle(ocr: String): Boolean {
     val clean = ocr.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
     if (clean.isEmpty()) return false
-    if (clean.replace(" ", "").contains("clubranking")) return true
+    if (clean.replace(" ", "").contains("clubrankingresults")) return true
     val words = clean.split(" ")
     val hasClub = words.any { it == "club" || (it.length in 3..5 && editDistance(it, "club") <= 1) }
     val hasRanking = words.any { it == "ranking" || (it.length in 6..8 && editDistance(it, "ranking") <= 1) }
-    return hasClub && hasRanking
+    val hasResults = words.any { it == "results" || (it.length in 6..8 && editDistance(it, "results") <= 1) }
+    return hasClub && hasRanking && hasResults
+}
+
+/** Taps Close on the monthly Club Ranking Results popup only after confirming the current frame still matches it. */
+internal fun closeClubRankingResultsIfShown(currentScreen: () -> ExtrasScreen, tapClose: () -> Unit): Boolean {
+    if (currentScreen() != ExtrasScreen.CLUB_RANKING_RESULTS) return false
+    tapClose()
+    return true
 }
 
 /**
@@ -769,6 +776,7 @@ internal fun extrasScreenOf(
     dialogScreen: () -> ExtrasScreen?,
     shows: (ComponentInterface) -> Boolean,
     showsHomePresents: () -> Boolean = { shows(ButtonHomePresents) },
+    checkClubRankingPopup: Boolean = false,
     showsClubRankingPopup: () -> Boolean = { false },
 ): ExtrasScreen {
     val dialog = dialogScreen()
@@ -787,7 +795,7 @@ internal fun extrasScreenOf(
         shows(ButtonDailySales) -> ExtrasScreen.SHOP_MENU
         showsHomePresents() && shows(ButtonMenuBarHomeSelected) -> ExtrasScreen.HOME
         dialog != null -> dialog
-        showsClubRankingPopup() -> ExtrasScreen.CLUB_RANKING_RESULTS
+        checkClubRankingPopup && showsClubRankingPopup() -> ExtrasScreen.CLUB_RANKING_RESULTS
         else -> ExtrasScreen.UNKNOWN
     }
 }
@@ -796,15 +804,17 @@ internal fun extrasScreenOf(
 internal class GameExtrasDevice(private val game: Game) : ExtrasDevice {
     private val imageUtils get() = game.imageUtils
 
-    override fun screen(): ExtrasScreen {
-        val bitmap = imageUtils.getSourceBitmap()
-        return extrasScreenOf(
+    override fun screen(checkClubRankingPopup: Boolean): ExtrasScreen =
+        classifyScreen(imageUtils.getSourceBitmap(), checkClubRankingPopup)
+
+    private fun classifyScreen(bitmap: Bitmap, checkClubRankingPopup: Boolean): ExtrasScreen =
+        extrasScreenOf(
             dialogScreen = { dialogScreen(bitmap) },
             shows = { bitmap.shows(it) },
             showsHomePresents = { ButtonHomePresents.check(imageUtils, sourceBitmap = bitmap, confidence = 0.9) },
+            checkClubRankingPopup = checkClubRankingPopup,
             showsClubRankingPopup = { isClubRankingResultsPopup(bitmap) },
         )
-    }
 
     private fun Bitmap.shows(component: ComponentInterface): Boolean = component.check(imageUtils, sourceBitmap = this)
 
@@ -860,10 +870,14 @@ internal class GameExtrasDevice(private val game: Game) : ExtrasDevice {
                 ExtrasTarget.EXCHANGE -> ButtonExchange.click(imageUtils)
                 ExtrasTarget.CLUB_RANKING_CLOSE -> {
                     val bitmap = imageUtils.getSourceBitmap()
-                    val x = bitmap.width * (CLUB_RANKING_CLOSE_X / 1080.0)
-                    val y = gameY(CLUB_RANKING_CLOSE_Y, ScreenBand.BOTTOM, bitmap.width, bitmap.height)
-                    game.tapCoordinate(x, y, "club_ranking_close")
-                    true
+                    closeClubRankingResultsIfShown(
+                        currentScreen = { classifyScreen(bitmap, checkClubRankingPopup = true) },
+                        tapClose = {
+                            val x = bitmap.width * (CLUB_RANKING_CLOSE_X / 1080.0)
+                            val y = gameY(CLUB_RANKING_CLOSE_Y, ScreenBand.BOTTOM, bitmap.width, bitmap.height)
+                            game.tapCoordinate(x, y, "club_ranking_close")
+                        },
+                    )
                 }
                 ExtrasTarget.SKIP -> ButtonSkip.click(imageUtils)
             }
