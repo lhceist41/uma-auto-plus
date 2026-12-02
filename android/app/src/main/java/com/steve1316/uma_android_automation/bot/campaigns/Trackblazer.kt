@@ -124,6 +124,8 @@ class Trackblazer(game: Game) : Campaign(game) {
 
     private var energyRecoveryFailedThisAction: Boolean = false
 
+    private var turnAdvancedThisAction: Boolean = true
+
     /** Flag to prevent double incrementing the counter when OCR already updated it. */
     private var counterUpdatedByOCR: Boolean = false
 
@@ -629,6 +631,7 @@ class Trackblazer(game: Game) : Campaign(game) {
         ButtonClose.click(game.imageUtils)
         game.wait(1.0)
         val advanced = handleTrackblazerTraining()
+        if (!advanced) turnAdvancedThisAction = false
         return RaceFallbackOutcome(shouldStopForMandatoryRace = false, turnAdvanced = advanced)
     }
 
@@ -984,6 +987,7 @@ class Trackblazer(game: Game) : Campaign(game) {
 
     override fun executeAction(action: MainScreenAction, bIsScheduledRaceDay: Boolean): Boolean {
         energyRecoveryFailedThisAction = false
+        turnAdvancedThisAction = true
         val result =
             when (action) {
                 MainScreenAction.TRAIN -> {
@@ -996,6 +1000,7 @@ class Trackblazer(game: Game) : Campaign(game) {
                         bHasCheckedDateThisTurn = false
                         // This fast path skips super.executeAction, so rearm the base CareerState here (also covers the virtual RECOVER_MOOD -> TRAIN redispatch).
                         if (advanced) armCareerStateForNewTurn()
+                        turnAdvancedThisAction = advanced
                         true
                     }
                 }
@@ -1005,8 +1010,10 @@ class Trackblazer(game: Game) : Campaign(game) {
                 }
             }
 
-        // A failed energy recovery did not prove the turn ended, so the megaphone and shop counters keep their turn.
-        if (result && action != MainScreenAction.NONE && !energyRecoveryFailedThisAction) {
+        // A failed energy recovery or an unadvanced training pass did not end the turn, so the megaphone and shop counters keep their turn.
+        if (shouldAdvanceTrackblazerTurnCounters(result, action, energyRecoveryFailedThisAction, turnAdvancedThisAction)) {
+            // Consume the turn-advance latch so recursive executeAction(RECOVER_MOOD -> TRAIN) never ticks counters twice.
+            turnAdvancedThisAction = false
             // Turn is over, decrement megaphone counter.
             if (trainee.megaphoneTurnCounter > 0) {
                 trainee.megaphoneTurnCounter--
@@ -2808,6 +2815,17 @@ internal enum class ItemDialogConfirmOutcome {
     CLOSED_WITHOUT_CONFIRMING,
     DIALOG_STILL_OPEN,
 }
+
+/**
+ * Whether Trackblazer's end-of-turn megaphone and shop counters should tick after [Trackblazer.executeAction].
+ * A failed energy recovery or a training pass that exited without advancing the turn keeps the current turn's counters intact.
+ */
+internal fun shouldAdvanceTrackblazerTurnCounters(
+    actionExecuted: Boolean,
+    action: MainScreenAction,
+    energyRecoveryFailed: Boolean,
+    turnAdvanced: Boolean,
+): Boolean = actionExecuted && action != MainScreenAction.NONE && !energyRecoveryFailed && turnAdvanced
 
 /**
  * Only an explicit [DialogConfirmUse] call (from Exchange Complete quick-use) may confirm items

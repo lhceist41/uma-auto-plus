@@ -1,5 +1,6 @@
 package com.steve1316.uma_android_automation.bot.campaigns
 
+import com.steve1316.uma_android_automation.bot.MainScreenAction
 import com.steve1316.uma_android_automation.bot.Training
 import com.steve1316.uma_android_automation.types.StatName
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -390,6 +391,66 @@ class TrackblazerCharmSuppressionTest {
         assertTrue(refusalCall.contains("isRestricted = forcedStat in training.restrictedTrainingNames"))
         assertTrue(refusalCall.contains("analysisCompleted = training.analysisCompleted"))
         assertTrue(refusalCall.contains("hasCachedAnalysis = training.cachedAnalysisResults != null"))
+    }
+
+    @Test
+    fun `turn-end counters tick only when training or action actually advanced the turn`() {
+        assertTrue(
+            shouldAdvanceTrackblazerTurnCounters(
+                actionExecuted = true,
+                action = MainScreenAction.TRAIN,
+                energyRecoveryFailed = false,
+                turnAdvanced = true,
+            ),
+        )
+        assertFalse(
+            shouldAdvanceTrackblazerTurnCounters(
+                actionExecuted = true,
+                action = MainScreenAction.TRAIN,
+                energyRecoveryFailed = false,
+                turnAdvanced = false,
+            ),
+        )
+        assertFalse(
+            shouldAdvanceTrackblazerTurnCounters(
+                actionExecuted = true,
+                action = MainScreenAction.NONE,
+                energyRecoveryFailed = false,
+                turnAdvanced = true,
+            ),
+        )
+        assertFalse(
+            shouldAdvanceTrackblazerTurnCounters(
+                actionExecuted = true,
+                action = MainScreenAction.REST,
+                energyRecoveryFailed = true,
+                turnAdvanced = true,
+            ),
+        )
+        assertFalse(
+            shouldAdvanceTrackblazerTurnCounters(
+                actionExecuted = false,
+                action = MainScreenAction.TRAIN,
+                energyRecoveryFailed = false,
+                turnAdvanced = true,
+            ),
+        )
+
+        val source = source("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Trackblazer.kt")
+        val execStart = source.indexOf("override fun executeAction(action: MainScreenAction")
+        val execEnd = source.indexOf("override fun onRaceWin()", execStart)
+        assertTrue(execStart > 0 && execEnd > execStart)
+        val execBody = source.substring(execStart, execEnd)
+        assertTrue(execBody.contains("turnAdvancedThisAction = true"))
+        assertTrue(execBody.contains("turnAdvancedThisAction = advanced"))
+        assertTrue(execBody.contains("if (shouldAdvanceTrackblazerTurnCounters(result, action, energyRecoveryFailedThisAction, turnAdvancedThisAction))"))
+        assertTrue(execBody.substringAfter("if (shouldAdvanceTrackblazerTurnCounters(").contains("turnAdvancedThisAction = false"))
+
+        val fallbackStart = source.indexOf("override fun handleRaceEventFallback()")
+        val fallbackEnd = source.indexOf("override fun handleRaceEvents(", fallbackStart)
+        assertTrue(fallbackStart > 0 && fallbackEnd > fallbackStart)
+        val fallbackBody = source.substring(fallbackStart, fallbackEnd)
+        assertTrue(fallbackBody.contains("if (!advanced) turnAdvancedThisAction = false"))
     }
 
     private fun source(relative: String): String {
