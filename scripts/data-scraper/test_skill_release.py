@@ -364,6 +364,30 @@ class SkillNameCollisionTest(unittest.TestCase):
         self.assertIsNone(result.data["Twin Step Plus"]["downgrade"])
         self.assertEqual(1, len(self.collision_warnings(result)))
 
+    def test_shop_skill_first_is_kept_over_granted_skill(self):
+        shop = make_skill(210062, "Glittering Star", cost=100, versions=[210061])
+        partner = make_skill(210061, "Radiant Star", cost=180, versions=[210062])
+        granted = make_skill(100502211, "Glittering Star", cost=None)
+
+        result = run_scraper([shop, partner, granted])
+
+        self.assertEqual(210062, result.data["Glittering Star"]["id"])
+        self.assertEqual(100, result.data["Glittering Star"]["cost"])
+        self.assertEqual(210062, result.data["Radiant Star"]["downgrade"])
+        self.assertEqual(1, len(self.collision_warnings(result)))
+
+    def test_granted_skill_first_is_replaced_by_shop_skill(self):
+        shop = make_skill(210062, "Glittering Star", cost=100, versions=[210061])
+        partner = make_skill(210061, "Radiant Star", cost=180, versions=[210062])
+        granted = make_skill(100502211, "Glittering Star", cost=None)
+
+        result = run_scraper([granted, shop, partner])
+
+        self.assertEqual(210062, result.data["Glittering Star"]["id"])
+        self.assertEqual(100, result.data["Glittering Star"]["cost"])
+        self.assertEqual(210062, result.data["Radiant Star"]["downgrade"])
+        self.assertEqual(1, len(self.collision_warnings(result)))
+
 
 if __name__ == "__main__":
     unittest.main()
