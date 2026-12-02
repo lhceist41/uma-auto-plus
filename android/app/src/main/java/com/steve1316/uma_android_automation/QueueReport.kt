@@ -354,6 +354,8 @@ internal data class QueueReport(
     val reasonOutfit: String? = null,
     /** Written only when true: the fix is in the rotation. */
     val reasonRotation: Boolean = false,
+    /** Turn number for a turn-gated stop (such as STOP_BEFORE_FINALS); written only when set. */
+    val reasonTurn: Int? = null,
     /** A resumed queue's earlier sessions ([earlierQueueFor]); written only for a resumed queue. */
     val earlier: JSONObject? = null,
     /** The reason key of a career-end finalize that stopped before Home after the last career finished; written only then. */
@@ -387,6 +389,7 @@ internal data class QueueReport(
             .apply { reasonTrainee?.let { put("reasonTrainee", it) } }
             .apply { reasonOutfit?.let { put("reasonOutfit", it) } }
             .apply { if (reasonRotation) put("reasonRotation", true) }
+            .apply { reasonTurn?.let { put("reasonTurn", it) } }
             .apply { earlier?.let { put("earlier", it) } }
             .apply { finalizeStopKey?.let { put("finalizeStopKey", it) } }
             .apply { dailyExtrasStopKey?.let { put("dailyExtrasStopKey", it) } }
@@ -451,6 +454,8 @@ internal class SessionLedger(val sessionId: String, val startedAt: Long, val app
     @Volatile var reasonOutfit = ""
 
     @Volatile var reasonRotation = false
+
+    @Volatile var reasonTurn: Int? = null
 
     /** Whether the last run ended by posting an ExceptionEvent (splits an error from an overlay Stop). */
     @Volatile var errorPosted = false
@@ -580,6 +585,7 @@ internal class SessionLedger(val sessionId: String, val startedAt: Long, val app
             reasonTrainee = reasonTrainee.takeIf { verdict.end in ENDINGS_WITH_REASON_KEY && reasonKey.isNotEmpty() && it.isNotEmpty() },
             reasonOutfit = reasonOutfit.takeIf { verdict.end in ENDINGS_WITH_REASON_KEY && reasonKey.isNotEmpty() && it.isNotEmpty() },
             reasonRotation = reasonRotation && verdict.end in ENDINGS_WITH_REASON_KEY && reasonKey.isNotEmpty() && reasonTrainee.isNotEmpty() && reasonOutfit.isNotEmpty(),
+            reasonTurn = reasonTurn?.takeIf { verdict.end in ENDINGS_WITH_REASON_KEY && reasonKey.isNotEmpty() && it > 0 },
             earlier = earlier,
             finalizeStopKey = finalizeStopKey.takeIf { verdict.end == SessionEnd.COMPLETED || verdict.end == SessionEnd.SINGLE_RUN_ENDED },
             dailyExtrasStopKey = dailyExtrasStopKey.takeIf { verdict.end == SessionEnd.COMPLETED || verdict.end == SessionEnd.SINGLE_RUN_ENDED },

@@ -510,7 +510,20 @@ private fun keyText(key: String, r: JSONObject): KeyText =
                 "Apply the $trainee ($outfit) preset on Home"
             }
         KeyText("$trainee is on your roster only as $outfit, which has its own preset.", fix)
-    } ?: REPORT_REASON_KEYS[key] ?: STUCK_TEXT
+    } ?: finalsStopText(key, r) ?: REPORT_REASON_KEYS[key] ?: STUCK_TEXT
+
+private fun finalsStopText(key: String, r: JSONObject): KeyText? {
+    if (key != "STOP_BEFORE_FINALS") return null
+    val turn = r.optInt("reasonTurn", 0)
+    if (turn <= 0) return null
+    val reason =
+        if (turn >= 74) {
+            "you enabled Stop before Finals, and the bot stopped at the finals on turn $turn because the turn 72 date was not read."
+        } else {
+            "you enabled Stop before Finals, and the career reached turn $turn."
+        }
+    return KeyText(reason, null)
+}
 
 /** Trainee Select found the trainee only in an outfit her plain preset skips. */
 private const val ONLY_OTHER_OUTFIT = "TRAINEE_ONLY_OTHER_OUTFIT"

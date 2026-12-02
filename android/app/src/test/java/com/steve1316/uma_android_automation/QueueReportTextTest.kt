@@ -474,6 +474,64 @@ class QueueReportTextTest {
         }
 
         @Test
+        fun `STOP_BEFORE_FINALS queue and single-run reports name the actual stop turn`() {
+            fun finalsReport(kind: String, turn: Int?) =
+                JSONObject()
+                    .put("kind", kind)
+                    .put("queueEnabled", kind == "STOPPED_BY_BOT")
+                    .put("totalRuns", if (kind == "STOPPED_BY_BOT") 3 else 1)
+                    .put("completedRuns", 0)
+                    .put("startFromRun", 1)
+                    .put("runReached", 1)
+                    .put("resumable", kind == "STOPPED_BY_BOT")
+                    .put("reasonKey", "STOP_BEFORE_FINALS")
+                    .also { obj -> if (turn != null) obj.put("reasonTurn", turn) }
+                    .put("runs", JSONArray().put(JSONObject().put("run", 1).put("resultCode", "TASK_RESULT_MANUALLY_STOPPED")))
+
+            // Absent reasonTurn keeps the default turn 72 wording.
+            assertTrue(queueReportText(finalsReport("STOPPED_BY_BOT", null)).reason.endsWith("you enabled Stop before Finals, and the career reached turn 72."))
+            assertTrue(queueReportText(finalsReport("SINGLE_RUN_ENDED", 72)).reason.endsWith("you enabled Stop before Finals, and the career reached turn 72."))
+            assertTrue(queueReportText(finalsReport("STOPPED_BY_BOT", 73)).reason.endsWith("you enabled Stop before Finals, and the career reached turn 73."))
+            assertTrue(
+                queueReportText(finalsReport("STOPPED_BY_BOT", 74)).reason.endsWith(
+                    "you enabled Stop before Finals, and the bot stopped at the finals on turn 74 because the turn 72 date was not read.",
+                ),
+            )
+            assertTrue(
+                queueReportText(finalsReport("SINGLE_RUN_ENDED", 75)).reason.endsWith(
+                    "you enabled Stop before Finals, and the bot stopped at the finals on turn 75 because the turn 72 date was not read.",
+                ),
+            )
+
+            // SessionLedger persists reasonTurn into QueueReport JSON for bot stops and omits it when unset.
+            val ledger = SessionLedger("sess-finals-74", 1_000L, "1.10.0", 123).apply {
+                queueEnabled = true
+                totalRuns = 2
+                reasonKey = "STOP_BEFORE_FINALS"
+                reasonTurn = 74
+            }
+            val verdict = SessionEndVerdict(SessionEnd.STOPPED_BY_BOT, resumable = true, careerInFlight = true)
+            val json = ledger.report(verdict, 2_000L).toJson()
+            assertEquals(74, json.getInt("reasonTurn"))
+            assertTrue(queueReportText(json).reason.contains("turn 74"))
+
+            val unsetLedger = SessionLedger("sess-other-stop", 1_000L, "1.10.0", 123).apply {
+                queueEnabled = true
+                totalRuns = 2
+                reasonKey = "STOP_AT_DATE"
+                reasonTurn = null
+            }
+            assertFalse(unsetLedger.report(verdict, 2_000L).toJson().has("reasonTurn"))
+
+            val campaignStops = source("$main/bot/Campaign.kt").substringAfter("internal fun checkConfiguredTurnStops(").substringBefore("private fun produceGoalSnapshotIfDue(")
+            assertTrue(campaignStops.contains("StartModule.queueStopTurn = date.day"))
+            val startSrc = source("$main/StartModule.kt")
+            assertTrue(startSrc.contains("queueStopTurn = null"))
+            val writer = startSrc.substringAfter("private fun writeSessionReport(ledger: SessionLedger): QueueReport? {").substringBefore("\n    }\n")
+            assertTrue(writer.contains("ledger.reasonKey == \"STOP_BEFORE_FINALS\"") && writer.contains("ledger.reasonTurn = queueStopTurn"))
+        }
+
+        @Test
         fun `a single-run report never gives rotation or saved-queue advice`() {
             for (report in sweep().filter { it.getString("kind") == SessionEnd.SINGLE_RUN_ENDED.name }) {
                 val text = queueReportText(report)

@@ -3877,6 +3877,7 @@ abstract class Campaign(game: Game) : Task(game) {
 
         if (checkFinalsStop(dateReadFresh)) {
             StartModule.queueStopKey = "STOP_BEFORE_FINALS"
+            StartModule.queueStopTurn = date.day
             StartModule.queueStopReason = game.notificationMessage
             StartModule.queueStopRequested = true
             throw InterruptedException(game.notificationMessage)

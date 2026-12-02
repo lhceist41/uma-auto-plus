@@ -145,6 +145,10 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         @Volatile
         var queueStopKey: String? = null
 
+        /** Actual turn number when a turn-gated stop (such as STOP_BEFORE_FINALS) fired; null otherwise. */
+        @Volatile
+        var queueStopTurn: Int? = null
+
         /** Final stat values of the last completed career, snapshotted when the [CAREER_END]
          * ledger line is emitted. The sparks reroll gate reads them after the Campaign instance
          * is gone (the navigator owns the career-end SPARKS screen). */
@@ -2249,6 +2253,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             val verdict = classifySessionEnd(facts)
             if (verdict.end == SessionEnd.STOPPED_BY_BOT) ledger.reasonKey = queueStopKey.orEmpty()
             if (verdict.end == SessionEnd.SINGLE_RUN_ENDED && facts.stopByBot && ledger.reasonKey.isEmpty()) ledger.reasonKey = queueStopKey.orEmpty()
+            if ((verdict.end == SessionEnd.STOPPED_BY_BOT || (verdict.end == SessionEnd.SINGLE_RUN_ENDED && facts.stopByBot)) && ledger.reasonKey == "STOP_BEFORE_FINALS") {
+                ledger.reasonTurn = queueStopTurn
+            }
             if (verdict.end == SessionEnd.SINGLE_RUN_ENDED && dailyExtrasStopKey != null) ledger.dailyExtrasStopKey = dailyExtrasStopKey
             ledger.report(verdict, System.currentTimeMillis()).also { QueueLedger.finishSession(context, it) }.also { StatusBoard.sessionEnded(it) }
         } catch (e: Throwable) {
@@ -2364,6 +2371,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 accessibilityHaltKey = null
                 launchStoppedByPlayer = false
                 dailyExtrasStopKey = null
+                queueStopTurn = null
                 secureSettingsGrant = secureSettingsGranted(context)
                 MessageLog.i(TAG, if (secureSettingsGrant) "[A11Y] Self-repair permission granted: stuck taps rebind the accessibility service." else "[A11Y] No self-repair permission: stuck taps are checked with a probe tap instead of a rebind.")
                 TextScaleFallback.resetGate()
