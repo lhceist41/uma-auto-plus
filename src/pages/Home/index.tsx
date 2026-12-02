@@ -677,6 +677,7 @@ const Home = () => {
      * here, so a re-entrant call while one is in flight is ignored and a cancel refuses the launch. */
     const proceedToStart = async () => {
         if (!startGate.begin()) {
+            logWithTimestamp("[START] Start press ignored: start gate is already in flight.")
             return
         }
         try {
@@ -838,6 +839,7 @@ const Home = () => {
         // Gate: while a preset apply is still persisting, do not launch -- the barrier would read
         // an incomplete config. Stopping (above) is always allowed. The label reads "Saving preset...".
         if (presetSaveState === "saving" || startGate.busy) {
+            logWithTimestamp(`[START] Start press ignored: presetSaveState=${presetSaveState}, startGate.busy=${startGate.busy}`)
             return
         }
         if (!bsc.readyStatus) {

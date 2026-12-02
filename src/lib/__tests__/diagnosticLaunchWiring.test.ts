@@ -440,4 +440,54 @@ describe("a refused Start names its reason", () => {
         expect(startRefusal(null)).toBeNull()
         expect(startRefusal("used")).toBeNull()
     })
+
+    test("early Start returns log why the press was ignored without changing behavior", async () => {
+        const h = harness()
+        const proceedBlocked = callback("src/pages/Home/index.tsx", "proceedToStart", {
+            ...h.bindings,
+            runStartSequence: jest.fn(),
+            startGate: { mayLaunch: () => true, begin: () => false, end: () => {} },
+        })
+        await proceedBlocked()
+        expect(h.bindings.logWithTimestamp).toHaveBeenCalledWith(expect.stringContaining("[START]"))
+
+        const startAfterPreflight = jest.fn()
+        const logSaving = jest.fn()
+        const pressWhileSaving = callback("src/pages/Home/index.tsx", "handleButtonPress", {
+            armed: false,
+            presetSaveState: "saving",
+            startGate: { busy: false, cancel: jest.fn() },
+            StartModule: h.bindings.StartModule,
+            bsc: { readyStatus: true },
+            setShowNotReadyDialog: jest.fn(),
+            collectAvoidWarnings: () => [],
+            setAvoidWarnings: jest.fn(),
+            setShowAvoidDialog: jest.fn(),
+            startAfterPreflight,
+            logWithTimestamp: logSaving,
+        })
+        await pressWhileSaving()
+        expect(startAfterPreflight).not.toHaveBeenCalled()
+        expect(logSaving).toHaveBeenCalledWith(expect.stringContaining("[START]"))
+        expect(logSaving).toHaveBeenCalledWith(expect.stringContaining("presetSaveState=saving"))
+
+        const logBusy = jest.fn()
+        const pressWhileBusy = callback("src/pages/Home/index.tsx", "handleButtonPress", {
+            armed: false,
+            presetSaveState: "idle",
+            startGate: { busy: true, cancel: jest.fn() },
+            StartModule: h.bindings.StartModule,
+            bsc: { readyStatus: true },
+            setShowNotReadyDialog: jest.fn(),
+            collectAvoidWarnings: () => [],
+            setAvoidWarnings: jest.fn(),
+            setShowAvoidDialog: jest.fn(),
+            startAfterPreflight,
+            logWithTimestamp: logBusy,
+        })
+        await pressWhileBusy()
+        expect(startAfterPreflight).not.toHaveBeenCalled()
+        expect(logBusy).toHaveBeenCalledWith(expect.stringContaining("[START]"))
+        expect(logBusy).toHaveBeenCalledWith(expect.stringContaining("startGate.busy=true"))
+    })
 })
