@@ -2237,6 +2237,58 @@ describe("skill plans resolve against the skill database", () => {
         }
         expect(offDistance).toEqual([])
     })
+
+    it("plans Dirt skills in Turf presets only when the preset races Dirt in that scenario", () => {
+        const dirtSkillIds = new Set(
+            (Object.values(skills as any) as { id: number; condition?: string }[])
+                .filter((s) => String(s.condition ?? "").includes("ground_type==2"))
+                .map((s) => s.id),
+        )
+        const raceByKey = races as Record<string, { name: string; terrain: string; turnNumber: number }>
+        const terrainByTurnName = new Map(Object.values(raceByKey).map((r) => [`${r.turnNumber}|${r.name}`, r.terrain]))
+        const goalsByCharacter = new Map(Object.entries(objectives as any).map(([name, entry]) => [name.replace(/\./g, ""), entry as any]))
+        const violations: string[] = []
+        for (const p of characterPresets) {
+            if (p.settings.skills?.preferredTrackSurface !== "turf") continue
+            let plannedDirtRaces = 0
+            if (p.settings.racing?.enableRacingPlan && typeof p.settings.racing.racingPlan === "string" && p.settings.racing.racingPlan.length > 0) {
+                const parsed = JSON.parse(p.settings.racing.racingPlan) as { raceName?: string; date?: string }[]
+                plannedDirtRaces = parsed.filter((r) => r.raceName && r.date && raceByKey[`${r.raceName} (${r.date})`]?.terrain === "Dirt").length
+            }
+            // Trackblazer replaces character goal races with point thresholds; URA Finale, Unity Cup and Grand Concert run them.
+            let goalDirtRaces = 0
+            if (p.scenario !== "Trackblazer") {
+                const goals = goalsByCharacter.get(presetCharacter(p.name).replace(/\./g, ""))?.mandatoryRaces ?? []
+                goalDirtRaces = goals.filter((m: any) =>
+                    (m.options ?? []).some((o: any) => terrainByTurnName.get(`${m.turn}|${o.raceName}`) === "Dirt"),
+                ).length
+            }
+            if (plannedDirtRaces > 0 || goalDirtRaces > 0) continue
+            for (const [planKey, plan] of Object.entries((p.settings.skills?.plans ?? {}) as Record<string, { plan?: string }>)) {
+                for (const id of String(plan.plan ?? "")
+                    .split(",")
+                    .filter(Boolean)
+                    .map(Number)) {
+                    if (dirtSkillIds.has(id)) violations.push(`${p.name}|${p.scenario} ${planKey} ${id}`)
+                }
+            }
+        }
+        expect(violations).toEqual([])
+
+        // Inari One (both cards) keeps Master of the Sands + Familiar Ground in URA, Unity Cup and Grand Concert, and drops them in Trackblazer.
+        for (const name of ["Inari One", "Inari One (Golden Dream)"]) {
+            for (const scenario of ["URA Finale", "Unity Cup", "Grand Concert"]) {
+                const preset = characterPresets.find((p) => p.name === name && p.scenario === scenario)!
+                const ids = String((preset.settings.skills?.plans as any).careerComplete.plan).split(",").map(Number)
+                expect(ids).toContain(202001)
+                expect(ids).toContain(202002)
+            }
+            const tb = characterPresets.find((p) => p.name === name && p.scenario === "Trackblazer")!
+            const tbIds = String((tb.settings.skills?.plans as any).careerComplete.plan).split(",").map(Number)
+            expect(tbIds).not.toContain(202001)
+            expect(tbIds).not.toContain(202002)
+        }
+    })
 })
 
 describe("Potential skills in preset plans", () => {

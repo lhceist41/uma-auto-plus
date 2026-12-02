@@ -35851,35 +35851,31 @@ const basePresets: CharacterPreset[] = [
                 preferredTrackDistance: "medium",
                 preferredTrackSurface: "turf",
                 plans: {
-                    // End Closer dual-surface build. Golds first: Master of the Sands
-                    // (202001, her Potential-Lv5 dirt recovery+velocity - carries the dirt
-                    // half through Tokyo Daishoten), Tail Nine (201612, Potential-Lv3),
-                    // Swinging Maestro (200351 - the surface-agnostic recovery that keeps
-                    // working after the turf pivot, where dirt skills go dead), Professor of
-                    // Curvature (200331). Then Straightaway Spurt (200642, Potential-Lv4),
-                    // End Closer Straightaways ○ (201452) + EC/Medium/Long passives, and the
-                    // chain fallbacks Familiar Ground (202002, her innate white) + Tail Held
-                    // High (201611).
+                    // End Closer build for Trackblazer: golds first (Tail Nine 201612, Swinging
+                    // Maestro 200351, Professor of Curvature 200331), then Straightaway Spurt
+                    // (200642, Potential-Lv4), End Closer Straightaways ○ (201452), EC/Medium/Long
+                    // passives, and Tail Held High (201611). Dirt skills stay out because
+                    // Trackblazer has no character goal races and this preset ships no Dirt race plan.
                     skillPointCheck: {
                         enabled: true,
                         strategy: "optimize_skills",
                         enableBuyInheritedUniqueSkills: true,
                         enableBuyNegativeSkills: false,
-                        plan: "202001,201612,200351,200331,200642,201452,201461,201451,201551,201111,201101,201181,201171,202002,201611",
+                        plan: "201612,200351,200331,200642,201452,201461,201451,201551,201111,201101,201181,201171,201611",
                     },
                     preFinals: {
                         enabled: true,
                         strategy: "optimize_skills",
                         enableBuyInheritedUniqueSkills: true,
                         enableBuyNegativeSkills: false,
-                        plan: "202001,201612,200351,200331,200642,201452,201461,201451,201551,201111,201101,201181,201171,202002,201611",
+                        plan: "201612,200351,200331,200642,201452,201461,201451,201551,201111,201101,201181,201171,201611",
                     },
                     careerComplete: {
                         enabled: true,
                         strategy: "optimize_knapsack",
                         enableBuyInheritedUniqueSkills: true,
                         enableBuyNegativeSkills: false,
-                        plan: "202001,201612,200351,200331,200642,201452,201461,201451,201551,201111,201101,201181,201171,202002,201611",
+                        plan: "201612,200351,200331,200642,201452,201461,201451,201551,201111,201101,201181,201171,201611",
                     },
                 },
             },
@@ -52778,21 +52774,21 @@ const basePresets: CharacterPreset[] = [
                         strategy: "optimize_skills",
                         enableBuyInheritedUniqueSkills: true,
                         enableBuyNegativeSkills: false,
-                        plan: "200952,200752,202001,201612,200351,200331,200641,200642,201452,201461,201451,201551,201111,201101,201181,201171,202002,201611",
+                        plan: "200952,200752,201612,200351,200331,200641,200642,201452,201461,201451,201551,201111,201101,201181,201171,201611",
                     },
                     preFinals: {
                         enabled: true,
                         strategy: "optimize_skills",
                         enableBuyInheritedUniqueSkills: true,
                         enableBuyNegativeSkills: false,
-                        plan: "200952,200752,202001,201612,200351,200331,200641,200642,201452,201461,201451,201551,201111,201101,201181,201171,202002,201611",
+                        plan: "200952,200752,201612,200351,200331,200641,200642,201452,201461,201451,201551,201111,201101,201181,201171,201611",
                     },
                     careerComplete: {
                         enabled: true,
                         strategy: "optimize_knapsack",
                         enableBuyInheritedUniqueSkills: true,
                         enableBuyNegativeSkills: false,
-                        plan: "200952,200752,202001,201612,200351,200331,200641,200642,201452,201461,201451,201551,201111,201101,201181,201171,202002,201611",
+                        plan: "200952,200752,201612,200351,200331,200641,200642,201452,201461,201451,201551,201111,201101,201181,201171,201611",
                     },
                 },
             },

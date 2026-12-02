@@ -157,7 +157,9 @@ negative-skill buying enabled, so the buy pass can clear it.
 **Skills behind Potential levels.** Plans include each outfit's top-rated Potential skills, ranked
 after the gold skills the preset already plans. The bot buys one whenever it is on offer in a career: once you
 have raised that trainee's Potential to unlock it, or when a support card offers it. Skills for a
-different running style or race distance than the preset's are left out.
+different running style, race distance, or track surface than the preset's are left out, except
+Dirt skills in Turf presets that race Dirt in that scenario (through their race plan or character
+goal races; Trackblazer has no character goal races).
 
 ## When a preset does not behave as expected
 
