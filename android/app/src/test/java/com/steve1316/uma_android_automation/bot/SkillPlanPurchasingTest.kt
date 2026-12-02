@@ -1633,6 +1633,23 @@ class SkillPlanPurchasingTest {
             assertEquals(0, unreadReappearsAsObtainedTwoFrame.unresolvedCount)
             assertTrue(unreadReappearsAsObtainedTwoFrame.unresolvedUnnamedRows.isEmpty())
 
+            // Two different rows with the same unreadable key, each alone in its own frame, have no neighbour
+            // anchors; an Obtained overlap retry must not clear the anchorless singleton buyable failure.
+            val obtainedSingletonDifferentRow = SkillScanRowTracker()
+            obtainedSingletonDifferentRow.record(null, null, rawKey = "garbled")
+            obtainedSingletonDifferentRow.endFrame()
+            assertEquals(1, obtainedSingletonDifferentRow.unresolvedCount)
+            obtainedSingletonDifferentRow.record(null, null, isObtained = true, rawKey = "garbled", isOverlapRetry = true)
+            obtainedSingletonDifferentRow.endFrame()
+            assertEquals(1, obtainedSingletonDifferentRow.unresolvedCount)
+
+            val obtainedSingletonTitled = SkillScanRowTracker()
+            obtainedSingletonTitled.record(null, null, rawKey = "Garbled")
+            obtainedSingletonTitled.endFrame()
+            obtainedSingletonTitled.record("Garbled", null, isObtained = true, rawKey = "Garbled", isOverlapRetry = true)
+            obtainedSingletonTitled.endFrame()
+            assertEquals(1, obtainedSingletonTitled.unresolvedCount)
+
             // Merging an overlap retry into a prior unnamed failure keeps the newest non-null anchors
             // so an interior row reports its real neighbour instead of top/bottom.
             val mergedRightAnchor = SkillScanRowTracker()

@@ -451,6 +451,10 @@ internal class SkillScanRowTracker {
                     val sharedAnchor =
                         (prior.leftAnchor != null && prior.leftAnchor == leftName) ||
                             (prior.rightAnchor != null && prior.rightAnchor == rightName)
+                    val anchorlessSingletonPrior =
+                        prior.leftAnchor == null &&
+                            prior.rightAnchor == null &&
+                            previousFrameSlots.size == 1
                     val bothAnchorlessInSameSlot =
                         prior.leftAnchor == null &&
                             prior.rightAnchor == null &&
@@ -460,6 +464,7 @@ internal class SkillScanRowTracker {
                     val titleMatchesRawKey = slotTitle != null && rawKeyMatchesTitle(slotRawKey, slotTitle)
                     !prior.resolved &&
                         prior !in frameUnnamedSet &&
+                        !(allowOwnOverlapOnly && anchorlessSingletonPrior) &&
                         prior.rawKey == slotRawKey &&
                         anchorsCompatible &&
                         (sharedAnchor || bothAnchorlessInSameSlot || titleMatchesRawKey)
