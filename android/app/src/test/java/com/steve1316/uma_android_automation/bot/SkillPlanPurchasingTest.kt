@@ -1783,6 +1783,43 @@ class SkillPlanPurchasingTest {
         }
 
         @Test
+        fun `renamed Twin Turbo skill resolves under both old and new titles in skill lookup and overlap matching`() {
+            val currentDbKeys = setOf("1000% Output!", "Turbo BLAST!", "Professor of Curvature")
+            val neverFuzzy: (String, List<String>) -> String? = { _, _ -> null }
+
+            // Exact and normalized lookup resolves both old and new titles to the loaded key.
+            assertEquals("1000% Output!", resolveSkillNameInTable("1000% Output!", currentDbKeys, fuzzySearch = false, neverFuzzy))
+            assertEquals("1000% Output!", resolveSkillNameInTable("10000000% OUTPUT!", currentDbKeys, fuzzySearch = false, neverFuzzy))
+            assertEquals("1000% Output!", resolveSkillNameInTable("10000000% OUTPUT", currentDbKeys, fuzzySearch = false, neverFuzzy))
+
+            // Fuzzy lookup includes the renamed alias as a candidate and maps a noisy match back to the loaded key.
+            var seenChoices: List<String> = emptyList()
+            val fuzzyHit =
+                resolveSkillNameInTable("l0000000% 0UTPUT!", currentDbKeys, fuzzySearch = true) { _, choices ->
+                    seenChoices = choices
+                    choices.firstOrNull { it == "10000000% OUTPUT!" }
+                }
+            assertTrue("10000000% OUTPUT!" in seenChoices, "Fuzzy choices must include the renamed alias")
+            assertEquals("1000% Output!", fuzzyHit)
+
+            // Bidirectional: once future data loads the renamed title, both titles resolve to it.
+            val futureDbKeys = setOf("10000000% OUTPUT!", "Turbo BLAST!")
+            assertEquals("10000000% OUTPUT!", resolveSkillNameInTable("10000000% OUTPUT!", futureDbKeys, fuzzySearch = false, neverFuzzy))
+            assertEquals("10000000% OUTPUT!", resolveSkillNameInTable("1000% Output!", futureDbKeys, fuzzySearch = false, neverFuzzy))
+
+            // SkillScanRowTracker title-vs-rawKey overlap matching accepts the renamed OCR key against the loaded canonical title.
+            val tracker = SkillScanRowTracker()
+            tracker.record("A", "A")
+            tracker.record(null, null, rawKey = "10000000% OUTPUT!")
+            tracker.endFrame()
+            assertEquals(1, tracker.unresolvedCount)
+            tracker.record("1000% Output!", null, isObtained = true, rawKey = "10000000% OUTPUT!", isOverlapRetry = true)
+            tracker.record("B", "B")
+            tracker.endFrame()
+            assertEquals(0, tracker.unresolvedCount)
+        }
+
+        @Test
         fun `obtained rows are ignored and first-frame or overlap failures clear on later frames`() {
             // (a) Obtained pill row failing to decode is ignored immediately and logged once.
             val history = SkillScanUnnamedHistory()

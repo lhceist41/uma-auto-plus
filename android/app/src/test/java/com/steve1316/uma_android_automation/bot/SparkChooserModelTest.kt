@@ -380,5 +380,16 @@ class SparkChooserModelTest {
             partial[3] = SparkRowFact(SPARK_UNREADABLE_NAME, 1, SparkRowKind.WHITE, SparkWhiteClass.SKILL)
             assertTrue(SparkScrollMerge.rowsAreConsistentPrefix(known, partial))
         }
+
+        @Test
+        fun `renamed Twin Turbo skill names compare equal and compatible across old and new titles`() {
+            assertTrue(SparkTextNorm.namesEqual("1000% Output!", "1000% Output!"))
+            assertTrue(SparkTextNorm.namesEqual("10000000% OUTPUT!", "10000000% OUTPUT!"))
+            assertTrue(SparkTextNorm.namesEqual("10000000% OUTPUT!", "1000% Output!"))
+            assertTrue(SparkTextNorm.namesEqual("1000% Output!", "10000000% OUTPUT!"))
+            assertTrue(SparkTextNorm.namesCompatible("10000000% OUTPUT!", "1000% Output!"))
+            assertTrue(SparkTextNorm.plannedSkillMatches("10000000% OUTPUT!", "1000% Output!"))
+            assertTrue(SparkTextNorm.plannedSkillMatches("1000% Output!", "10000000% OUTPUT!"))
+        }
     }
 }

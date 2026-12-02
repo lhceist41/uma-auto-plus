@@ -10,6 +10,7 @@ import com.steve1316.uma_android_automation.bot.Game
 import com.steve1316.uma_android_automation.bot.OwnUiForeground
 import com.steve1316.uma_android_automation.bot.parseSkillListPointsText
 import com.steve1316.uma_android_automation.bot.sanitizeOcrExcerpt
+import com.steve1316.uma_android_automation.bot.skillNameAliasesFor
 import com.steve1316.uma_android_automation.bot.verifiedBalanceAfterBuyTap
 import com.steve1316.uma_android_automation.components.*
 import com.steve1316.uma_android_automation.types.BoundingBox
@@ -386,9 +387,7 @@ internal class SkillScanRowTracker {
         return s.removeSuffix(" ☆").trim().lowercase()
     }
 
-    private fun rawKeyMatchesTitle(rawKey: String, title: String): Boolean {
-        val trimmedKey = rawKey.trim()
-        val trimmedTitle = title.trim()
+    private fun rawKeyMatchesSingleTitle(trimmedKey: String, trimmedTitle: String): Boolean {
         if (trimmedKey.isEmpty() || trimmedTitle.isEmpty()) return false
         if (!trimmedKey.any { it.isLetterOrDigit() }) return false
         if (trimmedKey.equals(trimmedTitle, ignoreCase = true)) return true
@@ -396,6 +395,13 @@ internal class SkillScanRowTracker {
         val cleanTitle = normalizeKeyForTitleMatch(trimmedTitle)
         if (cleanKey.isEmpty() || cleanTitle.isEmpty()) return false
         return cleanKey == cleanTitle || (cleanKey.length >= 4 && cleanTitle.startsWith(cleanKey))
+    }
+
+    private fun rawKeyMatchesTitle(rawKey: String, title: String): Boolean {
+        val trimmedKey = rawKey.trim()
+        val trimmedTitle = title.trim()
+        if (rawKeyMatchesSingleTitle(trimmedKey, trimmedTitle)) return true
+        return skillNameAliasesFor(trimmedTitle).any { alias -> rawKeyMatchesSingleTitle(trimmedKey, alias.trim()) }
     }
 
     private fun isSlotConsumed(index: Int, slot: FrameSlot, consumedFrameIndices: Set<Int>): Boolean {

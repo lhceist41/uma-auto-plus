@@ -3,6 +3,7 @@ package com.steve1316.uma_android_automation.utils
 import android.content.Context
 import android.util.Log
 import com.steve1316.uma_android_automation.MainActivity
+import com.steve1316.uma_android_automation.bot.SKILL_NAME_ALIAS_GROUPS
 import com.steve1316.uma_android_automation.bot.SparkRowKind
 import org.json.JSONObject
 
@@ -98,6 +99,8 @@ class VeteranFactorDomain private constructor(
     val source: String,
     private val candidatesByKind: Map<SparkRowKind, List<CanonEntry>>,
     private val exactByKind: Map<SparkRowKind, Map<String, String?>>,
+    private val aliasCandidatesByKind: Map<SparkRowKind, List<CanonEntry>>,
+    private val aliasExactByKind: Map<SparkRowKind, Map<String, CanonEntry?>>,
     /** The race family on its own, so the truncated-abbreviation path scores a race read only against
      * races and never against skills or scenarios (which share the WHITE kind). */
     private val raceCandidates: List<CanonEntry>,
@@ -133,20 +136,39 @@ class VeteranFactorDomain private constructor(
             return FactorResolution(canonical, bestScore = 1.0, secondScore = null, path = FactorAcceptancePath.STRONG, sourceFamily = familyOf(candidates, canonical))
         }
 
+        val aliasExactMap = aliasExactByKind[kind]
+        if (aliasExactMap != null && aliasExactMap.containsKey(needle)) {
+            val aliased = aliasExactMap[needle] ?: return REJECT
+            return FactorResolution(aliased.canonical, bestScore = 1.0, secondScore = null, path = FactorAcceptancePath.DISPLAY_ALIAS, sourceFamily = aliased.family)
+        }
+
         var best: CanonEntry? = null
+        var bestIsAlias = false
         var bestScore = -1.0
         var secondScore = -1.0
-        for (entry in candidates) {
+        fun consider(entry: CanonEntry, isAlias: Boolean) {
             val score = similarity(needle, entry.skeleton)
+            val currentBest = best
+            if (currentBest != null && entry.canonical == currentBest.canonical) {
+                if (score > bestScore) {
+                    bestScore = score
+                    best = entry
+                    bestIsAlias = isAlias
+                }
+                return
+            }
             if (score > bestScore) {
                 secondScore = bestScore
                 bestScore = score
                 best = entry
+                bestIsAlias = isAlias
             } else if (score > secondScore) {
                 secondScore = score
             }
         }
-        if (best == null) return REJECT
+        for (entry in candidates) consider(entry, isAlias = false)
+        for (entry in aliasCandidatesByKind[kind].orEmpty()) consider(entry, isAlias = true)
+        val bestEntry = best ?: return REJECT
         val second = if (secondScore >= 0.0) secondScore else null
         val path = factorAcceptancePath(bestScore, second)
         if (path == FactorAcceptancePath.REJECT) {
@@ -163,12 +185,13 @@ class VeteranFactorDomain private constructor(
             resolveLostSpaceRace(rawOcr, kind, needle)?.let { return it }
             resolveDisplayAlias(rawOcr, kind)?.let { return it }
         }
+        val acceptedPath = if (path != FactorAcceptancePath.REJECT && bestIsAlias) FactorAcceptancePath.DISPLAY_ALIAS else path
         return FactorResolution(
-            canonicalName = if (path == FactorAcceptancePath.REJECT) null else best.canonical,
+            canonicalName = if (acceptedPath == FactorAcceptancePath.REJECT) null else bestEntry.canonical,
             bestScore = bestScore,
             secondScore = second,
-            path = path,
-            sourceFamily = if (path == FactorAcceptancePath.REJECT) null else best.family,
+            path = acceptedPath,
+            sourceFamily = if (acceptedPath == FactorAcceptancePath.REJECT) null else bestEntry.family,
         )
     }
 
@@ -456,6 +479,8 @@ class VeteranFactorDomain private constructor(
 
                 val candidatesByKind = linkedMapOf<SparkRowKind, List<CanonEntry>>()
                 val exactByKind = linkedMapOf<SparkRowKind, Map<String, String?>>()
+                val aliasCandidatesByKind = linkedMapOf<SparkRowKind, List<CanonEntry>>()
+                val aliasExactByKind = linkedMapOf<SparkRowKind, Map<String, CanonEntry?>>()
                 var collisions = 0
                 for ((kind, families) in FAMILIES_FOR_KIND) {
                     // Deduplicate by canonical name across the kind's families (e.g. "Trackblazer"
@@ -477,6 +502,28 @@ class VeteranFactorDomain private constructor(
                         }
                     }
                     exactByKind[kind] = exact
+
+                    val aliasCandidates = ArrayList<CanonEntry>()
+                    val aliasExact = HashMap<String, CanonEntry?>()
+                    for (entry in candidates) {
+                        val group =
+                            SKILL_NAME_ALIAS_GROUPS.firstOrNull { g ->
+                                g.any { it.equals(entry.canonical, ignoreCase = true) || normalizeIdentityText(it) == entry.skeleton }
+                            } ?: continue
+                        for (member in group) {
+                            val aliasSkeleton = normalizeIdentityText(member)
+                            if (aliasSkeleton.isEmpty() || aliasSkeleton == entry.skeleton || exact.containsKey(aliasSkeleton)) continue
+                            val aliasEntry = CanonEntry(entry.canonical, aliasSkeleton, entry.family)
+                            aliasCandidates.add(aliasEntry)
+                            if (!aliasExact.containsKey(aliasSkeleton)) {
+                                aliasExact[aliasSkeleton] = aliasEntry
+                            } else if (aliasExact[aliasSkeleton]?.canonical != entry.canonical) {
+                                aliasExact[aliasSkeleton] = null
+                            }
+                        }
+                    }
+                    aliasCandidatesByKind[kind] = aliasCandidates
+                    aliasExactByKind[kind] = aliasExact
                 }
                 if (candidatesByKind.values.all { it.isEmpty() }) {
                     Log.w(TAG, "veteran_factor_domain has no candidates in any family")
@@ -496,7 +543,17 @@ class VeteranFactorDomain private constructor(
                     }
                 }
 
-                VeteranFactorDomain(schema, root.optString("source", "unknown"), candidatesByKind, exactByKind, byFamily["race"].orEmpty(), skillCandidates, skillExact)
+                VeteranFactorDomain(
+                    schema,
+                    root.optString("source", "unknown"),
+                    candidatesByKind,
+                    exactByKind,
+                    aliasCandidatesByKind,
+                    aliasExactByKind,
+                    byFamily["race"].orEmpty(),
+                    skillCandidates,
+                    skillExact,
+                )
             } catch (e: Exception) {
                 Log.w(TAG, "failed to parse veteran_factor_domain: ${e.message}")
                 null

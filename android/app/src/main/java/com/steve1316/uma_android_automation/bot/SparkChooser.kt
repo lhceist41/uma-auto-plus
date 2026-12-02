@@ -640,10 +640,22 @@ object SparkTextNorm {
         }
     }
 
+    private fun normalizedFoldKey(text: String): String {
+        val key = fold(text).filter { it.isLetterOrDigit() }
+        if (key.isEmpty()) return key
+        for (group in SKILL_NAME_ALIAS_GROUPS) {
+            val canonical = fold(group.first()).filter { it.isLetterOrDigit() }
+            if (group.any { fold(it).filter { c -> c.isLetterOrDigit() } == key }) {
+                return canonical
+            }
+        }
+        return key
+    }
+
     fun namesEqual(a: String?, b: String?): Boolean {
         if (a == null || b == null) return false
-        val fa = fold(a).filter { it.isLetterOrDigit() }
-        val fb = fold(b).filter { it.isLetterOrDigit() }
+        val fa = normalizedFoldKey(a)
+        val fb = normalizedFoldKey(b)
         return fa.isNotEmpty() && fa == fb
     }
 
@@ -673,8 +685,8 @@ object SparkTextNorm {
 
     // OCR reads a Roman numeral "I" as "|" but also adds "|" as a border artifact, so both readings are tried.
     private fun foldedNamesCompatible(a: String, b: String): Boolean {
-        val fa = fold(a).filter { it.isLetterOrDigit() }
-        val fb = fold(b).filter { it.isLetterOrDigit() }
+        val fa = normalizedFoldKey(a)
+        val fb = normalizedFoldKey(b)
         if (fa.isEmpty() || fb.isEmpty()) return true
         if (fa == fb) return true
         val shorter = if (fa.length <= fb.length) fa else fb

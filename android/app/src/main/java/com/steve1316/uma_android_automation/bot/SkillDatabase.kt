@@ -7,6 +7,60 @@ import com.steve1316.uma_android_automation.MainActivity
 import com.steve1316.uma_android_automation.types.SkillData
 import com.steve1316.uma_android_automation.utils.DoublyLinkedList
 import com.steve1316.uma_android_automation.utils.DoublyLinkedListNode
+import com.steve1316.uma_android_automation.utils.normalizeIdentityText
+
+/**
+ * Bidirectional alias groups for skills whose official English title changed in the game after a
+ * data snapshot was generated. Every member resolves to whichever title is present in the loaded
+ * skill database or factor domain.
+ */
+internal val SKILL_NAME_ALIAS_GROUPS: List<Set<String>> =
+    listOf(
+        setOf("1000% Output!", "10000000% OUTPUT!"),
+    )
+
+internal fun skillNameAliasesFor(name: String): Set<String> {
+    val needle = normalizeIdentityText(name)
+    if (needle.isEmpty()) return emptySet()
+    val group =
+        SKILL_NAME_ALIAS_GROUPS.firstOrNull { g ->
+            g.any { it.equals(name, ignoreCase = true) || normalizeIdentityText(it) == needle }
+        } ?: return emptySet()
+    return group.filterTo(linkedSetOf()) { it != name }
+}
+
+internal fun resolveSkillNameInTable(
+    name: String,
+    availableNames: Set<String>,
+    fuzzySearch: Boolean,
+    fuzzyMatcher: (String, List<String>) -> String?,
+): String? {
+    if (name in availableNames) return name
+
+    val needle = normalizeIdentityText(name)
+    if (needle.isNotEmpty()) {
+        for (group in SKILL_NAME_ALIAS_GROUPS) {
+            if (group.any { it.equals(name, ignoreCase = true) || normalizeIdentityText(it) == needle }) {
+                group.firstOrNull { it in availableNames }?.let { return it }
+            }
+        }
+    }
+
+    if (!fuzzySearch) return null
+
+    val aliasToCanonical = linkedMapOf<String, String>()
+    for (group in SKILL_NAME_ALIAS_GROUPS) {
+        val canonical = group.firstOrNull { it in availableNames } ?: continue
+        for (member in group) {
+            if (member != canonical && member !in availableNames) {
+                aliasToCanonical[member] = canonical
+            }
+        }
+    }
+    val choices = if (aliasToCanonical.isEmpty()) availableNames.toList() else availableNames.toList() + aliasToCanonical.keys
+    val matched = fuzzyMatcher(name, choices) ?: return null
+    return aliasToCanonical[matched] ?: matched
+}
 
 /**
  * Handle communication with the SQLite skills database.
@@ -240,11 +294,13 @@ class SkillDatabase(private val game: Game) {
      * @return The corrected skill name on success, null otherwise.
      */
     fun fuzzySearchSkillName(name: String): String? {
-        return TextUtils.matchStringInList(
-            query = name,
-            choices = skillData.keys.toList(),
-            threshold = SIMILARITY_THRESHOLD,
-        )
+        return resolveSkillNameInTable(name, skillData.keys, fuzzySearch = true) { query, choices ->
+            TextUtils.matchStringInList(
+                query = query,
+                choices = choices,
+                threshold = SIMILARITY_THRESHOLD,
+            )
+        }
     }
 
     /**
@@ -255,13 +311,13 @@ class SkillDatabase(private val game: Game) {
      * @return The exact or corrected skill name on success, null otherwise.
      */
     fun checkSkillName(name: String, fuzzySearch: Boolean = false): String? {
-        // Check for an exact match first.
-        if (name in skillData) {
-            return name
+        return resolveSkillNameInTable(name, skillData.keys, fuzzySearch = fuzzySearch) { query, choices ->
+            TextUtils.matchStringInList(
+                query = query,
+                choices = choices,
+                threshold = SIMILARITY_THRESHOLD,
+            )
         }
-
-        // Fallback to a fuzzy search if requested.
-        return if (fuzzySearch) fuzzySearchSkillName(name) else null
     }
 
     /**
@@ -347,14 +403,14 @@ class SkillDatabase(private val game: Game) {
      * @return A list of skill names in order from the lowest version to the specified version.
      */
     fun getRequiredUpgrades(name: String): List<String> {
-        if (checkSkillName(name) == null) {
+        val canonical: String = checkSkillName(name) ?: run {
             MessageLog.e(TAG, "[ERROR] getRequiredUpgrades:: Failed to find skill in database: $name")
             return emptyList()
         }
 
-        var currentNode: DoublyLinkedListNode<String>? = skillStructure[name]
+        var currentNode: DoublyLinkedListNode<String>? = skillStructure[canonical]
         if (currentNode == null) {
-            MessageLog.e(TAG, "[ERROR] getRequiredUpgrades:: \"$name\" not in skillStructure.")
+            MessageLog.e(TAG, "[ERROR] getRequiredUpgrades:: \"$canonical\" not in skillStructure.")
             return emptyList()
         }
 
@@ -377,14 +433,14 @@ class SkillDatabase(private val game: Game) {
      * @return The upgraded skill name if one exists, null otherwise.
      */
     fun getUpgrade(name: String): String? {
-        if (checkSkillName(name) == null) {
+        val canonical: String = checkSkillName(name) ?: run {
             MessageLog.e(TAG, "[ERROR] getUpgrade:: Failed to find skill in database: $name")
             return null
         }
 
-        val currentNode: DoublyLinkedListNode<String>? = skillStructure[name]
+        val currentNode: DoublyLinkedListNode<String>? = skillStructure[canonical]
         if (currentNode == null) {
-            MessageLog.e(TAG, "[ERROR] getUpgrade:: \"$name\" not in skillStructure.")
+            MessageLog.e(TAG, "[ERROR] getUpgrade:: \"$canonical\" not in skillStructure.")
             return null
         }
 
@@ -398,14 +454,14 @@ class SkillDatabase(private val game: Game) {
      * @return A list of upgraded skill names, including the specified one, in order.
      */
     fun getUpgrades(name: String): List<String> {
-        if (checkSkillName(name) == null) {
+        val canonical: String = checkSkillName(name) ?: run {
             MessageLog.e(TAG, "[ERROR] getUpgrades:: Failed to find skill in database: $name")
             return emptyList()
         }
 
-        var currentNode: DoublyLinkedListNode<String>? = skillStructure[name]
+        var currentNode: DoublyLinkedListNode<String>? = skillStructure[canonical]
         if (currentNode == null) {
-            MessageLog.e(TAG, "[ERROR] getUpgrades:: \"$name\" not in skillStructure.")
+            MessageLog.e(TAG, "[ERROR] getUpgrades:: \"$canonical\" not in skillStructure.")
             return emptyList()
         }
 
@@ -427,14 +483,14 @@ class SkillDatabase(private val game: Game) {
      * @return The downgraded skill name if one exists, null otherwise.
      */
     fun getDowngrade(name: String): String? {
-        if (checkSkillName(name) == null) {
+        val canonical: String = checkSkillName(name) ?: run {
             MessageLog.e(TAG, "[ERROR] getDowngrade:: Failed to find skill in database: $name")
             return null
         }
 
-        val currentNode: DoublyLinkedListNode<String>? = skillStructure[name]
+        val currentNode: DoublyLinkedListNode<String>? = skillStructure[canonical]
         if (currentNode == null) {
-            MessageLog.e(TAG, "[ERROR] getDowngrade:: \"$name\" not in skillStructure.")
+            MessageLog.e(TAG, "[ERROR] getDowngrade:: \"$canonical\" not in skillStructure.")
             return null
         }
 
@@ -448,14 +504,14 @@ class SkillDatabase(private val game: Game) {
      * @return A list of downgrade skill names, including the specified one, in descending order.
      */
     fun getDowngrades(name: String): List<String> {
-        if (checkSkillName(name) == null) {
+        val canonical: String = checkSkillName(name) ?: run {
             MessageLog.e(TAG, "[ERROR] getDowngrades:: Failed to find skill in database: $name")
             return emptyList()
         }
 
-        var currentNode: DoublyLinkedListNode<String>? = skillStructure[name]
+        var currentNode: DoublyLinkedListNode<String>? = skillStructure[canonical]
         if (currentNode == null) {
-            MessageLog.e(TAG, "[ERROR] getDowngrades:: \"$name\" not in skillStructure.")
+            MessageLog.e(TAG, "[ERROR] getDowngrades:: \"$canonical\" not in skillStructure.")
             return emptyList()
         }
 
@@ -478,43 +534,43 @@ class SkillDatabase(private val game: Game) {
      * @return The name of the higher versioned skill on success, null otherwise.
      */
     fun compareVersions(a: String, b: String): String? {
-        if (checkSkillName(a) == null) {
+        val canonicalA: String = checkSkillName(a) ?: run {
             MessageLog.e(TAG, "[ERROR] compareVersions:: Failed to find skill in database: $a")
             return null
         }
 
-        if (checkSkillName(b) == null) {
+        val canonicalB: String = checkSkillName(b) ?: run {
             MessageLog.e(TAG, "[ERROR] compareVersions:: Failed to find skill in database: $b")
             return null
         }
 
-        val nodeA: DoublyLinkedListNode<String>? = skillStructure[a]
+        val nodeA: DoublyLinkedListNode<String>? = skillStructure[canonicalA]
         if (nodeA == null) {
-            MessageLog.e(TAG, "[ERROR] compareVersions:: \"$a\" not in skillStructure.")
+            MessageLog.e(TAG, "[ERROR] compareVersions:: \"$canonicalA\" not in skillStructure.")
             return null
         }
 
-        val nodeB: DoublyLinkedListNode<String>? = skillStructure[b]
+        val nodeB: DoublyLinkedListNode<String>? = skillStructure[canonicalB]
         if (nodeB == null) {
-            MessageLog.e(TAG, "[ERROR] compareVersions:: \"$b\" not in skillStructure.")
+            MessageLog.e(TAG, "[ERROR] compareVersions:: \"$canonicalB\" not in skillStructure.")
             return null
         }
 
         // Retrieve the index of the first skill in its own chain list.
         val indexA: Int? = nodeA.list.findIndex(nodeA.value)
         if (indexA == null) {
-            MessageLog.e(TAG, "[ERROR] compareVersions:: Error getting node index for \"$a\".")
+            MessageLog.e(TAG, "[ERROR] compareVersions:: Error getting node index for \"$canonicalA\".")
             return null
         }
 
         // Retrieve the index of the second skill in the same chain list.
         val indexB: Int? = nodeA.list.findIndex(nodeB.value)
         if (indexB == null) {
-            MessageLog.e(TAG, "[ERROR] compareVersions:: \"$b\" not found in \"$a\"'s list: ${nodeA.list}")
+            MessageLog.e(TAG, "[ERROR] compareVersions:: \"$canonicalB\" not found in \"$canonicalA\"'s list: ${nodeA.list}")
             return null
         }
 
-        return if (indexA > indexB) a else b
+        return if (indexA > indexB) canonicalA else canonicalB
     }
 
     /**
@@ -527,39 +583,39 @@ class SkillDatabase(private val game: Game) {
      * @return The version difference between the two skills on success, null otherwise.
      */
     fun getVersionDelta(a: String, b: String): Int? {
-        if (checkSkillName(a) == null) {
+        val canonicalA: String = checkSkillName(a) ?: run {
             MessageLog.e(TAG, "[ERROR] getVersionDelta:: Failed to find skill in database: $a")
             return null
         }
 
-        if (checkSkillName(b) == null) {
+        val canonicalB: String = checkSkillName(b) ?: run {
             MessageLog.e(TAG, "[ERROR] getVersionDelta:: Failed to find skill in database: $b")
             return null
         }
 
-        val nodeA: DoublyLinkedListNode<String>? = skillStructure[a]
+        val nodeA: DoublyLinkedListNode<String>? = skillStructure[canonicalA]
         if (nodeA == null) {
-            MessageLog.e(TAG, "[ERROR] getVersionDelta:: \"$a\" not in skillStructure.")
+            MessageLog.e(TAG, "[ERROR] getVersionDelta:: \"$canonicalA\" not in skillStructure.")
             return null
         }
 
-        val nodeB: DoublyLinkedListNode<String>? = skillStructure[b]
+        val nodeB: DoublyLinkedListNode<String>? = skillStructure[canonicalB]
         if (nodeB == null) {
-            MessageLog.e(TAG, "[ERROR] getVersionDelta:: \"$b\" not in skillStructure.")
+            MessageLog.e(TAG, "[ERROR] getVersionDelta:: \"$canonicalB\" not in skillStructure.")
             return null
         }
 
         // Retrieve the index of the first skill in its own chain list.
         val indexA: Int? = nodeA.list.findIndex(nodeA.value)
         if (indexA == null) {
-            MessageLog.e(TAG, "[ERROR] getVersionDelta:: Error getting node index for \"$a\".")
+            MessageLog.e(TAG, "[ERROR] getVersionDelta:: Error getting node index for \"$canonicalA\".")
             return null
         }
 
         // Retrieve the index of the second skill in the same chain list.
         val indexB: Int? = nodeA.list.findIndex(nodeB.value)
         if (indexB == null) {
-            MessageLog.e(TAG, "[ERROR] getVersionDelta:: \"$b\" not found in \"$a\"'s list: ${nodeA.list}")
+            MessageLog.e(TAG, "[ERROR] getVersionDelta:: \"$canonicalB\" not found in \"$canonicalA\"'s list: ${nodeA.list}")
             return null
         }
 
@@ -574,18 +630,20 @@ class SkillDatabase(private val game: Game) {
      * @return An ordered list of skill names from lowest to highest version, or an empty list on failure.
      */
     fun getVersionRange(a: String, b: String): List<String> {
-        val higherVersionName: String? = compareVersions(a, b)
+        val canonicalA: String = checkSkillName(a) ?: return emptyList()
+        val canonicalB: String = checkSkillName(b) ?: return emptyList()
+        val higherVersionName: String? = compareVersions(canonicalA, canonicalB)
         if (higherVersionName == null) {
             MessageLog.w(TAG, "[WARN] getVersionRange:: compareVersions returned null.")
             return emptyList()
         }
 
-        var startVersion: String = a
-        var endVersion: String = b
+        var startVersion: String = canonicalA
+        var endVersion: String = canonicalB
 
         // Swap the start and end points if they were passed out of chronological order.
-        if (higherVersionName == a) {
-            startVersion = b
+        if (higherVersionName == canonicalA) {
+            startVersion = canonicalB
             endVersion = higherVersionName
         }
 

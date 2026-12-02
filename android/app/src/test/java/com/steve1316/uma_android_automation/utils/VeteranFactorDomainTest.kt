@@ -601,6 +601,52 @@ class VeteranFactorDomainTest {
             val d2 = VeteranFactorDomain.parse(json2) ?: error("synthetic domain should parse")
             assertNull(d2.resolve("Gleum Spirit: Stamina +", SparkRowKind.WHITE).canonicalName)
         }
+
+        @Test
+        fun `renamed Twin Turbo skill resolves under both old and new titles including noisy reads`() {
+            val oldRead = domain.resolve("1000% Output!", SparkRowKind.UNIQUE)
+            assertEquals("1000% Output!", oldRead.canonicalName)
+            assertEquals(FactorAcceptancePath.STRONG, oldRead.path)
+            assertEquals("unique", oldRead.sourceFamily)
+
+            val newRead = domain.resolve("10000000% OUTPUT!", SparkRowKind.UNIQUE)
+            assertEquals("1000% Output!", newRead.canonicalName)
+            assertEquals(FactorAcceptancePath.DISPLAY_ALIAS, newRead.path)
+            assertEquals(1.0, newRead.bestScore)
+            assertEquals("unique", newRead.sourceFamily)
+
+            // Two OCR slips on the renamed title would reject against "1000% Output!" without the alias.
+            val noisyNewRead = domain.resolve("l0000000% 0UTPUT!", SparkRowKind.UNIQUE)
+            assertEquals("1000% Output!", noisyNewRead.canonicalName)
+            assertEquals(FactorAcceptancePath.DISPLAY_ALIAS, noisyNewRead.path)
+
+            // A read halfway between old and new titles must not fail on self-competition.
+            val midRead = domain.resolve("100000% OUTPUT!", SparkRowKind.UNIQUE)
+            assertEquals("1000% Output!", midRead.canonicalName)
+
+            // Once future data ships with the renamed title, both titles still resolve to the new canonical.
+            val futureJson =
+                """
+                {
+                  "schemaVersion": 1,
+                  "source": "test",
+                  "counts": {},
+                  "families": {
+                    "stat": ["Speed"],
+                    "aptitude": ["Mile"],
+                    "unique": ["10000000% OUTPUT!", "Turbo BLAST!"],
+                    "skill": ["Mad Dash"],
+                    "race": ["Yasuda Kinen"],
+                    "scenario": ["Trackblazer"]
+                  }
+                }
+                """.trimIndent()
+            val futureDomain = VeteranFactorDomain.parse(futureJson) ?: error("future domain should parse")
+            assertEquals("10000000% OUTPUT!", futureDomain.resolve("10000000% OUTPUT!", SparkRowKind.UNIQUE).canonicalName)
+            val legacyOnFuture = futureDomain.resolve("1000% Output!", SparkRowKind.UNIQUE)
+            assertEquals("10000000% OUTPUT!", legacyOnFuture.canonicalName)
+            assertEquals(FactorAcceptancePath.DISPLAY_ALIAS, legacyOnFuture.path)
+        }
     }
 
     private fun assetFile(relative: String): File {
