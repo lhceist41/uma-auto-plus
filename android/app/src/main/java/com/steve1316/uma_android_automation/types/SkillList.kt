@@ -145,6 +145,7 @@ internal class SkillScanRowTracker {
         val isOverlapSlot: Boolean
         val isOverlapRetry: Boolean
         val assignedPosition: Int?
+        val consumedAtRecord: Boolean
 
         data class Decoded(
             val name: String,
@@ -152,6 +153,7 @@ internal class SkillScanRowTracker {
             override val isOverlapSlot: Boolean = false,
             override val isOverlapRetry: Boolean = false,
             override val assignedPosition: Int? = null,
+            override val consumedAtRecord: Boolean = false,
         ) : FrameSlot
 
         data class Obtained(
@@ -160,6 +162,7 @@ internal class SkillScanRowTracker {
             override val isOverlapSlot: Boolean = false,
             override val isOverlapRetry: Boolean = false,
             override val assignedPosition: Int? = null,
+            override val consumedAtRecord: Boolean = true,
         ) : FrameSlot
 
         data class NamedFailed(
@@ -168,6 +171,7 @@ internal class SkillScanRowTracker {
             override val isOverlapSlot: Boolean = false,
             override val isOverlapRetry: Boolean = false,
             override val assignedPosition: Int? = null,
+            override val consumedAtRecord: Boolean = false,
         ) : FrameSlot
 
         data class UnnamedFailed(
@@ -180,6 +184,8 @@ internal class SkillScanRowTracker {
                 get() = isOverlapRetry
             override val assignedPosition: Int
                 get() = entry.listPosition
+            override val consumedAtRecord: Boolean
+                get() = false
         }
     }
 
@@ -226,9 +232,9 @@ internal class SkillScanRowTracker {
                 ?: canonicalName
         currentFrameSlots.add(
             if (resolvedName != null) {
-                FrameSlot.Decoded(resolvedName, rawKey, isOverlapSlot = true)
+                FrameSlot.Decoded(resolvedName, rawKey, isOverlapSlot = true, consumedAtRecord = true)
             } else {
-                FrameSlot.Obtained(null, rawKey, isOverlapSlot = true)
+                FrameSlot.Obtained(null, rawKey, isOverlapSlot = true, consumedAtRecord = true)
             },
         )
     }
@@ -241,11 +247,12 @@ internal class SkillScanRowTracker {
         isOverlapRetry: Boolean = false,
     ) {
         if (decodedName != null) {
-            val alreadyCounted =
-                decodedName in decodedNames ||
-                    decodedName in failedNames ||
+            val alreadySeen = decodedName in decodedNames
+            val resolvedNamedFailure =
+                decodedName in failedNames ||
                     (cachedTitle != null && cachedTitle in failedNames) ||
                     (rawKey != null && rawKey in failedNamedRawKeys)
+            val alreadyCounted = alreadySeen || resolvedNamedFailure
             decodedNames.add(decodedName)
             decodedKeys.add(decodedName)
             canonicalToDecodedName[decodedName] = decodedName
@@ -260,16 +267,34 @@ internal class SkillScanRowTracker {
             failedNames.remove(decodedName)
             if (cachedTitle != null) failedNames.remove(cachedTitle)
             if (rawKey != null) failedNamedRawKeys.remove(rawKey)
+            if (resolvedNamedFailure) {
+                consumedResolverNames.add(decodedName)
+                if (cachedTitle != null) consumedResolverNames.add(cachedTitle)
+            }
             val assignedPosition = if (!isOverlapRetry && !alreadyCounted) nextListPosition++ else null
-            currentFrameSlots.add(FrameSlot.Decoded(decodedName, rawKey, isOverlapRetry, isOverlapRetry, assignedPosition))
+            currentFrameSlots.add(
+                FrameSlot.Decoded(
+                    decodedName,
+                    rawKey,
+                    isOverlapRetry,
+                    isOverlapRetry,
+                    assignedPosition,
+                    consumedAtRecord = resolvedNamedFailure || alreadySeen,
+                ),
+            )
         } else if (isObtained) {
+            val resolvedNamedFailure =
+                (cachedTitle != null && cachedTitle in failedNames) ||
+                    (rawKey != null && rawKey in failedNamedRawKeys)
             val alreadyCounted =
-                (cachedTitle != null && (cachedTitle in decodedKeys || cachedTitle in failedNames)) ||
-                    (rawKey != null && (rawKey in decodedKeys || rawKey in failedNamedRawKeys))
+                resolvedNamedFailure ||
+                    (cachedTitle != null && cachedTitle in decodedKeys) ||
+                    (rawKey != null && rawKey in decodedKeys)
             val pos = nextListPosition
             if (cachedTitle != null) {
                 decodedKeys.add(cachedTitle)
                 failedNames.remove(cachedTitle)
+                consumedResolverNames.add(cachedTitle)
             }
             if (rawKey != null) {
                 decodedKeys.add(rawKey)
@@ -282,10 +307,19 @@ internal class SkillScanRowTracker {
                 } else {
                     null
                 }
-            currentFrameSlots.add(FrameSlot.Obtained(cachedTitle, rawKey, isOverlapRetry, isOverlapRetry, assignedPosition))
+            currentFrameSlots.add(FrameSlot.Obtained(cachedTitle, rawKey, isOverlapRetry, isOverlapRetry, assignedPosition, consumedAtRecord = true))
         } else if (cachedTitle != null) {
             if (cachedTitle in decodedKeys) {
-                currentFrameSlots.add(FrameSlot.Decoded(canonicalToDecodedName[cachedTitle] ?: cachedTitle, rawKey, isOverlapRetry, isOverlapRetry, null))
+                currentFrameSlots.add(
+                    FrameSlot.Decoded(
+                        canonicalToDecodedName[cachedTitle] ?: cachedTitle,
+                        rawKey,
+                        isOverlapRetry,
+                        isOverlapRetry,
+                        null,
+                        consumedAtRecord = true,
+                    ),
+                )
                 return
             }
             val alreadyFailed = cachedTitle in failedNames || (rawKey != null && rawKey in failedNamedRawKeys)
@@ -327,7 +361,7 @@ internal class SkillScanRowTracker {
     }
 
     private fun isSlotConsumed(index: Int, slot: FrameSlot, consumedFrameIndices: Set<Int>): Boolean {
-        if (index in consumedFrameIndices) return true
+        if (slot.consumedAtRecord || index in consumedFrameIndices) return true
         val name =
             when (slot) {
                 is FrameSlot.Decoded -> slot.name

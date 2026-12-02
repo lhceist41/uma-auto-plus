@@ -1496,6 +1496,48 @@ class SkillPlanPurchasingTest {
             crossFrameReplay.record("B", "B")
             crossFrameReplay.endFrame()
             assertEquals(0, crossFrameReplay.unresolvedCount)
+
+            // Resolving a named failure Y in record() consumes Y so it cannot also clear adjacent unread x.
+            val namedFailureConsumesSlot = SkillScanRowTracker()
+            namedFailureConsumesSlot.record("A", "A")
+            namedFailureConsumesSlot.record(null, null)
+            namedFailureConsumesSlot.record("Y", null)
+            namedFailureConsumesSlot.record("B", "B")
+            namedFailureConsumesSlot.endFrame()
+            assertEquals(2, namedFailureConsumesSlot.unresolvedCount)
+            namedFailureConsumesSlot.record("A", "A")
+            namedFailureConsumesSlot.record("Y", "Y")
+            namedFailureConsumesSlot.record("B", "B")
+            namedFailureConsumesSlot.endFrame()
+            assertTrue(namedFailureConsumesSlot.unresolvedNamedTitles.isEmpty())
+            assertEquals(1, namedFailureConsumesSlot.unresolvedCount)
+            assertEquals(setOf(UnnamedRowSignature(1, "A", null)), namedFailureConsumesSlot.unresolvedUnnamedRows)
+
+            // Obtained rows (whether resolving a named failure or already obtained) are also consumed and cannot clear unread x.
+            val obtainedNamedConsumesSlot = SkillScanRowTracker()
+            obtainedNamedConsumesSlot.record("A", "A")
+            obtainedNamedConsumesSlot.record(null, null)
+            obtainedNamedConsumesSlot.record("Y", null)
+            obtainedNamedConsumesSlot.record("B", "B")
+            obtainedNamedConsumesSlot.endFrame()
+            obtainedNamedConsumesSlot.record("A", "A")
+            obtainedNamedConsumesSlot.record("Y", null, isObtained = true)
+            obtainedNamedConsumesSlot.record("B", "B")
+            obtainedNamedConsumesSlot.endFrame()
+            assertTrue(obtainedNamedConsumesSlot.unresolvedNamedTitles.isEmpty())
+            assertEquals(1, obtainedNamedConsumesSlot.unresolvedCount)
+
+            val obtainedRowConsumesSlot = SkillScanRowTracker()
+            obtainedRowConsumesSlot.record("A", "A")
+            obtainedRowConsumesSlot.record(null, null)
+            obtainedRowConsumesSlot.record(null, null, isObtained = true)
+            obtainedRowConsumesSlot.record("B", "B")
+            obtainedRowConsumesSlot.endFrame()
+            obtainedRowConsumesSlot.record("A", "A")
+            obtainedRowConsumesSlot.record(null, null, isObtained = true)
+            obtainedRowConsumesSlot.record("B", "B")
+            obtainedRowConsumesSlot.endFrame()
+            assertEquals(1, obtainedRowConsumesSlot.unresolvedCount)
         }
 
         @Test
