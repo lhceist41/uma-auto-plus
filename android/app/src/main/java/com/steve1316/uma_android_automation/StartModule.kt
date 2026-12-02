@@ -1155,80 +1155,102 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         promise.resolve(DebugTestGate.revoke(launchId))
     }
 
-    @ReactMethod
-    fun start(launchId: String) {
+    @PublishedApi
+    internal fun logStartError(message: String, t: Throwable) {
+        Log.e(TAG, message, t)
+    }
+
+    /**
+     * Activates [DebugTestGate] for [launchId] and runs [launch] when [checkReady] passes,
+     * cancelling the pending gate on not-ready or any unexpected startup failure.
+     */
+    internal inline fun runGuardedStart(
+        launchId: String,
+        checkReady: () -> Boolean,
+        launch: () -> Unit,
+    ): Boolean {
         try {
             DebugTestGate.start(launchId)
         } catch (e: Exception) {
-            Log.e(TAG, "[DEBUG-TEST] Launch request rejected", e)
-            return
+            logStartError("[DEBUG-TEST] Launch request rejected", e)
+            return false
         }
-        try {
-            if (readyCheck()) {
-                // Initialize SQLite settings.
-                Log.d(TAG, "Starting SQLite settings initialization...")
-
-                // Check if the database file exists.
-                val dbFile = File(context.filesDir, "SQLite/settings.db")
-                Log.d(TAG, "Database file path: ${dbFile.absolutePath}")
-                Log.d(TAG, "Database file exists: ${dbFile.exists()}")
-                Log.d(TAG, "Database file can read: ${dbFile.canRead()}")
-                Log.d(TAG, "Database file size: ${if (dbFile.exists()) dbFile.length() else "N/A"} bytes")
-
-                // List the contents of the files directory to see what's actually there.
-                val filesDir = context.filesDir
-                Log.d(TAG, "Files directory: ${filesDir.absolutePath}")
-                val files = filesDir.listFiles()
-                if (files != null) {
-                    Log.d(TAG, "Files in files directory:")
-                    for (file in files) {
-                        Log.d(TAG, "  - ${file.name} (${if (file.isDirectory) "dir" else "file"})")
-                    }
-                }
-
-                // Check if SQLite subdirectory exists.
-                val sqliteDir = File(context.filesDir, "SQLite")
-                Log.d(TAG, "SQLite directory exists: ${sqliteDir.exists()}")
-                if (sqliteDir.exists()) {
-                    val sqliteFiles = sqliteDir.listFiles()
-                    if (sqliteFiles != null) {
-                        Log.d(TAG, "Files in SQLite directory:")
-                        for (file in sqliteFiles) {
-                            Log.d(TAG, "  - ${file.name} (${file.length()} bytes)")
-                        }
-                    }
-                }
-
-                // Before the foundation's settings helper opens the file: its default error handler
-                // deletes a corrupt database outright. Repair only ever happens at process start.
-                if (!SettingsDatabase.checkBeforeStart(context)) {
-                    refuseStartForDatabase()
-                    DebugTestGate.cancel()
-                    return
-                }
-
-                // Initialize the SettingsHelper's connection to the SQLite database.
-                // This is required to correctly fetch the flag for enabling the Remote Log Viewer.
-                if (!SettingsHelper.isAvailable()) {
-                    SettingsHelper.initialize(context)
-                }
-
-                // Start the remote log stream server if enabled in settings.
-                val enableRemoteLogViewer = SettingsHelper.getBooleanSetting("debug", "enableRemoteLogViewer", false)
-                Log.d(TAG, "Able to start Remote Log Viewer in start(): $enableRemoteLogViewer")
-                StatusBoard.reset()
-                if (enableRemoteLogViewer) {
-                    val port = SettingsHelper.getIntSetting("debug", "remoteLogViewerPort", 9000)
-                    LogStreamServer.start(context, port)
-                }
-
-                startProjection()
+        return try {
+            if (checkReady()) {
+                launch()
+                true
             } else {
                 DebugTestGate.cancel()
+                false
             }
         } catch (t: Throwable) {
             DebugTestGate.cancel()
-            Log.e(TAG, "[START] Start aborted due to unexpected error.", t)
+            logStartError("[START] Start aborted due to unexpected error.", t)
+            false
+        }
+    }
+
+    @ReactMethod
+    fun start(launchId: String) {
+        runGuardedStart(launchId, checkReady = { readyCheck() }) {
+            // Initialize SQLite settings.
+            Log.d(TAG, "Starting SQLite settings initialization...")
+
+            // Check if the database file exists.
+            val dbFile = File(context.filesDir, "SQLite/settings.db")
+            Log.d(TAG, "Database file path: ${dbFile.absolutePath}")
+            Log.d(TAG, "Database file exists: ${dbFile.exists()}")
+            Log.d(TAG, "Database file can read: ${dbFile.canRead()}")
+            Log.d(TAG, "Database file size: ${if (dbFile.exists()) dbFile.length() else "N/A"} bytes")
+
+            // List the contents of the files directory to see what's actually there.
+            val filesDir = context.filesDir
+            Log.d(TAG, "Files directory: ${filesDir.absolutePath}")
+            val files = filesDir.listFiles()
+            if (files != null) {
+                Log.d(TAG, "Files in files directory:")
+                for (file in files) {
+                    Log.d(TAG, "  - ${file.name} (${if (file.isDirectory) "dir" else "file"})")
+                }
+            }
+
+            // Check if SQLite subdirectory exists.
+            val sqliteDir = File(context.filesDir, "SQLite")
+            Log.d(TAG, "SQLite directory exists: ${sqliteDir.exists()}")
+            if (sqliteDir.exists()) {
+                val sqliteFiles = sqliteDir.listFiles()
+                if (sqliteFiles != null) {
+                    Log.d(TAG, "Files in SQLite directory:")
+                    for (file in sqliteFiles) {
+                        Log.d(TAG, "  - ${file.name} (${file.length()} bytes)")
+                    }
+                }
+            }
+
+            // Before the foundation's settings helper opens the file: its default error handler
+            // deletes a corrupt database outright. Repair only ever happens at process start.
+            if (!SettingsDatabase.checkBeforeStart(context)) {
+                refuseStartForDatabase()
+                DebugTestGate.cancel()
+                return
+            }
+
+            // Initialize the SettingsHelper's connection to the SQLite database.
+            // This is required to correctly fetch the flag for enabling the Remote Log Viewer.
+            if (!SettingsHelper.isAvailable()) {
+                SettingsHelper.initialize(context)
+            }
+
+            // Start the remote log stream server if enabled in settings.
+            val enableRemoteLogViewer = SettingsHelper.getBooleanSetting("debug", "enableRemoteLogViewer", false)
+            Log.d(TAG, "Able to start Remote Log Viewer in start(): $enableRemoteLogViewer")
+            StatusBoard.reset()
+            if (enableRemoteLogViewer) {
+                val port = SettingsHelper.getIntSetting("debug", "remoteLogViewerPort", 9000)
+                LogStreamServer.start(context, port)
+            }
+
+            startProjection()
         }
     }
 

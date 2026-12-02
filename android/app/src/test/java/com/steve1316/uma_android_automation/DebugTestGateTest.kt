@@ -89,8 +89,80 @@ class DebugTestGateTest {
             val end = startModule.indexOf("private fun refuseStartForDatabase()", start)
             assertTrue(start >= 0 && end > start, "Could not locate start(launchId) in StartModule.kt")
             val body = startModule.substring(start, end)
-            assertTrue(body.contains("catch (t: Throwable)"), "start() must catch startup errors and release DebugTestGate:\n$body")
-            assertTrue(body.contains("DebugTestGate.cancel()"), "start() must cancel DebugTestGate on error:\n$body")
+            assertTrue(body.contains("runGuardedStart("), "start() must delegate to runGuardedStart:\n$body")
+
+            val payload =
+                org.json.JSONObject()
+                    .put("key", org.json.JSONObject.NULL)
+                    .put("scenario", "URA Finale")
+                    .put("veteranRosterScanLimit", 0)
+                    .put("veteranRosterScanEvidence", false)
+                    .put("veteranInspirationScanLimit", 0)
+                    .put("veteranInspirationScanStartIndex", 0)
+                    .toString()
+            val module =
+                StartModule(
+                    object : com.facebook.react.bridge.BridgeReactContext(
+                        object : android.content.ContextWrapper(null) {
+                            override fun getApplicationContext(): android.content.Context = this
+                        },
+                    ) {
+                        override fun getApplicationContext(): android.content.Context = this
+                    },
+                )
+            try {
+                DebugTestGate.cancel()
+                DebugTestGate.finish()
+
+                // A throw inside the launch body cancels the pending gate so the next Start succeeds.
+                val firstToken = DebugTestGate.prepare(payload)
+                val firstOk =
+                    module.runGuardedStart(
+                        launchId = firstToken,
+                        checkReady = { true },
+                        launch = { throw IllegalStateException("startup step failed") },
+                    )
+                assertEquals(false, firstOk)
+                assertEquals(false, DebugTestGate.isPending())
+
+                // A throw inside readyCheck also cancels the pending gate.
+                val secondToken = DebugTestGate.prepare(payload)
+                val secondOk =
+                    module.runGuardedStart(
+                        launchId = secondToken,
+                        checkReady = { throw IllegalStateException("readyCheck failed") },
+                        launch = { },
+                    )
+                assertEquals(false, secondOk)
+                assertEquals(false, DebugTestGate.isPending())
+
+                // A false readyCheck cancels the pending gate without throwing.
+                val thirdToken = DebugTestGate.prepare(payload)
+                val thirdOk =
+                    module.runGuardedStart(
+                        launchId = thirdToken,
+                        checkReady = { false },
+                        launch = { },
+                    )
+                assertEquals(false, thirdOk)
+                assertEquals(false, DebugTestGate.isPending())
+
+                // A healthy run keeps the gate pending for the overlay button to consume.
+                val fourthToken = DebugTestGate.prepare(payload)
+                var launched = false
+                val fourthOk =
+                    module.runGuardedStart(
+                        launchId = fourthToken,
+                        checkReady = { true },
+                        launch = { launched = true },
+                    )
+                assertEquals(true, fourthOk)
+                assertEquals(true, launched)
+                assertEquals(true, DebugTestGate.isPending())
+            } finally {
+                DebugTestGate.cancel()
+                DebugTestGate.finish()
+            }
         }
 
         @Test
