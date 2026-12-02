@@ -28,6 +28,7 @@ import com.steve1316.uma_android_automation.types.TrackDistance
 import com.steve1316.uma_android_automation.types.TrackSurface
 import com.steve1316.uma_android_automation.types.Trainee
 import com.steve1316.uma_android_automation.types.UnnamedRowSignature
+import com.steve1316.uma_android_automation.types.formatWaiverCandidateLog
 import com.steve1316.uma_android_automation.types.isObtainedOnlySkillRow
 import com.steve1316.uma_android_automation.types.isSkillScanComplete
 import com.steve1316.uma_android_automation.utils.ScanTermination
@@ -811,6 +812,9 @@ class SkillPlanPurchasingTest {
             assertTrue(parseBody.contains("lastScanWaivedUnnamedRow = null"))
             assertTrue(parseBody.contains("shouldRetryOverlap ="))
             assertTrue(parseBody.contains("onFrameEnd = { rowTracker.endFrame() }"))
+            assertTrue(parseBody.contains("val waiverCandidate = rowTracker.waiverCandidateUnnamedRow(lastScanTermination)"))
+            assertTrue(parseBody.contains("if (scanHistory != null && waiverCandidate != null)"))
+            assertTrue(parseBody.contains("formatWaiverCandidateLog(waiverCandidate, waived = waivedRow != null)"))
             assertTrue(parseBody.contains("rowTracker.persistentWaivedUnnamedRow(lastScanTermination, priorConsistent)"))
             assertTrue(parseBody.contains("rowTracker.effectiveUnresolvedCount(lastScanTermination, priorConsistent)"))
             assertTrue(parseBody.contains("is ScrollEntryOutcome.IgnoredObtained"))
@@ -1048,6 +1052,42 @@ class SkillPlanPurchasingTest {
             assertNull(secondTwoWaived)
             assertEquals(2, secondTwoEff)
             assertFalse(isSkillScanComplete(ScanTermination.COMPLETE, secondTwoEff))
+
+            // Single unnamed failure on a complete scan yields a waiver candidate with position and both neighbours;
+            // partial scans, multiple unnamed failures, named failures, or zero decoded rows yield null.
+            val candidateTracker = SkillScanRowTracker()
+            candidateTracker.record(null, null)
+            candidateTracker.record("Professor of Curvature", "Professor of Curvature")
+            candidateTracker.endFrame()
+            val singleCandidate = candidateTracker.waiverCandidateUnnamedRow(ScanTermination.COMPLETE)
+            assertEquals(UnnamedRowSignature(0, leftAnchor = null, rightAnchor = "Professor of Curvature"), singleCandidate)
+            assertNull(candidateTracker.waiverCandidateUnnamedRow(ScanTermination.TIMED_OUT_PARTIAL))
+            assertEquals(
+                "[SKILLS] Skill scan waiver candidate: pos=0 (neighbours: left=top, right=Professor of Curvature, waived=false).",
+                formatWaiverCandidateLog(singleCandidate!!, waived = false),
+            )
+            assertEquals(
+                "[SKILLS] Skill scan waiver candidate: pos=0 (neighbours: left=top, right=Professor of Curvature, waived=true).",
+                formatWaiverCandidateLog(singleCandidate, waived = true),
+            )
+            assertEquals(
+                "[SKILLS] Skill scan waiver candidate: pos=2 (neighbours: left=Corner Adept ○, right=bottom, waived=false).",
+                formatWaiverCandidateLog(UnnamedRowSignature(2, leftAnchor = "Corner Adept ○", rightAnchor = null), waived = false),
+            )
+
+            val twoCandidateTracker = SkillScanRowTracker()
+            twoCandidateTracker.record(null, null)
+            twoCandidateTracker.record("Professor of Curvature", "Professor of Curvature")
+            twoCandidateTracker.record(null, null)
+            twoCandidateTracker.endFrame()
+            assertNull(twoCandidateTracker.waiverCandidateUnnamedRow(ScanTermination.COMPLETE))
+
+            val namedPlusUnnamed = SkillScanRowTracker()
+            namedPlusUnnamed.record("Corner Adept ○", null)
+            namedPlusUnnamed.record(null, null)
+            namedPlusUnnamed.record("Professor of Curvature", "Professor of Curvature")
+            namedPlusUnnamed.endFrame()
+            assertNull(namedPlusUnnamed.waiverCandidateUnnamedRow(ScanTermination.COMPLETE))
 
             // (b) A different right or left neighbour at the same list position across scans does not qualify for waiver.
             val neighborChangeHistory = SkillScanUnnamedHistory()

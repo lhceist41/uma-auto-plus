@@ -455,15 +455,19 @@ internal class SkillScanRowTracker {
         }
     }
 
+    /** Single unresolved unnamed row in a complete scan where every other row decoded cleanly, or null. */
+    fun waiverCandidateUnnamedRow(termination: ScanTermination): UnnamedRowSignature? {
+        if (!termination.isComplete() || decodedCount <= 0 || unresolvedNamedTitles.isNotEmpty()) return null
+        val currentUnnamed = unresolvedUnnamedRows
+        return if (currentUnnamed.size == 1) currentUnnamed.single() else null
+    }
+
     fun persistentWaivedUnnamedRow(
         termination: ScanTermination,
         priorConsistentUnnamedRows: Set<UnnamedRowSignature>,
     ): UnnamedRowSignature? {
-        if (!termination.isComplete() || decodedCount <= 0 || unresolvedNamedTitles.isNotEmpty()) return null
-        val currentUnnamed = unresolvedUnnamedRows
-        if (currentUnnamed.size != 1 || priorConsistentUnnamedRows.isEmpty()) return null
-        val single = currentUnnamed.single()
-        return single.takeIf { it in priorConsistentUnnamedRows }
+        if (priorConsistentUnnamedRows.isEmpty()) return null
+        return waiverCandidateUnnamedRow(termination)?.takeIf { it in priorConsistentUnnamedRows }
     }
 
     fun effectiveUnresolvedCount(
@@ -485,6 +489,13 @@ internal fun isSkillScanComplete(termination: ScanTermination, skippedRowCount: 
 /** Trust the Obtained pill only when no Skill Up button was found on that row. */
 internal fun isObtainedOnlySkillRow(hasSkillUp: Boolean, hasObtainedPill: Boolean): Boolean =
     hasObtainedPill && !hasSkillUp
+
+/** Formats the per-complete-planning-scan `[SKILLS]` log line for a single unnamed waiver candidate. */
+internal fun formatWaiverCandidateLog(candidate: UnnamedRowSignature, waived: Boolean): String {
+    val leftDesc = candidate.leftAnchor ?: "top"
+    val rightDesc = candidate.rightAnchor ?: "bottom"
+    return "[SKILLS] Skill scan waiver candidate: pos=${candidate.listPosition} (neighbours: left=$leftDesc, right=$rightDesc, waived=$waived)."
+}
 
 private val TIER_GLYPHS = listOf(" ×", " ○", " ◎")
 
@@ -1650,6 +1661,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
         rowTracker.endFrame()
         lastScanTermination = list.lastTermination
         val priorConsistent = scanHistory?.priorConsistentUnnamedRows ?: emptySet()
+        val waiverCandidate = rowTracker.waiverCandidateUnnamedRow(lastScanTermination)
         val waivedRow = rowTracker.persistentWaivedUnnamedRow(lastScanTermination, priorConsistent)
         lastScanWaivedUnnamedRow = waivedRow
         lastScanSkippedRowCount = rowTracker.effectiveUnresolvedCount(lastScanTermination, priorConsistent)
@@ -1658,6 +1670,9 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
             if (scanHistory?.shouldLogObtainedPosition(pos) == true) {
                 MessageLog.i(TAG, "[SKILLS] Ignoring unreadable already-obtained skill row at list position $pos.")
             }
+        }
+        if (scanHistory != null && waiverCandidate != null) {
+            MessageLog.i(TAG, formatWaiverCandidateLog(waiverCandidate, waived = waivedRow != null))
         }
         if (waivedRow != null && scanHistory?.shouldLogPersistentRow(waivedRow) == true) {
             val leftDesc = waivedRow.leftAnchor ?: "top"
