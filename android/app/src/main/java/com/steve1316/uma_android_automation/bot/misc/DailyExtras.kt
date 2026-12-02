@@ -53,7 +53,9 @@ import com.steve1316.uma_android_automation.components.LabelItemRequestSelectPro
 import com.steve1316.uma_android_automation.components.LabelMissionsHeader
 import com.steve1316.uma_android_automation.components.LabelPresentsHeader
 import com.steve1316.uma_android_automation.components.LabelRewardsCollectedHeader
+import com.steve1316.uma_android_automation.utils.ScreenBand
 import com.steve1316.uma_android_automation.utils.editDistance
+import com.steve1316.uma_android_automation.utils.gameY
 import com.steve1316.uma_android_automation.utils.swipeCanonical
 import org.opencv.core.Point
 
@@ -267,6 +269,8 @@ internal fun saleTotalProblem(total: Int?, balance: Int?): String? =
 internal enum class ExtrasScreen {
     HOME,
     CLUB,
+    /** The monthly "CLUB RANKING RESULTS!" full-screen popup shown on the first Club visit of a new month. */
+    CLUB_RANKING_RESULTS,
     ITEM_REQUEST_ENDED,
     ITEM_REQUEST_PICKER,
 
@@ -325,6 +329,9 @@ internal enum class ExtrasTarget {
     SELECT_ALL,
     RESET,
     EXCHANGE,
+
+    /** The green bottom-centre Close button on the monthly "CLUB RANKING RESULTS!" popup (never Rewards). */
+    CLUB_RANKING_CLOSE,
 
     /** The ">>" of the game's login reward screens after the daily reset. */
     SKIP,
@@ -491,7 +498,13 @@ internal class DailyExtras(
 
     private fun club(): String {
         if (!pressOnHome(ExtrasTarget.CLUB_BUTTON)) return "Club button not found"
-        if (awaitScreen(ExtrasScreen.CLUB, polls = 20) != ExtrasScreen.CLUB) return "Club screen did not appear"
+        var screen = awaitAny(ExtrasScreen.CLUB, ExtrasScreen.CLUB_RANKING_RESULTS, polls = 20)
+        if (screen == ExtrasScreen.CLUB_RANKING_RESULTS) {
+            log("Club ranking results popup appeared; closing it.")
+            if (!device.press(ExtrasTarget.CLUB_RANKING_CLOSE)) return "Club ranking results popup did not close"
+            screen = awaitScreen(ExtrasScreen.CLUB, polls = 20)
+        }
+        if (screen != ExtrasScreen.CLUB) return "Club screen did not appear"
         // A finished request shows its result first; closing it frees the slot, then the button opens the picker.
         // An unrecognised request may be an expired one whose label was missed: closing collects it, so reopen once.
         var ended = false
@@ -619,6 +632,7 @@ internal class DailyExtras(
             val pressed =
                 when (screen) {
                     ExtrasScreen.CLUB -> device.press(ExtrasTarget.HOME_TAB)
+                    ExtrasScreen.CLUB_RANKING_RESULTS -> device.press(ExtrasTarget.CLUB_RANKING_CLOSE)
                     ExtrasScreen.MISSIONS, ExtrasScreen.SHOP_MENU, ExtrasScreen.DAILY_SALES -> device.press(ExtrasTarget.BACK)
                     ExtrasScreen.CONFIRM_REQUEST, ExtrasScreen.ITEM_REQUEST_PICKER, ExtrasScreen.SPENDING_DIALOG, ExtrasScreen.CONFIRM_EXCHANGE -> device.press(ExtrasTarget.CANCEL)
                     ExtrasScreen.ITEM_REQUEST_TOO_SOON -> device.press(ExtrasTarget.OK)
@@ -731,6 +745,21 @@ internal fun extrasDialogScreen(title: String?): ExtrasScreen? =
         else -> null
     }
 
+/** Measured on 1080x1920 frames: the green Close button at the bottom centre of the monthly Club Ranking Results popup. */
+private const val CLUB_RANKING_CLOSE_X = 540.0
+private const val CLUB_RANKING_CLOSE_Y = 1765.0
+
+/** Matches OCR of the monthly "CLUB RANKING RESULTS!" popup header while rejecting plain Club, Rewards, or Race Results text. */
+internal fun isClubRankingResultsTitle(ocr: String): Boolean {
+    val clean = ocr.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
+    if (clean.isEmpty()) return false
+    if (clean.replace(" ", "").contains("clubranking")) return true
+    val words = clean.split(" ")
+    val hasClub = words.any { it == "club" || (it.length in 3..5 && editDistance(it, "club") <= 1) }
+    val hasRanking = words.any { it == "ranking" || (it.length in 6..8 && editDistance(it, "ranking") <= 1) }
+    return hasClub && hasRanking
+}
+
 /**
  * Classifies one frame for [DailyExtras]. Stop-on-sight dialogs win ahead of every screen label
  * because a Carat purchase, age check, or update prompt can sit over an open screen whose header
@@ -740,6 +769,7 @@ internal fun extrasScreenOf(
     dialogScreen: () -> ExtrasScreen?,
     shows: (ComponentInterface) -> Boolean,
     showsHomePresents: () -> Boolean = { shows(ButtonHomePresents) },
+    showsClubRankingPopup: () -> Boolean = { false },
 ): ExtrasScreen {
     val dialog = dialogScreen()
     if (dialog in EXTRAS_STOP_SCREENS) return dialog!!
@@ -756,7 +786,9 @@ internal fun extrasScreenOf(
         shows(LabelDailySalesPrompt) -> ExtrasScreen.DAILY_SALES
         shows(ButtonDailySales) -> ExtrasScreen.SHOP_MENU
         showsHomePresents() && shows(ButtonMenuBarHomeSelected) -> ExtrasScreen.HOME
-        else -> dialog ?: ExtrasScreen.UNKNOWN
+        dialog != null -> dialog
+        showsClubRankingPopup() -> ExtrasScreen.CLUB_RANKING_RESULTS
+        else -> ExtrasScreen.UNKNOWN
     }
 }
 
@@ -770,6 +802,7 @@ internal class GameExtrasDevice(private val game: Game) : ExtrasDevice {
             dialogScreen = { dialogScreen(bitmap) },
             shows = { bitmap.shows(it) },
             showsHomePresents = { ButtonHomePresents.check(imageUtils, sourceBitmap = bitmap, confidence = 0.9) },
+            showsClubRankingPopup = { isClubRankingResultsPopup(bitmap) },
         )
     }
 
@@ -777,6 +810,30 @@ internal class GameExtrasDevice(private val game: Game) : ExtrasDevice {
 
     /** Reads the dialog title quietly: most unknown frames are transitions, not dialogs. */
     private fun dialogScreen(bitmap: Bitmap): ExtrasScreen? = extrasDialogScreen(DialogUtils.getTitle(imageUtils, bitmap, logOnMiss = false))
+
+    /** Checks the upper title band for the monthly "CLUB RANKING RESULTS!" full-screen popup when no known template matched. */
+    private fun isClubRankingResultsPopup(bitmap: Bitmap): Boolean {
+        if (bitmap.width <= 0 || bitmap.height <= 0) return false
+        val top = gameY(100.0, ScreenBand.TOP, bitmap.width, bitmap.height).toInt().coerceIn(0, (bitmap.height - 1).coerceAtLeast(0))
+        val bottom = gameY(560.0, ScreenBand.DIALOG, bitmap.width, bitmap.height).toInt().coerceIn(top + 1, bitmap.height)
+        val left = (bitmap.width * 0.08).toInt()
+        val width = (bitmap.width * 0.84).toInt().coerceAtLeast(1)
+        val height = (bottom - top).coerceAtLeast(1)
+        val text =
+            imageUtils.performOCROnRegion(
+                bitmap,
+                left,
+                top,
+                width,
+                height,
+                useThreshold = false,
+                useGrayscale = false,
+                scale = 1.0,
+                ocrEngine = "mlkit",
+                debugName = "club_ranking_results_title",
+            )
+        return isClubRankingResultsTitle(text)
+    }
 
     override fun press(target: ExtrasTarget): Boolean {
         val clicked =
@@ -801,6 +858,13 @@ internal class GameExtrasDevice(private val game: Game) : ExtrasDevice {
                 ExtrasTarget.SELECT_ALL -> ButtonSelectAll.click(imageUtils)
                 ExtrasTarget.RESET -> ButtonDailySalesReset.click(imageUtils)
                 ExtrasTarget.EXCHANGE -> ButtonExchange.click(imageUtils)
+                ExtrasTarget.CLUB_RANKING_CLOSE -> {
+                    val bitmap = imageUtils.getSourceBitmap()
+                    val x = bitmap.width * (CLUB_RANKING_CLOSE_X / 1080.0)
+                    val y = gameY(CLUB_RANKING_CLOSE_Y, ScreenBand.BOTTOM, bitmap.width, bitmap.height)
+                    game.tapCoordinate(x, y, "club_ranking_close")
+                    true
+                }
                 ExtrasTarget.SKIP -> ButtonSkip.click(imageUtils)
             }
         if (clicked) game.wait(1.0)

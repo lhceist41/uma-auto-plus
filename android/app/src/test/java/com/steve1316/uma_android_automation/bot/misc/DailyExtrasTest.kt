@@ -2,6 +2,7 @@ package com.steve1316.uma_android_automation.bot.misc
 
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.AGE_CONFIRMATION_PROMPT
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.CLUB
+import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.CLUB_RANKING_RESULTS
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.CONFIRM_EXCHANGE
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.CONFIRM_REQUEST
 import com.steve1316.uma_android_automation.bot.misc.ExtrasScreen.DAILY_SALES
@@ -25,6 +26,7 @@ import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.BACK
 import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.CANCEL
 import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.CLOSE
 import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.CLUB_BUTTON
+import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.CLUB_RANKING_CLOSE
 import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.COLLECT_ALL
 import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.CONFIRM
 import com.steve1316.uma_android_automation.bot.misc.ExtrasTarget.DAILY_SALES_BANNER
@@ -127,6 +129,9 @@ private class FakeGame(
     val errorAfter: ExtrasTarget? = null,
     /** After the first Home tab press on Club, the game takes this long to reach Home; until then the tab does not match. */
     val homeTabLagMs: Long = 0,
+    /** Shows the monthly "CLUB RANKING RESULTS!" popup on entering Club; dismissed once by CLUB_RANKING_CLOSE unless [clubRankingPopupStuck]. */
+    var clubRankingPopup: Boolean = false,
+    val clubRankingPopupStuck: Boolean = false,
 ) : ExtrasDevice {
     val taps = mutableListOf<ExtrasTarget>()
     var requested: String? = null
@@ -188,7 +193,8 @@ private class FakeGame(
 
     private fun transition(target: ExtrasTarget): ExtrasScreen? =
         when (screen to target) {
-            HOME to CLUB_BUTTON -> CLUB
+            HOME to CLUB_BUTTON -> if (clubRankingPopup) CLUB_RANKING_RESULTS else CLUB
+            CLUB_RANKING_RESULTS to CLUB_RANKING_CLOSE -> if (clubRankingPopupStuck) CLUB_RANKING_RESULTS else CLUB.also { clubRankingPopup = false }
             HOME to MISSIONS_BUTTON -> MISSIONS.also { tab = openTab }
             HOME to PRESENTS_BUTTON -> PRESENTS
             CLUB to HOME_TAB -> HOME
@@ -1326,5 +1332,79 @@ class DailyExtrasTest {
         assertEquals(108_000, parseMonies("108,000"))
         assertNull(parseMonies(""))
         assertNull(parseMonies("Monies"))
+    }
+
+    @Test
+    fun `Club Ranking Results title is recognised through OCR slips and rejects unrelated text`() {
+        for (good in listOf("CLUB RANKING RESULTS!", "CLUB RANKING\nRESULTS", "Club Ranking Results", "CLU8 RANKING RESULTS", "CLUB RANK1NG RESULTS!")) {
+            assertTrue(isClubRankingResultsTitle(good), good)
+        }
+        for (bad in listOf("", "Club", "Rewards", "Club Rewards", "Rank 1234", "Race Results", "Ranking")) {
+            assertFalse(isClubRankingResultsTitle(bad), bad)
+        }
+    }
+
+    @Test
+    fun `extrasScreenOf detects Club Ranking Results only when no stop dialog or known screen matched`() {
+        var popupChecked = false
+        assertEquals(
+            CLUB_RANKING_RESULTS,
+            extrasScreenOf(
+                dialogScreen = { null },
+                shows = { false },
+                showsClubRankingPopup = { popupChecked = true; true },
+            ),
+        )
+        assertTrue(popupChecked)
+
+        // Normal Club screen must not invoke the popup OCR fallback.
+        popupChecked = false
+        assertEquals(
+            CLUB,
+            extrasScreenOf(
+                dialogScreen = { null },
+                shows = { it == LabelClubMenu },
+                showsClubRankingPopup = { popupChecked = true; true },
+            ),
+        )
+        assertFalse(popupChecked)
+
+        // Stop-on-sight dialogs still win over the Club Ranking Results popup.
+        popupChecked = false
+        assertEquals(
+            PURCHASE_CARATS_PROMPT,
+            extrasScreenOf(
+                dialogScreen = { PURCHASE_CARATS_PROMPT },
+                shows = { false },
+                showsClubRankingPopup = { popupChecked = true; true },
+            ),
+        )
+        assertFalse(popupChecked)
+    }
+
+    @Test
+    fun `monthly Club Ranking Results popup is closed once while waiting for Club and the request completes`() {
+        val game = FakeGame(clubRankingPopup = true)
+        val logs = mutableListOf<String>()
+        val notes = DailyExtras(game, collectRewards = false, clubRequest = true, requestItem = "Dirt Racing Shoes") { logs += it }.run()
+        assertEquals(listOf("Club: requested Dirt Racing Shoes"), notes)
+        assertEquals("Dirt Racing Shoes", game.requested)
+        assertEquals(1, game.taps.count { it == CLUB_RANKING_CLOSE })
+        assertEquals(listOf(CLUB_BUTTON, CLUB_RANKING_CLOSE, ITEM_REQUEST_BUTTON, CONFIRM, HOME_TAB), game.taps)
+        assertTrue(logs.any { it.contains("Club ranking results popup appeared") }, logs.toString())
+        assertEquals(HOME, game.screen)
+    }
+
+    @Test
+    fun `a Club Ranking Results popup that never clears is tapped only once during the Club wait`() {
+        val game = FakeGame(clubRankingPopup = true, clubRankingPopupStuck = true)
+        val notes = DailyExtras(game, collectRewards = false, clubRequest = true, requestItem = "Dirt Racing Shoes", clockMs = { game.elapsedMs }).run()
+        assertEquals(listOf("Club: Club screen did not appear; could not get back to Home, stopped"), notes)
+        assertNull(game.requested)
+        assertFalse(CONFIRM in game.taps)
+        assertEquals(CLUB_BUTTON, game.taps.first())
+        assertEquals(CLUB_RANKING_CLOSE, game.taps[1])
+        // One tap during club()'s wait plus at most BACK_HOME_ROUNDS during backToHome().
+        assertEquals(1 + DailyExtras.BACK_HOME_ROUNDS, game.taps.count { it == CLUB_RANKING_CLOSE })
     }
 }
