@@ -136,6 +136,7 @@ internal class SkillScanRowTracker {
         var leftAnchor: String? = null,
         var rightAnchor: String? = null,
         var resolved: Boolean = false,
+        var seenBuyable: Boolean = false,
     ) {
         fun signature(): UnnamedRowSignature = UnnamedRowSignature(listPosition, leftAnchor, rightAnchor)
     }
@@ -196,6 +197,8 @@ internal class SkillScanRowTracker {
     private val canonicalToDecodedName: MutableMap<String, String> = mutableMapOf()
     private val failedNames: MutableSet<String> = mutableSetOf()
     private val failedNamedRawKeys: MutableSet<String> = mutableSetOf()
+    private val buyableFailedNames: MutableSet<String> = mutableSetOf()
+    private val buyableFailedRawKeys: MutableSet<String> = mutableSetOf()
     private val consumedResolverNames: MutableSet<String> = mutableSetOf()
     private val unnamedFailures: MutableList<UnnamedFailure> = mutableListOf()
     private val currentFrameSlots: MutableList<FrameSlot> = mutableListOf()
@@ -246,6 +249,7 @@ internal class SkillScanRowTracker {
         isObtained: Boolean = false,
         rawKey: String? = null,
         isOverlapRetry: Boolean = false,
+        hasSkillUp: Boolean = false,
     ) {
         if (decodedName != null) {
             val alreadySeen = decodedName in decodedNames
@@ -266,8 +270,15 @@ internal class SkillScanRowTracker {
                 rawKeyToDecodedName[rawKey] = decodedName
             }
             failedNames.remove(decodedName)
-            if (cachedTitle != null) failedNames.remove(cachedTitle)
-            if (rawKey != null) failedNamedRawKeys.remove(rawKey)
+            buyableFailedNames.remove(decodedName)
+            if (cachedTitle != null) {
+                failedNames.remove(cachedTitle)
+                buyableFailedNames.remove(cachedTitle)
+            }
+            if (rawKey != null) {
+                failedNamedRawKeys.remove(rawKey)
+                buyableFailedRawKeys.remove(rawKey)
+            }
             if (resolvedNamedFailure) {
                 consumedResolverNames.add(decodedName)
                 if (cachedTitle != null) consumedResolverNames.add(cachedTitle)
@@ -284,24 +295,32 @@ internal class SkillScanRowTracker {
                 ),
             )
         } else if (isObtained) {
+            val blockedByBuyableFailure =
+                (cachedTitle != null && cachedTitle in buyableFailedNames) ||
+                    (rawKey != null && rawKey in buyableFailedRawKeys)
             val resolvedNamedFailure =
-                (cachedTitle != null && cachedTitle in failedNames) ||
-                    (rawKey != null && rawKey in failedNamedRawKeys)
+                !blockedByBuyableFailure &&
+                    ((cachedTitle != null && cachedTitle in failedNames) ||
+                        (rawKey != null && rawKey in failedNamedRawKeys))
             val alreadyCounted =
-                resolvedNamedFailure ||
+                blockedByBuyableFailure ||
+                    resolvedNamedFailure ||
                     (cachedTitle != null && cachedTitle in decodedKeys) ||
                     (rawKey != null && rawKey in decodedKeys)
             val canResolveOwnOverlap =
-                isOverlapRetry &&
+                !blockedByBuyableFailure &&
+                    isOverlapRetry &&
                     !alreadyCounted &&
                     (cachedTitle == null || cachedTitle !in consumedResolverNames)
             val pos = nextListPosition
             if (cachedTitle != null) {
-                decodedKeys.add(cachedTitle)
-                failedNames.remove(cachedTitle)
                 consumedResolverNames.add(cachedTitle)
+                if (!blockedByBuyableFailure) {
+                    decodedKeys.add(cachedTitle)
+                    failedNames.remove(cachedTitle)
+                }
             }
-            if (rawKey != null) {
+            if (rawKey != null && !blockedByBuyableFailure) {
                 decodedKeys.add(rawKey)
                 failedNamedRawKeys.remove(rawKey)
             }
@@ -340,10 +359,14 @@ internal class SkillScanRowTracker {
             val alreadyFailed = cachedTitle in failedNames || (rawKey != null && rawKey in failedNamedRawKeys)
             failedNames.add(cachedTitle)
             if (rawKey != null) failedNamedRawKeys.add(rawKey)
+            if (hasSkillUp) {
+                buyableFailedNames.add(cachedTitle)
+                if (rawKey != null) buyableFailedRawKeys.add(rawKey)
+            }
             val assignedPosition = if (!isOverlapRetry && !alreadyFailed) nextListPosition++ else null
             currentFrameSlots.add(FrameSlot.NamedFailed(cachedTitle, rawKey, isOverlapRetry, isOverlapRetry, assignedPosition))
         } else {
-            val failure = UnnamedFailure(listPosition = nextListPosition++, rawKey = rawKey)
+            val failure = UnnamedFailure(listPosition = nextListPosition++, rawKey = rawKey, seenBuyable = hasSkillUp)
             unnamedFailures.add(failure)
             currentFrameSlots.add(FrameSlot.UnnamedFailed(failure, isOverlapRetry))
         }
@@ -464,7 +487,7 @@ internal class SkillScanRowTracker {
                     val titleMatchesRawKey = slotTitle != null && rawKeyMatchesTitle(slotRawKey, slotTitle)
                     !prior.resolved &&
                         prior !in frameUnnamedSet &&
-                        !(allowOwnOverlapOnly && anchorlessSingletonPrior) &&
+                        !(allowOwnOverlapOnly && (anchorlessSingletonPrior || prior.seenBuyable)) &&
                         prior.rawKey == slotRawKey &&
                         anchorsCompatible &&
                         (sharedAnchor || bothAnchorlessInSameSlot || titleMatchesRawKey)
@@ -541,6 +564,7 @@ internal class SkillScanRowTracker {
             if (duplicate != null) {
                 if (candidate.leftAnchor != null) duplicate.leftAnchor = candidate.leftAnchor
                 if (candidate.rightAnchor != null) duplicate.rightAnchor = candidate.rightAnchor
+                if (candidate.seenBuyable) duplicate.seenBuyable = true
                 candidate.resolved = true
                 currentFrameSlots[i] = FrameSlot.UnnamedFailed(duplicate, slot.isOverlapRetry)
                 decrementPositionsAfter(initialFramePositions.getValue(candidate), frameUnnamedSet, initialFramePositions)
@@ -844,7 +868,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
     private sealed interface ScrollEntryOutcome {
         data class Decoded(val entry: SkillListEntry, val point: Point, val preUpgradeName: String?) : ScrollEntryOutcome
         data class IgnoredObtained(val canonicalTitle: String?) : ScrollEntryOutcome
-        data class Failed(val canonicalTitle: String?) : ScrollEntryOutcome
+        data class Failed(val canonicalTitle: String?, val hasSkillUp: Boolean = false) : ScrollEntryOutcome
     }
 
     /** Why the most recent [parseSkillListEntries] scroll pass ended. The finalization guard
@@ -1756,7 +1780,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
             if (game.debugMode) {
                 game.imageUtils.saveBitmap(entry.bitmap, "SkillList_${entry.index}")
             }
-            return ScrollEntryOutcome.Failed(cachedCanonicalTitle)
+            return ScrollEntryOutcome.Failed(cachedCanonicalTitle, hasSkillUp = false)
         }
 
         val bIsObtained: Boolean = isObtainedOnlySkillRow(hasSkillUp = skillUpLoc != null, hasObtainedPill = obtainedPillLoc != null)
@@ -1786,7 +1810,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
         val croppedSkillBox = game.imageUtils.createSafeBitmap(entry.bitmap, bboxSkillBox, "bboxSkillBox_${entry.index}")
         if (croppedSkillBox == null) {
             MessageLog.e(TAG, "[ERROR] onScrollListEntry:: createSafeBitmap for skillBoxBitmap returned null.")
-            return if (bIsObtained) ScrollEntryOutcome.IgnoredObtained(cachedCanonicalTitle) else ScrollEntryOutcome.Failed(cachedCanonicalTitle)
+            return if (bIsObtained) ScrollEntryOutcome.IgnoredObtained(cachedCanonicalTitle) else ScrollEntryOutcome.Failed(cachedCanonicalTitle, hasSkillUp = skillUpLoc != null)
         }
         if (game.debugMode) {
             game.imageUtils.saveBitmap(croppedSkillBox, filename = "bboxSkillBox_${entry.index}")
@@ -1797,7 +1821,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
         if (skillListEntry == null) {
             MessageLog.e(TAG, "[ERROR] onScrollListEntry:: (${entry.index}) analysis returned null SkillListEntry.")
             val resolvedCanonical = lastAnalyzedSkillName ?: cachedCanonicalTitle
-            return if (bIsObtained) ScrollEntryOutcome.IgnoredObtained(resolvedCanonical) else ScrollEntryOutcome.Failed(resolvedCanonical)
+            return if (bIsObtained) ScrollEntryOutcome.IgnoredObtained(resolvedCanonical) else ScrollEntryOutcome.Failed(resolvedCanonical, hasSkillUp = skillUpLoc != null)
         }
 
         // Translate the local bitmap point back to global screen space coordinates.
@@ -1900,6 +1924,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
                         isObtained = false,
                         rawKey = cachedTitle,
                         isOverlapRetry = isOverlapRetry,
+                        hasSkillUp = outcome.hasSkillUp,
                     )
                     false
                 }

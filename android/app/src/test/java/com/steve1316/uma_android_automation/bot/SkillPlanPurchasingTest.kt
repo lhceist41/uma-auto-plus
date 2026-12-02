@@ -1650,6 +1650,43 @@ class SkillPlanPurchasingTest {
             obtainedSingletonTitled.endFrame()
             assertEquals(1, obtainedSingletonTitled.unresolvedCount)
 
+            // A failure first seen with the Skill Up button is buyable; an Obtained retry (e.g. from a
+            // Skill Up template miss on the retry) must never clear it, whether unnamed, merged, or named.
+            val buyableUnnamedThenObtained = SkillScanRowTracker()
+            buyableUnnamedThenObtained.record("A", "A")
+            buyableUnnamedThenObtained.record(null, null, rawKey = "Obtained Skill", hasSkillUp = true)
+            buyableUnnamedThenObtained.endFrame()
+            assertEquals(1, buyableUnnamedThenObtained.unresolvedCount)
+            buyableUnnamedThenObtained.record("Obtained Skill", null, isObtained = true, rawKey = "Obtained Skill", isOverlapRetry = true)
+            buyableUnnamedThenObtained.record("B", "B")
+            buyableUnnamedThenObtained.endFrame()
+            assertEquals(1, buyableUnnamedThenObtained.unresolvedCount)
+
+            val buyableTwoFrameThenObtained = SkillScanRowTracker()
+            buyableTwoFrameThenObtained.record("A", "A")
+            buyableTwoFrameThenObtained.record(null, null, rawKey = "blur", hasSkillUp = true)
+            buyableTwoFrameThenObtained.endFrame()
+            buyableTwoFrameThenObtained.recordOverlapAnchor("A")
+            buyableTwoFrameThenObtained.record(null, null, rawKey = "blur", isOverlapRetry = true, hasSkillUp = false)
+            buyableTwoFrameThenObtained.record("B", "B")
+            buyableTwoFrameThenObtained.endFrame()
+            buyableTwoFrameThenObtained.recordOverlapAnchor("A")
+            buyableTwoFrameThenObtained.record("Obtained Skill", null, isObtained = true, rawKey = "blur", isOverlapRetry = true)
+            buyableTwoFrameThenObtained.recordOverlapAnchor("B")
+            buyableTwoFrameThenObtained.endFrame()
+            assertEquals(1, buyableTwoFrameThenObtained.unresolvedCount)
+
+            val buyableNamedThenObtained = SkillScanRowTracker()
+            buyableNamedThenObtained.record("A", "A")
+            buyableNamedThenObtained.record("Target Skill", null, rawKey = "Target Skill", hasSkillUp = true)
+            buyableNamedThenObtained.endFrame()
+            assertEquals(1, buyableNamedThenObtained.unresolvedCount)
+            buyableNamedThenObtained.record("Target Skill", null, isObtained = true, rawKey = "Target Skill", isOverlapRetry = true)
+            buyableNamedThenObtained.record("B", "B")
+            buyableNamedThenObtained.endFrame()
+            assertEquals(1, buyableNamedThenObtained.unresolvedCount)
+            assertEquals(setOf("Target Skill"), buyableNamedThenObtained.unresolvedNamedTitles)
+
             // Merging an overlap retry into a prior unnamed failure keeps the newest non-null anchors
             // so an interior row reports its real neighbour instead of top/bottom.
             val mergedRightAnchor = SkillScanRowTracker()
