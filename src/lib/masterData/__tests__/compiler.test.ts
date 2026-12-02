@@ -307,6 +307,17 @@ describe("compileMasterData - determinism", () => {
         const m = compileMasterData(six()).manifest as unknown as Record<string, unknown>
         expect(JSON.stringify(m)).not.toMatch(/\bgeneratedAt\b|\btimestamp\b/)
     })
+    it("hashes CRLF and LF raw inputs identically", () => {
+        const lfInputs: RawInput[] = six().map((i) => ({ ...i, bytes: JSON.stringify(JSON.parse(i.bytes), null, 2) + "\n" }))
+        const crlfInputs: RawInput[] = lfInputs.map((i) => ({ ...i, bytes: i.bytes.replace(/\n/g, "\r\n") }))
+        const lf = compileMasterData(lfInputs)
+        const crlf = compileMasterData(crlfInputs)
+        expect(lf.ok).toBe(true)
+        expect(crlf.ok).toBe(true)
+        expect(crlf.manifest?.source).toEqual(lf.manifest?.source)
+        expect(crlf.fingerprint).toBe(lf.fingerprint)
+        expect(crlf.artifacts?.manifest).toBe(lf.artifacts?.manifest)
+    })
 })
 
 // ---- Part M + S: CLI safe-write and --check (integration via the real script) ----
@@ -442,11 +453,12 @@ describe("real committed dataset", () => {
     })
 
     it("records the actual support source bytes and count in the committed manifest", () => {
-        const bytes = readFileSync(join(DATA_DIR, "supports.json"))
+        const text = readFileSync(join(DATA_DIR, "supports.json"), "utf8")
+        const normalized = text.replace(/\r\n/g, "\n")
         const manifest = JSON.parse(readFileSync(join(DATA_DIR, "compiled/manifest.json"), "utf8")) as MasterDataManifest
         const source = manifest.source.find((entry) => entry.family === "supports")
-        expect(source?.sha256).toBe(createHash("sha256").update(bytes).digest("hex"))
-        expect(source?.recordCount).toBe(Object.keys(JSON.parse(bytes.toString("utf8"))).length)
+        expect(source?.sha256).toBe(createHash("sha256").update(normalized, "utf8").digest("hex"))
+        expect(source?.recordCount).toBe(Object.keys(JSON.parse(normalized)).length)
     })
 
     // Refs are extracted structurally from the deterministic detail, so a dangling ref cannot pass silently by sharing the warning class.

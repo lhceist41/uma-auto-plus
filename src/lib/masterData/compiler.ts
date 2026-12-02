@@ -512,13 +512,17 @@ function validateConservative(family: string, raw: Record<string, unknown>, erro
 
 // ---- Manifest support ----
 
+function normalizeLineEndings(text: string): string {
+    return text.replace(/\r\n/g, "\n")
+}
+
 function buildSourceEntries(byFamily: Map<RawFamily, RawInput>, parsed: Map<RawFamily, Record<string, unknown>>): RawSourceEntry[] {
     const entries: RawSourceEntry[] = []
     for (const [family, input] of byFamily) {
         entries.push({
             family,
             path: input.path,
-            sha256: sha256(input.bytes),
+            sha256: sha256(normalizeLineEndings(input.bytes)),
             recordCount: Object.keys(parsed.get(family) as object).length,
             provenance: { origin: "data-scraper", sourceVersion: null },
         })

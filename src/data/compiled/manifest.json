@@ -6,7 +6,7 @@
     "skillsSchemaVersion": 1,
     "racesSchemaVersion": 1
   },
-  "fingerprint": "0cacf7a5ce17c62e24fe1cf4f03bfd8335e0200408fb9e6a5a487f12fb041816",
+  "fingerprint": "dbd3dbebf2f59e71cab4d791f5cf96b10199a0db0fcc24414429c04ae2e13f8c",
   "knownProvenance": {
     "generator": "scripts/data-scraper",
     "recordedSourceVersion": null,
@@ -17,7 +17,7 @@
     {
       "family": "objectives",
       "path": "src/data/character_objectives.json",
-      "sha256": "f93311cec93a859f817b810d8061ddab56ddf3a1103ff632de1154df719c12d5",
+      "sha256": "e7dc9199465b33f0da8f9b28947a06fd26522c7d07d632945b89ba9e86747199",
       "recordCount": 74,
       "provenance": {
         "origin": "data-scraper",
@@ -27,7 +27,7 @@
     {
       "family": "characters",
       "path": "src/data/characters.json",
-      "sha256": "024f38537cc3d14a692fa4258a2fbc749ccdfeb1c77b4fdb54f1d0193b7858ea",
+      "sha256": "642e1a8ce9effe98bf16132c912300ae45995914392880ee527b6cb6e8039ab0",
       "recordCount": 74,
       "provenance": {
         "origin": "data-scraper",
@@ -37,7 +37,7 @@
     {
       "family": "races",
       "path": "src/data/races.json",
-      "sha256": "74fef8cc5cb2a306e1187b87d2394fed7ccebd430bd8734a827dc7a616a894ff",
+      "sha256": "5d5f1df4fcf5c689cab2a6f7d86ea8909dbe0021658c6b7267daab3870e1f538",
       "recordCount": 402,
       "provenance": {
         "origin": "data-scraper",
@@ -57,7 +57,7 @@
     {
       "family": "skills",
       "path": "src/data/skills.json",
-      "sha256": "10e6c8e261d6d763534fb63e24a9ac252c9a84b66d26741cb2b9b359005662ff",
+      "sha256": "689b3754b69dbd893d0e4a8c8215484a910d63b5a93451d32b4ed216cf6217f4",
       "recordCount": 884,
       "provenance": {
         "origin": "data-scraper",
@@ -67,7 +67,7 @@
     {
       "family": "supports",
       "path": "src/data/supports.json",
-      "sha256": "cb65448866a31bf9352d067576cec7968ac15d3dd7c3551a05e7fccaca2e970f",
+      "sha256": "f8eb3e8ca6f0a6e08d4efe1566fb47f21c5c0fb9856c2954575bd74cacdbec6b",
       "recordCount": 93,
       "provenance": {
         "origin": "data-scraper",
