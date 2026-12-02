@@ -482,6 +482,10 @@ internal class SkillScanRowTracker {
 internal fun isSkillScanComplete(termination: ScanTermination, skippedRowCount: Int): Boolean =
     termination.isComplete() && skippedRowCount == 0
 
+/** Trust the Obtained pill only when no Skill Up button was found on that row. */
+internal fun isObtainedOnlySkillRow(hasSkillUp: Boolean, hasObtainedPill: Boolean): Boolean =
+    hasObtainedPill && !hasSkillUp
+
 private val TIER_GLYPHS = listOf(" ×", " ○", " ◎")
 
 /** The read is a strict prefix of a matched name 5+ characters longer: the cell's wrapped second line was clipped. */
@@ -1504,7 +1508,7 @@ class SkillList(private val game: Game, private val campaign: Campaign) {
             return ScrollEntryOutcome.Failed(cachedCanonicalTitle)
         }
 
-        val bIsObtained: Boolean = obtainedPillLoc != null
+        val bIsObtained: Boolean = isObtainedOnlySkillRow(hasSkillUp = skillUpLoc != null, hasObtainedPill = obtainedPillLoc != null)
         // Get the local coordinates relative to the entry's own bitmap.
         val localPoint: Point = skillUpLoc ?: obtainedPillLoc ?: throw IllegalStateException("onScrollListEntry:: SkillUp and ObtainedPill locations are both null.")
 

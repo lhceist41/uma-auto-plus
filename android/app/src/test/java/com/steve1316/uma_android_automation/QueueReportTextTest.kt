@@ -5,6 +5,7 @@ import com.steve1316.uma_android_automation.bot.TaskResultCode
 import com.steve1316.uma_android_automation.bot.seedStopInitialTurn
 import com.steve1316.uma_android_automation.bot.shouldStopAtDate
 import com.steve1316.uma_android_automation.bot.shouldStopBeforeFinals
+import com.steve1316.uma_android_automation.types.GameDate
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -407,6 +408,60 @@ class QueueReportTextTest {
             val paused = queueReportText(single("TASK_RESULT_BREAKPOINT_REACHED", "GAME_UPDATE_REQUIRED", breakpointDetail = "Paused at turn 30."))
             assertEquals("Run paused", paused.title)
             assertTrue(paused.reason.contains("Paused at turn 30."), paused.reason)
+        }
+
+        @Test
+        fun `failed race-day date reads hold stops until the next fresh read`() {
+            val date = GameDate(day = 1)
+            var finalsInitial = -1
+            var stopDateInitial = -1
+
+            // Before any read, neither stop can seed initialTurn or fire.
+            finalsInitial = seedStopInitialTurn(finalsInitial, date.day, date.dayObserved && date.lastUpdateSucceeded)
+            stopDateInitial = seedStopInitialTurn(stopDateInitial, date.day, date.dayObserved && date.lastUpdateSucceeded)
+            assertEquals(-1, finalsInitial)
+            assertEquals(-1, stopDateInitial)
+            assertFalse(shouldStopBeforeFinals(date.day, finalsInitial, date.dayObserved && date.lastUpdateSucceeded))
+            assertFalse(shouldStopAtDate(date.day, targetDay = 72, initialTurn = stopDateInitial, dateReadFresh = date.dayObserved && date.lastUpdateSucceeded))
+
+            // Turn 71 Main screen: fresh read seeds initialTurn = 71; stops do not fire yet.
+            assertTrue(date.applyParsedDay(71))
+            finalsInitial = seedStopInitialTurn(finalsInitial, date.day, date.dayObserved && date.lastUpdateSucceeded)
+            stopDateInitial = seedStopInitialTurn(stopDateInitial, date.day, date.dayObserved && date.lastUpdateSucceeded)
+            assertEquals(71, finalsInitial)
+            assertEquals(71, stopDateInitial)
+            assertFalse(shouldStopBeforeFinals(date.day, finalsInitial, date.lastUpdateSucceeded))
+            assertFalse(shouldStopAtDate(date.day, targetDay = 72, initialTurn = stopDateInitial, dateReadFresh = date.lastUpdateSucceeded))
+
+            // Turn 72 mandatory race day, Read 1 (Career race-prep screen): OCR misses date.
+            // Stale day 71 stays in date.day, lastUpdateSucceeded becomes false, and neither stop fires.
+            assertFalse(date.applyParsedDay(null))
+            assertEquals(71, date.day)
+            assertTrue(date.dayObserved)
+            assertFalse(date.lastUpdateSucceeded)
+            assertFalse(shouldStopBeforeFinals(date.day, finalsInitial, date.lastUpdateSucceeded))
+            assertFalse(shouldStopAtDate(date.day, targetDay = 72, initialTurn = stopDateInitial, dateReadFresh = date.lastUpdateSucceeded))
+
+            // Turn 72 mandatory race day, Read 2 (Race List screen): OCR misses again.
+            // Neither stop fires on the unread date.
+            assertFalse(date.applyParsedDay(null))
+            assertEquals(71, date.day)
+            assertFalse(date.lastUpdateSucceeded)
+            assertFalse(shouldStopBeforeFinals(date.day, finalsInitial, date.lastUpdateSucceeded))
+            assertFalse(shouldStopAtDate(date.day, targetDay = 72, initialTurn = stopDateInitial, dateReadFresh = date.lastUpdateSucceeded))
+
+            // Even if day had previously reached 72, an unread turn still never triggers a stop.
+            val staleAt72 = GameDate(day = 1)
+            assertTrue(staleAt72.applyParsedDay(72))
+            assertFalse(staleAt72.applyParsedDay(null))
+            assertFalse(shouldStopBeforeFinals(staleAt72.day, initialTurn = 71, dateReadFresh = staleAt72.lastUpdateSucceeded))
+            assertFalse(shouldStopAtDate(staleAt72.day, targetDay = 72, initialTurn = 71, dateReadFresh = staleAt72.lastUpdateSucceeded))
+
+            // Turn 73 Main screen: fresh read succeeds and both stops now fire before the Qualifier.
+            assertTrue(date.applyParsedDay(73))
+            assertTrue(date.lastUpdateSucceeded)
+            assertTrue(shouldStopBeforeFinals(date.day, finalsInitial, date.lastUpdateSucceeded))
+            assertTrue(shouldStopAtDate(date.day, targetDay = 72, initialTurn = stopDateInitial, dateReadFresh = date.lastUpdateSucceeded))
         }
 
         @Test

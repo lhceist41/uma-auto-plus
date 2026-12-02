@@ -83,6 +83,27 @@ internal fun frameOverlapCount(lastKeys: List<String>, currentKeys: List<String>
 }
 
 /**
+ * Re-processes overlapping entries (`0 until skipCount`) whose prior-frame decode failed.
+ * Returns true if [onEntry] requested an early exit from the scroll pass.
+ */
+internal fun <T> runFrameOverlapRetries(
+    entries: List<T>,
+    keys: List<String>,
+    skipCount: Int,
+    shouldRetryOverlap: ((T, String) -> Boolean)?,
+    onEntry: (T) -> Boolean,
+): Boolean {
+    if (shouldRetryOverlap == null) return false
+    for (i in 0 until skipCount) {
+        val entry = entries[i]
+        if (shouldRetryOverlap(entry, keys[i])) {
+            if (onEntry(entry)) return true
+        }
+    }
+    return false
+}
+
+/**
  * Whether a pass that just hit its deadline may run ONE more iteration to try to obtain the
  * end-of-list proof. Granted only when the thumb is already at the track bottom (the proof is
  * one frame away) and only once, so a deadline can never be extended indefinitely - it exists
@@ -1037,18 +1058,21 @@ class ScrollList private constructor(private val game: Game, private val bboxLis
                 foundNewEntries = skipCount < currentFrameEntries.size
 
                 // Re-process overlapping rows whose prior-frame decode failed, without altering foundNewEntries.
-                if (shouldRetryOverlap != null) {
-                    for (i in 0 until skipCount) {
-                        val entry = currentFrameEntries[i]
-                        if (shouldRetryOverlap(entry, currentFrameKeys[i])) {
-                            if (onEntry.onEntryDetected(this, entry)) {
-                                MessageLog.d(TAG, "[DEBUG] process:: onEntry callback returned TRUE for overlap retry entry ${entry.index}. Exiting loop.")
-                                lastTermination = ScanTermination.TIMED_OUT_PARTIAL
-                                return true
-                            }
+                val overlapExitedEarly =
+                    runFrameOverlapRetries(
+                        entries = currentFrameEntries,
+                        keys = currentFrameKeys,
+                        skipCount = skipCount,
+                        shouldRetryOverlap = shouldRetryOverlap,
+                    ) { entry ->
+                        val earlyExit = onEntry.onEntryDetected(this, entry)
+                        if (earlyExit) {
+                            MessageLog.d(TAG, "[DEBUG] process:: onEntry callback returned TRUE for overlap retry entry ${entry.index}. Exiting loop.")
+                            lastTermination = ScanTermination.TIMED_OUT_PARTIAL
                         }
+                        earlyExit
                     }
-                }
+                if (overlapExitedEarly) return true
 
                 // Process only the new entries that weren't part of the overlap.
                 for (i in skipCount until currentFrameEntries.size) {

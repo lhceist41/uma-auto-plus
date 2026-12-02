@@ -67,4 +67,79 @@ class ScrollListTopAndOverlapTest {
             assertFalse(endOfListProven(atTrackBottom = true, foundNewEntries = overlap < sameRowsNextFrame.size, entriesDetected = true))
         }
     }
+
+    @Nested
+    @DisplayName("runFrameOverlapRetries")
+    inner class FrameOverlapRetries {
+        @Test
+        fun `retries only overlapping rows accepted by shouldRetryOverlap and ignores new rows`() {
+            val entries = listOf("row0", "row1", "row2", "row3")
+            val keys = listOf("Professor of Curvature", "Victoria por plancha", "Swinging Maestro", "Corner Adept")
+            val inspected = mutableListOf<Pair<String, String>>()
+            val retried = mutableListOf<String>()
+
+            val earlyExit =
+                runFrameOverlapRetries(
+                    entries = entries,
+                    keys = keys,
+                    skipCount = 2,
+                    shouldRetryOverlap = { entry, key ->
+                        inspected.add(entry to key)
+                        key == "Victoria por plancha"
+                    },
+                    onEntry = { entry ->
+                        retried.add(entry)
+                        false
+                    },
+                )
+
+            assertFalse(earlyExit)
+            assertEquals(listOf("row0" to "Professor of Curvature", "row1" to "Victoria por plancha"), inspected)
+            assertEquals(listOf("row1"), retried)
+        }
+
+        @Test
+        fun `returns true and stops immediately when onEntry requests early exit`() {
+            val entries = listOf("row0", "row1", "row2")
+            val keys = listOf("A", "B", "C")
+            val retried = mutableListOf<String>()
+
+            val earlyExit =
+                runFrameOverlapRetries(
+                    entries = entries,
+                    keys = keys,
+                    skipCount = 3,
+                    shouldRetryOverlap = { _, _ -> true },
+                    onEntry = { entry ->
+                        retried.add(entry)
+                        entry == "row0"
+                    },
+                )
+
+            assertTrue(earlyExit)
+            assertEquals(listOf("row0"), retried)
+        }
+
+        @Test
+        fun `does nothing when callback is null or skipCount is zero and process wires helper`() {
+            val retried = mutableListOf<String>()
+            assertFalse(runFrameOverlapRetries(listOf("row0"), listOf("A"), skipCount = 1, shouldRetryOverlap = null) { retried.add(it); false })
+            assertFalse(runFrameOverlapRetries(listOf("row0"), listOf("A"), skipCount = 0, shouldRetryOverlap = { _, _ -> true }) { retried.add(it); false })
+            assertTrue(retried.isEmpty())
+
+            var dir: java.io.File? = java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile
+            val rel = "android/app/src/main/java/com/steve1316/uma_android_automation/utils/ScrollList.kt"
+            while (dir != null && !java.io.File(dir, rel).isFile) dir = dir.parentFile
+            val src = java.io.File(dir ?: throw AssertionError("$rel not found"), rel).readText().replace("\r\n", "\n")
+            val processBody = src.substringAfter("fun process(")
+            val helperIdx = processBody.indexOf("runFrameOverlapRetries(")
+            val newEntriesIdx = processBody.indexOf("for (i in skipCount until currentFrameEntries.size)")
+            assertTrue(helperIdx in 0 until newEntriesIdx)
+            val helperCall = processBody.substring(helperIdx, newEntriesIdx)
+            assertTrue(helperCall.contains("shouldRetryOverlap = shouldRetryOverlap"))
+            assertTrue(helperCall.contains("skipCount = skipCount"))
+            assertTrue(helperCall.contains("lastTermination = ScanTermination.TIMED_OUT_PARTIAL"))
+            assertTrue(helperCall.contains("if (overlapExitedEarly) return true"))
+        }
+    }
 }

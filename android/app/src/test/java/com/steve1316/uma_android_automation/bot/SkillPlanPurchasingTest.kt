@@ -28,6 +28,7 @@ import com.steve1316.uma_android_automation.types.TrackDistance
 import com.steve1316.uma_android_automation.types.TrackSurface
 import com.steve1316.uma_android_automation.types.Trainee
 import com.steve1316.uma_android_automation.types.UnnamedRowSignature
+import com.steve1316.uma_android_automation.types.isObtainedOnlySkillRow
 import com.steve1316.uma_android_automation.types.isSkillScanComplete
 import com.steve1316.uma_android_automation.utils.ScanTermination
 import org.junit.jupiter.api.Assertions.*
@@ -821,8 +822,12 @@ class SkillPlanPurchasingTest {
             val onEntryStart = skillListSrc.indexOf("private fun onScrollListEntry(")
             val onEntryEnd = skillListSrc.indexOf("internal fun parseSkillListEntries(", onEntryStart)
             val onEntryBody = skillListSrc.substring(onEntryStart, onEntryEnd)
-            assertTrue(onEntryBody.contains("val bIsObtained: Boolean = obtainedPillLoc != null"))
+            assertTrue(onEntryBody.contains("val bIsObtained: Boolean = isObtainedOnlySkillRow(hasSkillUp = skillUpLoc != null, hasObtainedPill = obtainedPillLoc != null)"))
             assertTrue(onEntryBody.contains("if (bIsObtained) ScrollEntryOutcome.IgnoredObtained("))
+            assertTrue(isObtainedOnlySkillRow(hasSkillUp = false, hasObtainedPill = true))
+            assertFalse(isObtainedOnlySkillRow(hasSkillUp = true, hasObtainedPill = true))
+            assertFalse(isObtainedOnlySkillRow(hasSkillUp = true, hasObtainedPill = false))
+            assertFalse(isObtainedOnlySkillRow(hasSkillUp = false, hasObtainedPill = false))
 
             val scrollListSrc: String =
                 java.io.File(repoRoot, "android/app/src/main/java/com/steve1316/uma_android_automation/utils/ScrollList.kt")
@@ -831,10 +836,11 @@ class SkillPlanPurchasingTest {
             val processStart = scrollListSrc.indexOf("fun process(")
             val processBody = scrollListSrc.substring(processStart)
             val keysIdx = processBody.indexOf("val currentFrameKeys: List<String> =")
-            val overlapIdx = processBody.indexOf("for (i in 0 until skipCount)")
+            val overlapIdx = processBody.indexOf("runFrameOverlapRetries(")
             val newEntriesIdx = processBody.indexOf("for (i in skipCount until currentFrameEntries.size)")
             val frameEndIdx = processBody.indexOf("onFrameEnd?.invoke()")
             assertTrue(keysIdx >= 0 && overlapIdx > keysIdx && newEntriesIdx > overlapIdx && frameEndIdx > newEntriesIdx)
+            assertTrue(processBody.contains("shouldRetryOverlap = shouldRetryOverlap"))
             assertTrue(processBody.contains("foundNewEntries = skipCount < currentFrameEntries.size"))
 
             val skillPlanSrc: String =
