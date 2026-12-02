@@ -298,10 +298,20 @@ class TrackblazerCharmSuppressionTest {
         val raceTapIdx = raceBody.indexOf("game.tap(suitableRaceLocation.x", useRaceCallIdx.coerceAtLeast(0))
         assertTrue(useRaceCallIdx > 0 && raceDialogCheckIdx > useRaceCallIdx && raceTapIdx > raceDialogCheckIdx)
 
+        val dialogCheckRegex = Regex("if \\(bStopItemUseThisTurn && isItemDialogStillOpen\\(\\)\\)")
+
         val decideStart = source.indexOf("override fun decideNextAction(): MainScreenAction {")
         val decideEnd = source.indexOf("override fun executeAction(", decideStart)
         val decideBody = source.substring(decideStart, decideEnd)
-        assertTrue(decideBody.contains("if (bStopItemUseThisTurn && isItemDialogStillOpen())"))
+        val decideMatches = dialogCheckRegex.findAll(decideBody).map { it.range.first }.toList()
+        assertEquals(2, decideMatches.size, "decideNextAction must guard both function entry and post-emergency-recovery cleanup")
+        val summerIdx = decideBody.indexOf("if (date.isSummer()")
+        val emergencyConfirmIdx = decideBody.indexOf("confirmAndCloseItemDialog(itemsUsed.size)")
+        val postEmergencyEnergyIdx = decideBody.indexOf("if (trainee.energy > 10)", emergencyConfirmIdx.coerceAtLeast(0))
+        assertTrue(decideMatches[0] in 0 until summerIdx, "top-of-function dialog guard must precede Summer and Finale checks")
+        assertTrue(decideBody.substring(decideMatches[0], summerIdx).contains("return MainScreenAction.NONE"))
+        assertTrue(decideMatches[1] in (emergencyConfirmIdx + 1) until postEmergencyEnergyIdx, "post-emergency dialog guard must sit after confirmAndCloseItemDialog")
+        assertTrue(decideBody.substring(decideMatches[1], postEmergencyEnergyIdx).contains("return MainScreenAction.NONE"))
         assertTrue(decideBody.contains("if (conserveItem != null && !bStopItemUseThisTurn)"))
         assertTrue(decideBody.contains("val hasCharmAvailable = !bUsedCharmToday && !bStopItemUseThisTurn &&"))
 
@@ -318,7 +328,17 @@ class TrackblazerCharmSuppressionTest {
         val trainEnd = source.indexOf("override fun onScheduledRacePrepScreen()", trainStart)
         val trainBody = source.substring(trainStart, trainEnd)
         assertFalse(trainBody.contains("if (bStopItemUseThisTurn) return false"), "must check isItemDialogStillOpen() to avoid a same-turn livelock once the dialog is dismissed")
-        assertTrue(Regex("if \\(bStopItemUseThisTurn && isItemDialogStillOpen\\(\\)\\)").findAll(trainBody).count() >= 7)
+        assertEquals(8, dialogCheckRegex.findAll(trainBody).count(), "handleTrackblazerTraining must guard every post-item-dialog point")
+        val enterTrainingIdx = trainBody.indexOf("if (!ButtonTraining.click(game.imageUtils))")
+        val whistleCheckIdx = trainBody.indexOf("if (date.day >= 13 && !bUsedWhistleToday")
+        val whistleElseConfirmFailIdx = trainBody.indexOf("} else if (bWhistleQueued) {", whistleCheckIdx.coerceAtLeast(0))
+        val whistleElseNoItemIdx = trainBody.indexOf("MessageLog.i(TAG, \"[TRACKBLAZER] No Reset Whistles found in inventory.\")", whistleElseConfirmFailIdx.coerceAtLeast(0))
+        val finalExecIdx = trainBody.indexOf("// Final Training Execution.", whistleElseNoItemIdx.coerceAtLeast(0))
+        assertEquals(2, dialogCheckRegex.findAll(trainBody.substring(0, enterTrainingIdx)).count(), "irregular training branch needs 2 open-dialog exits")
+        assertEquals(2, dialogCheckRegex.findAll(trainBody.substring(enterTrainingIdx, whistleCheckIdx)).count(), "initial training pass needs 2 open-dialog exits")
+        assertEquals(2, dialogCheckRegex.findAll(trainBody.substring(whistleCheckIdx, whistleElseConfirmFailIdx)).count(), "whistle confirmed pass needs 2 open-dialog exits")
+        assertEquals(1, dialogCheckRegex.findAll(trainBody.substring(whistleElseConfirmFailIdx, whistleElseNoItemIdx)).count(), "whistle confirm-failed branch needs 1 open-dialog exit")
+        assertEquals(1, dialogCheckRegex.findAll(trainBody.substring(whistleElseNoItemIdx, finalExecIdx)).count(), "whistle missing-item cleanup branch needs 1 open-dialog exit")
     }
 
     @Test
