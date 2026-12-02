@@ -7,7 +7,7 @@
  * model the character's base card, whose outfit title comes from characterBaseOutfits.
  * Base-outfit names come from the cards' gametora pages, except Nakayama Festa, Wonder Acute, Agnes Digital,
  * Inari One, Ines Fujin, Mejiro Bright, Satono Diamond, Aston Machan, Kawakami Princess, Seeking the Pearl,
- * Yamanin Zephyr, Yukino Bijin and Shinko Windy, which come from the game's master data. The base card is the character's
+ * Yamanin Zephyr, Yukino Bijin, Shinko Windy and Mr. C.B., which come from the game's master data. The base card is the character's
  * lowest card id in build_budget_data.json.
  */
 
@@ -51,6 +51,7 @@ export const characterBaseOutfits: Record<string, string> = {
     "Mejiro Palmer": "Line Breakthrough",
     "Mejiro Ryan": "Down the Line",
     "Mihono Bourbon": "MB-19890425",
+    "Mr. C.B.": "Clear Bliss",
     "Nakayama Festa": "Desperate Measures",
     "Narita Brian": "Maverick",
     "Narita Taishin": "Nevertheless",
