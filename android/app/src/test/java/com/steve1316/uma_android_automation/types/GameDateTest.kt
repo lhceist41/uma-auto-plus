@@ -483,6 +483,31 @@ class GameDateTest {
         }
 
         @Test
+        fun `pre-debut dates are exact so Stop at Date reports the real Junior Jan-Jun turn`() {
+            for (remainingTurns in 11 downTo 0) {
+                val expectedTurn = if (remainingTurns <= 0) 12 else 12 - remainingTurns
+                val parsed = GameDate.parsePreDebutDate(remainingTurns)
+                assertEquals(expectedTurn, parsed.day, "remainingTurns=$remainingTurns")
+                assertTrue(parsed.lastUpdateDayExact, "Pre-Debut turn $expectedTurn must be exact")
+
+                val live = GameDate(day = 1)
+                assertTrue(live.applyParsedDay(parsed.day, exact = parsed.lastUpdateDayExact))
+                assertEquals(expectedTurn, live.day.takeIf { live.lastUpdateDayExact })
+
+                val msg =
+                    com.steve1316.uma_android_automation.bot.stopAtDateNotificationMessage(
+                        stopAtDate = "Junior Year Early Mar",
+                        targetDay = expectedTurn,
+                        currentDay = live.day,
+                        exactTurnKnown = live.lastUpdateDayExact,
+                    )
+                assertTrue(msg.contains("Turn $expectedTurn"), msg)
+                assertFalse(msg.contains("at the finals"), msg)
+                assertFalse(msg.contains("finale turn could not be read"), msg)
+            }
+        }
+
+        @Test
         fun `OCR misread with extra characters still matches`() {
             // OCR might read "O/3" instead of "0/3" - this would NOT match.
             // But "0/3." with a trailing period would still match.

@@ -197,15 +197,7 @@ class GameDate {
                     return null
                 }
 
-                if (remainingTurns <= 0) {
-                    // Turn 12 is the Debut race (Junior Year Late June).
-                    return GameDate(DateYear.JUNIOR, DateMonth.JUNE, DatePhase.LATE)
-                }
-
-                // Calculate the day number in Pre-Debut (Turns 1-11).
-                val turnsInPreDebut = 12
-                val currTurn = (turnsInPreDebut - remainingTurns).coerceIn(1, 11)
-                return fromDay(currTurn)
+                return parsePreDebutDate(remainingTurns)
             }
 
             // Special case for Finale season (Turns 73-75) and for date strings that indicate it is the Finale season.
@@ -219,6 +211,17 @@ class GameDate {
             }
 
             return parseYearPhaseMonth(dayString)?.apply { lastUpdateDayExact = true }
+        }
+
+        /** Computes the exact Pre-Debut [GameDate] from remaining turns until Debut (turns 1-12). */
+        internal fun parsePreDebutDate(remainingTurns: Int): GameDate {
+            if (remainingTurns <= 0) {
+                // Turn 12 is the Debut race (Junior Year Late June).
+                return GameDate(DateYear.JUNIOR, DateMonth.JUNE, DatePhase.LATE).apply { lastUpdateDayExact = true }
+            }
+            val turnsInPreDebut = 12
+            val currTurn = (turnsInPreDebut - remainingTurns).coerceIn(1, 11)
+            return fromDay(currTurn).apply { lastUpdateDayExact = true }
         }
 
         /**
