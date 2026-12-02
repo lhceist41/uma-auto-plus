@@ -2465,7 +2465,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         if (isSkillEvolutionTitle(dialogTitle)) return true
         if (!ButtonCancel.check(iu, sourceBitmap = bitmap)) return false
         val top = gameY(100.0, ScreenBand.DIALOG, bitmap.width, bitmap.height).toInt().coerceIn(0, (bitmap.height - 1).coerceAtLeast(0))
-        val bottom = gameY(320.0, ScreenBand.DIALOG, bitmap.width, bitmap.height).toInt().coerceIn(top + 1, bitmap.height)
+        val bottom = gameY(260.0, ScreenBand.DIALOG, bitmap.width, bitmap.height).toInt().coerceIn(top + 1, bitmap.height)
         val left = (bitmap.width * 0.10).toInt()
         val width = (bitmap.width * 0.80).toInt().coerceAtLeast(1)
         val height = (bottom - top).coerceAtLeast(1)

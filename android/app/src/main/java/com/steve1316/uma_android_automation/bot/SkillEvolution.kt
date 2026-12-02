@@ -85,16 +85,17 @@ internal fun isAllowedSkillEvolutionFollowUpTitle(title: String?): Boolean {
     return true
 }
 
-/** Matches OCR of the green "Skill Evolution" header while rejecting Skill Details, Skills Learned, and other dialogs. */
+/** Matches OCR of the exact green "Skill Evolution" header while rejecting follow-up confirmations and other dialogs. */
 internal fun isSkillEvolutionTitle(raw: String?): Boolean {
     if (raw.isNullOrBlank()) return false
     val clean = raw.lowercase().replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
     if (clean.isEmpty()) return false
-    if (clean.replace(" ", "").contains("skillevolution")) return true
+    if (clean == "skill evolution" || clean == "skillevolution") return true
     val words = clean.split(" ")
-    val hasSkill = words.any { it == "skill" || (it.length in 4..6 && editDistance(it, "skill") <= 1) }
-    val hasEvolution = words.any { it == "evolution" || (it.length in 8..10 && editDistance(it, "evolution") <= 1) }
-    return hasSkill && hasEvolution
+    if (words.size != 2) return false
+    val firstIsSkill = words[0] == "skill" || (words[0].length in 4..6 && editDistance(words[0], "skill") <= 1)
+    val secondIsEvolution = words[1] == "evolution" || (words[1].length in 8..10 && editDistance(words[1], "evolution") <= 1)
+    return firstIsSkill && secondIsEvolution
 }
 
 /** Matches OCR of the last radio row ("Don't evolve") in a Skill Evolution block. */

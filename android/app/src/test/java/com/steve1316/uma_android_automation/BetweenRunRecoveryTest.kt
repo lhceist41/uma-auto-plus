@@ -53,6 +53,7 @@ class BetweenRunRecoveryTest {
             assertTrue(r.noCareerInFlight(false))
             r.onScreen(LaunchScreenState.SPARKS_SCREEN)
             assertFalse(r.noCareerInFlight(false), "a career-end screen after Home counts again")
+            assertTrue(LaunchScreenState.SKILL_EVOLUTION_DIALOG in BetweenRunRecovery.CAREER_END_STATES)
         }
 
         @Test
@@ -266,6 +267,7 @@ class BetweenRunRecoveryTest {
                 listOf(
                     recovery(previousCareerComplete = true) to listOf(Screen.Known(LaunchScreenState.SPARK_SELECTION_PAGER)),
                     recovery(previousCareerComplete = true) to listOf(home, Screen.Known(LaunchScreenState.CAREER_SUMMARY)),
+                    recovery(previousCareerComplete = true) to listOf(home, Screen.Known(LaunchScreenState.SKILL_EVOLUTION_DIALOG)),
                     recovery(previousCareerComplete = true, finalizeToHome = true) to listOf(Screen.Known(LaunchScreenState.CAREER_COMPLETE_DIALOG)),
                     recovery(coldStartOnHome = true) to listOf(home, Screen.Known(LaunchScreenState.PRE_RUN_CONFIRMATION)),
                 )

@@ -150,6 +150,7 @@ internal class BetweenRunRecovery(
                 LaunchScreenState.CAREER_SUMMARY,
                 LaunchScreenState.CAREER_END_SKILL_SCREEN,
                 LaunchScreenState.COMPLETE_CAREER_CONFIRMATION,
+                LaunchScreenState.SKILL_EVOLUTION_DIALOG,
                 LaunchScreenState.SPARKS_SCREEN,
                 LaunchScreenState.CONFIRM_REROLL_DIALOG,
                 LaunchScreenState.SPARKS_REROLLED_RESULT,

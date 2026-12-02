@@ -234,7 +234,19 @@ class SkillEvolutionTest {
             for (good in listOf("Skill Evolution", "SKILL EVOLUTION", "Skill Ev0lution", "Skil Evolution")) {
                 assertTrue(isSkillEvolutionTitle(good), good)
             }
-            for (bad in listOf(null, "", "Skill Details", "Skills Learned", "Confirmation", "Career Complete")) {
+            for (bad in listOf(
+                null,
+                "",
+                "Skill Details",
+                "Skills Learned",
+                "Confirmation",
+                "Career Complete",
+                "Skill Evolution Confirmation",
+                "Confirm Skill Evolution",
+                "Skill Evolution Complete",
+                "Skill Evolution Details",
+                "Evolution Skill",
+            )) {
                 assertFalse(isSkillEvolutionTitle(bad), "$bad")
             }
         }
