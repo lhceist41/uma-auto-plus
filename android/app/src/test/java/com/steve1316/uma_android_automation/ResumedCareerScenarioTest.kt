@@ -436,14 +436,30 @@ class ResumedCareerScenarioTest {
                 "a Skip-pill resume preserves career-end dedupe",
             )
             assertTrue(
-                navigator.contains(
-                    "careerLaunchInitiated = true\n" +
-                        "                    if (launchesNewCareer(finalizeToHomeMode, homeSeen = launchFlowEntered)) newCareerLaunched = true\n" +
-                        "                    if (detectedState != LaunchScreenState.TAP_TO_CONTINUE) careerLaunchScreenSeen = true",
-                ),
+                navigator.contains("careerLaunchScreenSeen = current.careerLaunchScreenSeen || detectedState != CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE,"),
                 "only launch screens (not TAP_TO_CONTINUE) mark careerLaunchScreenSeen",
             )
-            assertEquals(2, Regex("careerLaunchScreenSeen = ").findAll(navigator).count(), "reset and launch-screen latch only")
+            val tapOnly =
+                applyLaunchStateLatch(
+                    detectedState = CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE,
+                    rosterSelectionPending = false,
+                    finalizeToHomeMode = false,
+                    launchFlowEntered = true,
+                    current = LaunchLatchUpdate(),
+                )
+            assertTrue(tapOnly.careerLaunchInitiated)
+            assertFalse(tapOnly.careerLaunchScreenSeen, "TAP_TO_CONTINUE must not mark careerLaunchScreenSeen")
+            val preRun =
+                applyLaunchStateLatch(
+                    detectedState = CareerLaunchNavigator.LaunchScreenState.PRE_RUN_CONFIRMATION,
+                    rosterSelectionPending = false,
+                    finalizeToHomeMode = false,
+                    launchFlowEntered = true,
+                    current = LaunchLatchUpdate(),
+                )
+            assertTrue(preRun.careerLaunchScreenSeen, "launch screen must mark careerLaunchScreenSeen")
+            assertEquals(1, Regex(Regex.escape("careerLaunchScreenSeen = false")).findAll(navigator).count(), "reset once per navigation")
+            assertEquals(1, Regex(Regex.escape("careerLaunchScreenSeen = updatedLatch.careerLaunchScreenSeen")).findAll(navigator).count(), "updated only from applyLaunchStateLatch")
             assertTrue(navigator.contains("lastDetectedState = currentState.name,\n                        careerLaunched = exportsCareerLaunched(careerLaunchInitiated, careerLaunchScreenSeen),\n"))
             assertTrue(
                 navigator.contains("return NavigationResult(success = true, lastDetectedState = detectedState.name, careerResumed = true)"),

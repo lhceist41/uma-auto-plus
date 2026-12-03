@@ -2882,17 +2882,13 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         val loopScenario = SettingsHelper.getStringSetting("general", "scenario")
                         val loopIsMiscQueue = loopScenario == "Daily Races" || loopScenario == "Team Trials"
                         val playerStop = navigationStoppedByPlayer(queueStopRequested, BotService.isRunning, queueStopReason, lastRunPostedException)
-                        val careerAlreadyInSlot = nextRunCareerLaunched || nextRunCareerInFlight || resumeReEntersCareer || previousRunLeftCareer
+                        val careerAlreadyInSlot = nextRunCareerLaunched || (i == startFromRun && resumeReEntersCareer) || previousRunLeftCareer
                         if (loopTopStopKeepsResumeRecord(enableRunQueue, loopIsMiscQueue, i, careerAlreadyInSlot, playerStop)) {
                             queueStopRequested = true
-                            if (careerAlreadyInSlot) {
-                                if (i == 1) {
-                                    saveQueueState(context, active = true, currentRun = i, totalRuns = totalRuns, phase = PHASE_CAREER, completedRuns = completedRuns)
-                                }
-                                stopLeftCareer = true
-                            } else {
-                                launchStoppedByPlayer = true
+                            if (careerAlreadyInSlot && i == 1) {
+                                saveQueueState(context, active = true, currentRun = i, totalRuns = totalRuns, phase = PHASE_CAREER, completedRuns = completedRuns)
                             }
+                            runLaunchStopped = true
                         }
                         MessageLog.i(TAG, "[QUEUE] Queue stop requested before run $i. Exiting queue.")
                         break

@@ -75,9 +75,14 @@ class CareerNotFinishedTest {
             val navigator = source("$main/CareerLaunchNavigator.kt")
             assertFalse(navigator.contains("careerStillInSlotAfterFinish(followsFinishedCareer, careerLaunchInitiated)"), "the latch alone fires on the relaunch intro")
             assertEquals(2, Regex(Regex.escape("careerStillInSlotAfterFinish(followsFinishedCareer, newCareerLaunched)")).findAll(navigator).count())
-            val latch = navigator.indexOf("                    careerLaunchInitiated = true\n")
-            assertTrue(navigator.substring(latch).lineSequence().drop(1).first().trim() == "if (launchesNewCareer(finalizeToHomeMode, homeSeen = launchFlowEntered)) newCareerLaunched = true")
-            assertEquals(1, Regex(Regex.escape("newCareerLaunched = true")).findAll(navigator).count(), "set only there")
+            val latchHelper = navigator.indexOf("internal fun applyLaunchStateLatch(")
+            assertTrue(latchHelper >= 0, "applyLaunchStateLatch helper exists")
+            assertTrue(
+                navigator.substring(latchHelper).contains("newCareerLaunched = current.newCareerLaunched || launchesNewCareer(finalizeToHomeMode, homeSeen = launchFlowEntered),"),
+                "newCareerLaunched is gated by launchesNewCareer inside applyLaunchStateLatch",
+            )
+            assertEquals(1, Regex(Regex.escape("newCareerLaunched = updatedLatch.newCareerLaunched")).findAll(navigator).count(), "assigned only from applyLaunchStateLatch")
+            assertEquals(0, Regex(Regex.escape("newCareerLaunched = true")).findAll(navigator).count(), "never assigned true directly")
             assertTrue(navigator.contains("careerLaunchInitiated = false\n        newCareerLaunched = false\n"), "reset with the latch")
         }
     }

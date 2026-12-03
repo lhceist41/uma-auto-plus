@@ -418,7 +418,7 @@ class EnergyRecoveryTest {
             val traineeBranch = mood.indexOf("} else", mood.indexOf("Successfully recovered mood via recreation date"))
             assertTrue(mood.substring(traineeBranch, mood.indexOf('\n', traineeBranch)).contains("recreationAttemptFailedThisTurn"))
             // That tap waits out the popup's close and finds Recreation on a fresh capture, and the log does not call a failed date completed.
-            val recreationTap = mood.indexOf("ButtonRecreation.click(game.imageUtils")
+            val recreationTap = mood.indexOf("recreationButtons.none { it.click(game.imageUtils")
             assertTrue(mood.indexOf("game.wait(game.dialogWaitDelay)", traineeBranch) in traineeBranch until recreationTap, "it settles before the tap")
             assertTrue(mood.indexOf("game.imageUtils.getSourceBitmap()", traineeBranch) in traineeBranch until recreationTap, "it taps on a fresh capture")
             assertFalse(mood.substring(recreationTap, mood.indexOf('\n', recreationTap)).contains("sourceBitmap = sourceBitmap"))

@@ -815,7 +815,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         }
 
         /**
-         * Filters candidate row indices in [processStandardRacing] against [surfacePreference].
+         * Filters candidate row indices in standard racing against [surfacePreference].
          * Rows with an empty/unresolved surface lookup fail open so OCR misses never block racing.
          * Preferred-surface rows always outrank positively off-surface rows; if only off-surface rows
          * remain, they are admitted only when [allowOffSurfaceFallback] returns true (surface aptitude B+).
@@ -3735,9 +3735,11 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         campaign.checkConfiguredTurnStops(dateReadFresh = raceListDateRead)
 
         // For Finale races, manually set the grade and fans.
-        finaleGradeAndFans(game.scenario, campaign.date.bIsFinaleSeason, campaign.date.day)?.let { (grade, fans) ->
-            lastRaceGrade = grade
-            lastRaceFans = fans
+        if (campaign.date.bIsFinaleSeason) {
+            finaleGradeAndFans(game.scenario, campaign.date.bIsFinaleSeason, campaign.date.day)?.let { (grade, fans) ->
+                lastRaceGrade = grade
+                lastRaceFans = fans
+            }
         }
 
         // OCR the mandatory race name so lastRaceGrade is known; without it the alarm-clock policies (G1Only / G1AndFinale) silently decline on the races where they matter most.
