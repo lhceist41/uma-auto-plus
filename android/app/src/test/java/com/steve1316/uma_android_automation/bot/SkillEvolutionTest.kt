@@ -1,10 +1,17 @@
 package com.steve1316.uma_android_automation.bot
 
+import com.steve1316.uma_android_automation.BetweenRunRecovery
+import com.steve1316.uma_android_automation.CareerLaunchNavigator.LaunchScreenState
+import com.steve1316.uma_android_automation.PostEvolutionCutInStep
 import com.steve1316.uma_android_automation.components.ButtonCancel
 import com.steve1316.uma_android_automation.components.ButtonConfirm
 import com.steve1316.uma_android_automation.components.DialogObjects
 import com.steve1316.uma_android_automation.components.DialogSkillEvolution
 import com.steve1316.uma_android_automation.components.DialogUtils
+import com.steve1316.uma_android_automation.detectSkillEvolutionScreen
+import com.steve1316.uma_android_automation.postEvolutionCutInStep
+import com.steve1316.uma_android_automation.utils.FixturePng
+import com.steve1316.uma_android_automation.utils.PostCareerScreenProbes
 import com.steve1316.uma_android_automation.utils.SparkPixelSampler
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -545,7 +552,7 @@ class SkillEvolutionTest {
     }
 
     @Test
-    fun `CareerLaunchNavigator detects SKILL_EVOLUTION_DIALOG before POST_RUN_RESULTS and taps through CoordinateTap`() {
+    fun `CareerLaunchNavigator detects SKILL_EVOLUTION_DIALOG and SKILL_EVOLUTION_CUT_IN before POST_RUN_RESULTS and taps through CoordinateTap`() {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         var navFile: File? = null
         repeat(8) {
@@ -562,10 +569,101 @@ class SkillEvolutionTest {
         val detect = src.substringAfter("private fun detectScreenState(").substringBefore("private fun handleState(")
         val betweenRunIdx = detect.indexOf("readBetweenRunDialog(")
         val evoIdx = detect.indexOf("return LaunchScreenState.SKILL_EVOLUTION_DIALOG")
+        val cutInIdx = detect.indexOf("return LaunchScreenState.SKILL_EVOLUTION_CUT_IN")
         val postRunIdx = detect.indexOf("return LaunchScreenState.POST_RUN_RESULTS")
-        assertTrue(betweenRunIdx in 0 until evoIdx && evoIdx < postRunIdx, "SKILL_EVOLUTION_DIALOG must sit between readBetweenRunDialog and POST_RUN_RESULTS")
+        assertTrue(betweenRunIdx in 0 until evoIdx && evoIdx < cutInIdx && cutInIdx < postRunIdx, "Skill Evolution states must sit between readBetweenRunDialog and POST_RUN_RESULTS")
         assertTrue(src.contains("LaunchScreenState.SKILL_EVOLUTION_DIALOG -> handleSkillEvolutionDialog()"))
+        assertTrue(src.contains("LaunchScreenState.SKILL_EVOLUTION_CUT_IN -> handleSkillEvolutionCutIn()"))
         val handler = src.substringAfter("private fun handleSkillEvolutionDialog()").substringBefore("private fun isTrainingSelection(")
         assertTrue(handler.contains("CoordinateTap.tap(gestureUtils, x, y, label)"))
+        val cutInHandler = src.substringAfter("private fun handleSkillEvolutionCutIn()").substringBefore("private fun isTrainingSelection(")
+        assertTrue(cutInHandler.contains("postEvolutionCutInStep(isSkillEvolutionCutIn(bitmap))"))
+        assertTrue(cutInHandler.contains("CoordinateTap.tap("))
+    }
+
+    @Nested
+    @DisplayName("Skill Evolution cut-in classification and consecutive evolutions")
+    inner class CutInTests {
+        private fun loadFixture(dir: String, name: String): FixturePng {
+            val stream = requireNotNull(javaClass.getResourceAsStream("/fixtures/$dir/$name.png")) { "missing fixture $dir/$name.png" }
+            return stream.use { FixturePng.read(it) }
+        }
+
+        private fun detectFromFixture(dir: String, name: String, careerLaunchInitiated: Boolean = false): LaunchScreenState? {
+            val img = loadFixture(dir, name)
+            val sampler = SparkPixelSampler { x, y -> img.getRGB(x, y) }
+            return detectSkillEvolutionScreen(
+                careerLaunchInitiated = careerLaunchInitiated,
+                isDialog = { false },
+                isCutIn = { PostCareerScreenProbes.isSkillEvolutionCutIn(sampler, img.width, img.height) },
+            )
+        }
+
+        @Test
+        fun `detects both live cut-in screenshots standalone and ignores them after career launch starts`() {
+            assertEquals(LaunchScreenState.SKILL_EVOLUTION_CUT_IN, detectFromFixture("postcareer", "skill_evolution_cutin_now"))
+            assertEquals(LaunchScreenState.SKILL_EVOLUTION_CUT_IN, detectFromFixture("postcareer", "skill_evolution_cutin_tap"))
+            assertEquals(null, detectFromFixture("postcareer", "skill_evolution_cutin_now", careerLaunchInitiated = true))
+            assertEquals(null, detectFromFixture("postcareer", "skill_evolution_cutin_tap", careerLaunchInitiated = true))
+            assertEquals(PostEvolutionCutInStep.TAP, postEvolutionCutInStep(stillCutIn = true))
+            assertEquals(PostEvolutionCutInStep.SKIP_ALREADY_GONE, postEvolutionCutInStep(stillCutIn = false))
+        }
+
+        @Test
+        fun `two evolutions in a row confirm both skills and tap through both consecutive cut-ins to the next screen`() {
+            val device =
+                FakeSkillEvolutionDevice(
+                    pages =
+                        mutableListOf(
+                            mutableListOf(
+                                FakeSkillEvolutionDevice.FakeBlock("Flash of Greatness", optionY = 480.0, dontEvolveY = 620.0),
+                                FakeSkillEvolutionDevice.FakeBlock("Glittering Star", optionY = 980.0, dontEvolveY = 1120.0),
+                            ),
+                        ),
+                    hasFollowUpConfirm = true,
+                )
+            assertEquals(SkillEvolutionOutcome.Confirmed, SkillEvolutionRunner.resolve(device) {})
+            assertEquals(2, device.taps.count { it.third == "skill_evolution_option" })
+            assertEquals(1, device.confirmTaps)
+            assertEquals(1, device.followUpTaps)
+
+            val recovery = BetweenRunRecovery(coldStartOnHome = false, previousCareerComplete = true, finalizeToHome = false, campaignOwnsCareer = false)
+            recovery.onScreen(LaunchScreenState.SKILL_EVOLUTION_DIALOG)
+
+            // Two consecutive evolution cut-ins (plus an extra tap frame on the first) followed by Sparks.
+            val frames =
+                listOf(
+                    "postcareer" to "skill_evolution_cutin_now",
+                    "postcareer" to "skill_evolution_cutin_tap",
+                    "postcareer" to "skill_evolution_cutin_now",
+                    "postcareer" to "skill_evolution_cutin_tap",
+                    "sparks" to "sparks_screen",
+                )
+            var currentState = LaunchScreenState.SKILL_EVOLUTION_DIALOG
+            var stuckCount = 0
+            var cutInTaps = 0
+            var reachedNextScreen = false
+
+            for ((dir, name) in frames) {
+                val detected = detectFromFixture(dir, name)
+                if (detected == LaunchScreenState.SKILL_EVOLUTION_CUT_IN) {
+                    recovery.onScreen(detected)
+                    assertFalse(recovery.noCareerInFlight(false), "Career-end cut-in must keep noCareerInFlight false")
+                    stuckCount = if (detected == currentState) stuckCountAfter(stuckCount, null, null) else 0
+                    currentState = detected
+                    assertTrue(stuckCount < 7, "Two consecutive cut-ins must stay below stuck rebind threshold, got $stuckCount")
+                    assertEquals(PostEvolutionCutInStep.TAP, postEvolutionCutInStep(stillCutIn = true))
+                    cutInTaps++
+                } else {
+                    reachedNextScreen = true
+                    assertEquals(null, detected)
+                    assertEquals(PostEvolutionCutInStep.SKIP_ALREADY_GONE, postEvolutionCutInStep(stillCutIn = false))
+                    break
+                }
+            }
+
+            assertTrue(reachedNextScreen, "Navigator must reach the next known screen after both cut-ins")
+            assertEquals(4, cutInTaps)
+        }
     }
 }

@@ -54,6 +54,7 @@ class BetweenRunRecoveryTest {
             r.onScreen(LaunchScreenState.SPARKS_SCREEN)
             assertFalse(r.noCareerInFlight(false), "a career-end screen after Home counts again")
             assertTrue(LaunchScreenState.SKILL_EVOLUTION_DIALOG in BetweenRunRecovery.CAREER_END_STATES)
+            assertTrue(LaunchScreenState.SKILL_EVOLUTION_CUT_IN in BetweenRunRecovery.CAREER_END_STATES)
         }
 
         @Test

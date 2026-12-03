@@ -311,6 +311,31 @@ internal fun scenarioForSlotLaunch(live: String, slotScenario: String): String =
 internal const val SCENARIO_SELECT_LEAVE_WAIT_MS = 10_000L
 
 /**
+ * Classifies post-career Skill Evolution screens ahead of generic button matching.
+ * Neither screen runs once a new career launch has started.
+ */
+internal fun detectSkillEvolutionScreen(
+    careerLaunchInitiated: Boolean,
+    isDialog: () -> Boolean,
+    isCutIn: () -> Boolean,
+): CareerLaunchNavigator.LaunchScreenState? =
+    when {
+        careerLaunchInitiated -> null
+        isDialog() -> CareerLaunchNavigator.LaunchScreenState.SKILL_EVOLUTION_DIALOG
+        isCutIn() -> CareerLaunchNavigator.LaunchScreenState.SKILL_EVOLUTION_CUT_IN
+        else -> null
+    }
+
+internal enum class PostEvolutionCutInStep { TAP, SKIP_ALREADY_GONE }
+
+/**
+ * Decides whether the Skill Evolution cut-in handler should tap to advance or skip because the
+ * animation already transitioned before the handler's fresh capture.
+ */
+internal fun postEvolutionCutInStep(stillCutIn: Boolean): PostEvolutionCutInStep =
+    if (stillCutIn) PostEvolutionCutInStep.TAP else PostEvolutionCutInStep.SKIP_ALREADY_GONE
+
+/**
  * Result of a navigation attempt between runs.
  *
  * @property success Whether navigation completed successfully.
@@ -630,6 +655,9 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
 
         /** Post-career "Skill Evolution" dialog where Confirm stays disabled until every evolvable skill has a selection. */
         SKILL_EVOLUTION_DIALOG,
+
+        /** Post-career "EVOLVED! <skill>" full-screen cut-in shown after confirming Skill Evolution. */
+        SKILL_EVOLUTION_CUT_IN,
 
         /** Career-end SPARKS screen: the generated spark set with "Reroll Sparks" + Confirm. */
         SPARKS_SCREEN,
@@ -2020,10 +2048,14 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             return LaunchScreenState.UMA_OUTING_POPUP
         }
 
-        // Post-career "Skill Evolution" dialog (game 1.36.0+): Confirm stays greyed until every
-        // evolvable skill has a selection, so POST_RUN_RESULTS would tap greyed Confirm 15 times.
-        if (!careerLaunchInitiated && isSkillEvolutionDialog(bitmap)) {
-            return LaunchScreenState.SKILL_EVOLUTION_DIALOG
+        // Post-career "Skill Evolution" dialog (game 1.36.0+) and the full-screen "EVOLVED!"
+        // cut-in that follows Confirm: Confirm stays greyed until every evolvable skill has a
+        // selection, and the cut-in has no generic advance button at all. Both are classified
+        // ahead of POST_RUN_RESULTS, and the cut-in is recognised standalone on resume too.
+        when (detectSkillEvolutionScreen(careerLaunchInitiated, { isSkillEvolutionDialog(bitmap) }, { isSkillEvolutionCutIn(bitmap) })) {
+            LaunchScreenState.SKILL_EVOLUTION_DIALOG -> return LaunchScreenState.SKILL_EVOLUTION_DIALOG
+            LaunchScreenState.SKILL_EVOLUTION_CUT_IN -> return LaunchScreenState.SKILL_EVOLUTION_CUT_IN
+            else -> Unit
         }
 
         // POST_RUN_RESULTS - generic post-run / between-screens dialog with Next, OK, Confirm,
@@ -2336,6 +2368,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             LaunchScreenState.SPARK_SELECTION_CONFIRMATION -> handleSparkSelectionConfirmation()
             LaunchScreenState.SPARKS_KEEP_CONFIRMATION -> handleSparksKeepConfirmation()
             LaunchScreenState.SKILL_EVOLUTION_DIALOG -> handleSkillEvolutionDialog()
+            LaunchScreenState.SKILL_EVOLUTION_CUT_IN -> handleSkillEvolutionCutIn()
             LaunchScreenState.POST_RUN_RESULTS -> handlePostRunResults()
             LaunchScreenState.VETERAN_UMAMUSUME_MAX -> handleVeteranUmamusumeMax()
             LaunchScreenState.CAREER_COMPLETE_DIALOG -> handleCareerCompleteDialog()
@@ -2595,6 +2628,36 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                     reasonKey = STUCK_ON_SCREEN,
                 )
         }
+    }
+
+    /** True when [bitmap] shows the full-screen post-career "EVOLVED! <skill>" cut-in ([PostCareerScreenProbes]). */
+    private fun isSkillEvolutionCutIn(bitmap: Bitmap): Boolean =
+        PostCareerScreenProbes.isSkillEvolutionCutIn(
+            SparkPixelSampler { x, y -> bitmap.getPixel(x, y) },
+            bitmap.width,
+            bitmap.height,
+        )
+
+    /**
+     * SKILL_EVOLUTION_CUT_IN: full-screen "EVOLVED! <skill>" animation shown after confirming
+     * Skill Evolution. Re-verifies the frame before tapping so an animation that already ended
+     * cannot be blind-tapped.
+     */
+    private fun handleSkillEvolutionCutIn(): TransitionResult {
+        val bitmap = iu.getSourceBitmap()
+        if (postEvolutionCutInStep(isSkillEvolutionCutIn(bitmap)) == PostEvolutionCutInStep.SKIP_ALREADY_GONE) {
+            MessageLog.i(TAG, "[NAV] Skill Evolution cut-in already dismissed; re-detecting.")
+            return TransitionResult.Continue
+        }
+        MessageLog.i(TAG, "[NAV] Skill Evolution cut-in detected; tapping to advance.")
+        CoordinateTap.tap(
+            gestureUtils,
+            (bitmap.width * 0.5).toDouble(),
+            (bitmap.height * 0.677).toDouble(),
+            "nav_skill_evolution_cutin_tap",
+        )
+        waitSafe(1.5)
+        return TransitionResult.Continue
     }
 
     /** True when [bitmap] is the in-career Training selection screen ([TrainingSelectionProbe]). */

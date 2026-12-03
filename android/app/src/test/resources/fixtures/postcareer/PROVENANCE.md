@@ -1,14 +1,18 @@
-# Post-career reward-overlay fixture provenance
+# Post-career overlay fixture provenance
 
-Full-resolution (1080x1920) capture of the benign reward overlay the game injects after a career
-completes while a limited-time event is running, on the way back to Home. Ground truth for the
-pixel probes in `utils/PostCareerScreenProbes.kt`.
+Full-resolution (1080x1920) captures of post-career overlays that have no generic
+Next/OK/Close/Confirm button and would otherwise fall through to UNKNOWN on the way back to Home.
+Ground truth for the pixel probes in `utils/PostCareerScreenProbes.kt`.
 
 | Fixture | Shows |
 |---|---|
 | event_points_rewards_summary.png | The event-period "REWARDS" points summary: big teal "REWARDS" title, the running event logo, two full-width lime section-header bars ("Event Points obtained" and "Progress"), the points tally, and the event-story progress row. A full-screen tap-to-advance overlay with no Next/OK/Close/Confirm button. |
+| skill_evolution_cutin_now.png | The post-career "EVOLVED! <skill>" cut-in after confirming Skill Evolution: pink radiant backdrop, angled yellow "EVOLVED!" badge, tilted pink skill banner ("Entrance of the Centurial Overlord!"), and the pulsing "TAP" prompt faded out. |
+| skill_evolution_cutin_tap.png | The same post-career "EVOLVED! <skill>" cut-in captured moments later with the bottom "TAP" prompt visible. |
 
-## Source and the BGR -> RGB conversion
+## Sources and color space
+
+### `event_points_rewards_summary.png` (BGR -> RGB conversion)
 
 This frame is the one the navigator gave up on: after a COMPLETE career it failed to recognize
 this screen, logged five straight UNKNOWNs, and stopped the queue. The only capture that exists is
@@ -25,5 +29,11 @@ correction is self-checking: the raw BGR frame fails the probe and only the swap
 which is exactly the runtime consistency the fixture test guarantees. Nothing in the visible game
 UI was altered.
 
-No personally identifying information is present on this screen: no player name and no trainer
-name, only event UI and game characters, so no cropping or redaction was needed.
+### `skill_evolution_cutin_now.png` and `skill_evolution_cutin_tap.png`
+
+Both frames are direct 1080x1920 `adb screencap` PNG captures in true RGB taken when the navigator
+halted with five straight UNKNOWNs after confirming Skill Evolution on game 1.36.0. No channel
+conversion or editing was applied.
+
+No personally identifying information is present on these screens: no player name and no trainer
+name, only post-career game UI and characters, so no cropping or redaction was needed.
