@@ -43,6 +43,7 @@ import com.steve1316.uma_android_automation.bot.LaunchTransactionGate
 import com.steve1316.uma_android_automation.bot.launchBorrowFromTap
 import com.steve1316.uma_android_automation.bot.launchDeckLogLine
 import com.steve1316.uma_android_automation.bot.GrandConcertScenario
+import com.steve1316.uma_android_automation.bot.GrandmastersScenario
 import com.steve1316.uma_android_automation.bot.rotationSlotScenarioMismatch
 import com.steve1316.uma_android_automation.bot.SPARK_UNREADABLE_NAME
 import com.steve1316.uma_android_automation.bot.SparkChooserProfile
@@ -10518,6 +10519,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                 "Unity Cup" to LabelScenarioSelectUnityCup,
                 "Trackblazer" to LabelScenarioSelectTrackblazer,
                 "Grand Concert" to LabelScenarioSelectGrandConcert,
+                GrandmastersScenario.KEY to LabelScenarioSelectGrandmasters,
             )
         val targetLogo =
             when {
@@ -10527,12 +10529,13 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                 // Matched through the scenario key rather than a literal, so the stored setting's
                 // exact spelling cannot desync this from every other Grand Concert check.
                 GrandConcertScenario.matches(target) -> LabelScenarioSelectGrandConcert
+                GrandmastersScenario.matches(target) -> LabelScenarioSelectGrandmasters
                 else ->
                     return TransitionResult.Failed(
                         reason = "Scenario Select reached with unsupported target scenario \"$target\".",
                         transition = "SCENARIO_SELECT -> TRAINEE_SETUP",
                         isRecoverable = false,
-                        recommendedAction = "Select a career scenario (URA Finale, Unity Cup, Trackblazer, or Grand Concert) in the app and restart the queue.",
+                        recommendedAction = "Select a career scenario (URA Finale, Unity Cup, Trackblazer, Grand Concert, or Grandmasters) in the app and restart the queue.",
                     )
             }
 

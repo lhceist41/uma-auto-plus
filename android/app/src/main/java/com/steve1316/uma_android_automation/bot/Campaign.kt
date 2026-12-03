@@ -53,6 +53,7 @@ import com.steve1316.uma_android_automation.components.ButtonRest
 import com.steve1316.uma_android_automation.components.ButtonRestAndRecreation
 import com.steve1316.uma_android_automation.components.ButtonInterface
 import com.steve1316.uma_android_automation.components.ButtonRacesGrandConcert
+import com.steve1316.uma_android_automation.components.ButtonTreeGrandmasters
 import com.steve1316.uma_android_automation.components.ButtonShop
 import com.steve1316.uma_android_automation.components.ButtonShopTrackblazer
 import com.steve1316.uma_android_automation.components.ButtonSkills
@@ -227,7 +228,19 @@ internal fun foreignCareerScenario(configured: String, first: Set<String>, secon
  * The scenarios whose own button shows on every career-screen turn, with its name for the player. Only these are proven wrong by a
  * missing button: Unity Cup's race button shows on race turns only, and URA Finale has none.
  */
-internal val STEADY_SCENARIO_BUTTONS: Map<String, String> = mapOf(GrandConcertScenario.KEY to "Races button")
+internal val STEADY_SCENARIO_BUTTONS: Map<String, String> =
+    mapOf(
+        GrandConcertScenario.KEY to "Races button",
+        GrandmastersScenario.KEY to "Tree button",
+    )
+
+/**
+ * Resolves raw template hits into the scenarios actually proven by the frame.
+ * Grandmasters shares the narrow 4-button Races layout with Grand Concert, so its Races button also
+ * matches [ButtonRacesGrandConcert]; when the Grandmasters Tree button matches, Grand Concert is suppressed.
+ */
+internal fun resolveDetectedCareerScenarios(matched: Set<String>): Set<String> =
+    if (GrandmastersScenario.KEY in matched) matched - GrandConcertScenario.KEY else matched
 
 /** A career [configured] cannot be matched to: its steady button, and every other scenario button, missing from both captures. */
 internal fun careerScenarioUnproven(configured: String, first: Set<String>, second: Set<String>): Boolean = configured in STEADY_SCENARIO_BUTTONS && first.isEmpty() && second.isEmpty()
@@ -504,6 +517,7 @@ abstract class Campaign(game: Game) : Task(game) {
     private val scenarioButtons: Map<String, ButtonInterface> =
         mapOf(
             GrandConcertScenario.KEY to ButtonRacesGrandConcert,
+            GrandmastersScenario.KEY to ButtonTreeGrandmasters,
             "Trackblazer" to ButtonShopTrackblazer,
             "Unity Cup" to ButtonUnityCupRace,
         )
@@ -523,7 +537,7 @@ abstract class Campaign(game: Game) : Task(game) {
                 matched.add(scenario)
             }
         }
-        return matched
+        return resolveDetectedCareerScenarios(matched)
     }
 
     /**

@@ -7,7 +7,7 @@
     "unique": 377,
     "skill": 416,
     "race": 296,
-    "scenario": 5
+    "scenario": 6
   },
   "families": {
     "stat": [
@@ -1126,6 +1126,7 @@
     ],
     "scenario": [
       "Grand Concert",
+      "Grandmasters",
       "TS Climax Scenario",
       "Trackblazer",
       "URA Finale",

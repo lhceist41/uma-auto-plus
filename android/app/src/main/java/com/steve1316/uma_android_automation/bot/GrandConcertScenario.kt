@@ -85,7 +85,7 @@ object GrandConcertScenario {
         val trimmed = raw?.trim().orEmpty()
         if (trimmed.isEmpty()) return trimmed
         val folded = fold(trimmed)
-        return if (ALIASES.any { fold(it) == folded }) KEY else trimmed
+        return if (ALIASES.any { fold(it) == folded }) KEY else GrandmastersScenario.normalizeScenarioKey(trimmed)
     }
 
     fun matches(raw: String?): Boolean = normalizeScenarioKey(raw) == KEY

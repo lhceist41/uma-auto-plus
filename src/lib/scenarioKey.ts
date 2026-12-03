@@ -17,9 +17,15 @@
 /** The canonical Grand Concert key: short and human-readable, like the existing scenario keys. */
 export const GRAND_CONCERT_KEY = "Grand Concert"
 
+/** The canonical Grandmasters key, matched by Kotlin and scenario data. */
+export const GRANDMASTERS_KEY = "Grandmasters"
+
 /** The title as the Global client renders it (two lines, no colon, no exclamation mark).
  * Display only -- never a persistence key. */
 export const GRAND_CONCERT_DISPLAY_TITLE = "Brighter Together Our Grand Concert"
+
+/** The Grandmasters title as rendered on the Scenario Select card. Display only. */
+export const GRANDMASTERS_DISPLAY_TITLE = "Grandmasters: Legacies Immortal"
 
 /** Every spelling that must resolve to {@link GRAND_CONCERT_KEY}. */
 export const GRAND_CONCERT_ALIASES = [
@@ -31,24 +37,44 @@ export const GRAND_CONCERT_ALIASES = [
     "Brighter Together: Our Grand Concert",
 ]
 
+/** Every spelling that must resolve to {@link GRANDMASTERS_KEY}. */
+export const GRANDMASTERS_ALIASES = [
+    "Grandmasters",
+    "Grand Masters",
+    "Grandmasters Legacies Immortal",
+    "Grandmasters: Legacies Immortal",
+    "Grandmasters - Legacies Immortal",
+    "Grand Masters Legacies Immortal",
+    "Grand Masters: Legacies Immortal",
+    "Grand Masters - Legacies Immortal",
+    "Legacies Immortal",
+]
+
 /** Casing, punctuation, and whitespace are all OCR- and localisation-fragile, so the fold keeps
  * only letters and digits. */
 const fold = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]/g, "")
 
 const FOLDED_ALIASES = new Set(GRAND_CONCERT_ALIASES.map(fold))
+const FOLDED_GRANDMASTERS_ALIASES = new Set(GRANDMASTERS_ALIASES.map(fold))
 
 /**
- * Resolves any accepted Grand Concert spelling to the canonical key, and leaves every other
- * scenario string untouched (including the empty string, so "unset" stays distinguishable).
+ * Resolves any accepted Grand Concert or Grandmasters spelling to its canonical key, and leaves
+ * every other scenario string untouched (including the empty string, so "unset" stays distinguishable).
  */
 export const normalizeScenarioKey = (raw: string | null | undefined): string => {
     const trimmed = (raw ?? "").trim()
     if (trimmed === "") return trimmed
-    return FOLDED_ALIASES.has(fold(trimmed)) ? GRAND_CONCERT_KEY : trimmed
+    const key = fold(trimmed)
+    if (FOLDED_ALIASES.has(key)) return GRAND_CONCERT_KEY
+    if (FOLDED_GRANDMASTERS_ALIASES.has(key)) return GRANDMASTERS_KEY
+    return trimmed
 }
 
 /** True when the string names the Grand Concert scenario under any accepted spelling. */
 export const isGrandConcert = (raw: string | null | undefined): boolean => normalizeScenarioKey(raw) === GRAND_CONCERT_KEY
+
+/** True when the string names the Grandmasters scenario under any accepted spelling. */
+export const isGrandmasters = (raw: string | null | undefined): boolean => normalizeScenarioKey(raw) === GRANDMASTERS_KEY
 
 /**
  * Every capability is on for every scenario, Grand Concert included. A concert

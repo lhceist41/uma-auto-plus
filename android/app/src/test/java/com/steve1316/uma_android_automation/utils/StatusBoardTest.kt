@@ -320,6 +320,23 @@ class StatusBoardTest {
     }
 
     @Test
+    fun `Grandmasters's course ends in the 6-turn Grandmasters phase`() {
+        val course = StatusBoard.courseJson("Grandmasters")
+        assertNotNull(course, "course for Grandmasters")
+        course!!
+        assertEquals(78, course.getInt("finalTurn"))
+        val segments: JSONArray = course.getJSONArray("segments")
+        assertEquals(listOf(1 to 24, 25 to 48, 49 to 72, 73 to 78), (0 until segments.length()).map { segments.getJSONObject(it).getInt("from") to segments.getJSONObject(it).getInt("to") })
+        val finale = segments.getJSONObject(3)
+        assertEquals("Grandmasters", finale.getString("label"))
+        assertTrue(finale.getBoolean("finale"))
+        assertEquals(
+            listOf(null to "GM Turn 1", null to "GM Turn 2", null to "GM Turn 3", null to "GM Turn 4", null to "GM Turn 5", null to "Grandmasters"),
+            (73..78).map { StatusBoard.dateLabels("SENIOR YEAR", "LATE", "DECEMBER", it, "Grandmasters") },
+        )
+    }
+
+    @Test
     fun `turns before the finale keep their calendar labels in every scenario`() {
         for (scenario in listOf("URA Finale", "Unity Cup", GrandConcertScenario.KEY, "Trackblazer")) {
             assertEquals("Senior Year" to "Late December", StatusBoard.dateLabels("SENIOR YEAR", "LATE", "DECEMBER", 72, scenario), scenario)

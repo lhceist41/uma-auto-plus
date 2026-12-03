@@ -16,6 +16,7 @@ const SCENARIOS: { name: string; short: string }[] = [
     { name: "Unity Cup", short: "UC" },
     { name: "Trackblazer", short: "TB" },
     { name: "Grand Concert", short: "GC" },
+    { name: "Grandmasters", short: "GM" },
 ]
 
 const GREEN = "#22c55e"

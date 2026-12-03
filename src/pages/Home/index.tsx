@@ -32,7 +32,7 @@ import { deriveInGameName, deriveExcludeOutfits, presetLine, presetSubtitle } fr
 import { presetObjectiveOf } from "../../lib/adaptiveSkillPolicy"
 import { presetMoodFloorOf } from "../../lib/moodFloorPolicy"
 import { keepPersonalSettings } from "../../lib/personalSettings"
-import { GRAND_CONCERT_KEY, GRAND_CONCERT_WARNING, isGrandConcert, scenarioCapabilities } from "../../lib/scenarioKey"
+import { GRAND_CONCERT_KEY, GRAND_CONCERT_WARNING, GRANDMASTERS_KEY, isGrandConcert, scenarioCapabilities } from "../../lib/scenarioKey"
 import { offersStopAfterCareer, presentQueueProgress, restoredQueueProgress, type QueueProgressEvent } from "../../lib/queueProgressPresentation"
 import { confirmStopAfterCareer, sendStopAfterCareer } from "../../lib/stopAfterCareer"
 import { interruptedBannerReport, interruptedQueueTitle, lastSessionCardVisible, parseLastSession, type LastSessionView } from "../../lib/queueReportPresentation"
@@ -88,6 +88,11 @@ const scenarios = [
     {
         value: GRAND_CONCERT_KEY,
         label: "Grand Concert",
+        disabled: false,
+    },
+    {
+        value: GRANDMASTERS_KEY,
+        label: "Grandmasters",
         disabled: false,
     },
     {

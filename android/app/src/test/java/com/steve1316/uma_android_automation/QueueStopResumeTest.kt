@@ -248,7 +248,7 @@ class QueueStopResumeTest {
             val buttons = campaign.substringAfter("private val scenarioButtons: Map<String, ButtonInterface> =").substringBefore("\n\n")
             assertFalse(buttons.contains("URA"))
             val paragraph = source("TROUBLESHOOTING.md").lines().first { it.startsWith("Before a career it did not start itself plays its first turn") }
-            for (scenario in listOf("Unity Cup", "Trackblazer", "Grand Concert")) assertTrue(paragraph.contains(scenario), scenario)
+            for (scenario in listOf("Unity Cup", "Trackblazer", "Grand Concert", "Grandmasters")) assertTrue(paragraph.contains(scenario), scenario)
             assertTrue(paragraph.contains("A URA Finale career has nothing on that screen to recognise it by"))
         }
     }

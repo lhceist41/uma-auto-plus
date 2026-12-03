@@ -5,6 +5,7 @@ import com.steve1316.uma_android_automation.ReportText
 import com.steve1316.uma_android_automation.RunRecord
 import com.steve1316.uma_android_automation.finalStatsJson
 import com.steve1316.uma_android_automation.bot.GrandConcertScenario
+import com.steve1316.uma_android_automation.bot.GrandmastersScenario
 import com.steve1316.uma_android_automation.finaleJson
 import com.steve1316.uma_android_automation.lastKnownStatsJson
 import com.steve1316.uma_android_automation.queueReportText
@@ -207,34 +208,45 @@ internal object StatusBoard {
 
     private val URA_FINALE_TURNS = mapOf(73 to "Finale Qualifier", 74 to "Finale Semi-Final", 75 to "Finale Finals")
     private val CLIMAX_TURNS = mapOf(73 to "Climax Race 1", 74 to "Climax Race 2", 75 to "Climax Race 3")
+    private val GRANDMASTERS_TURNS =
+        mapOf(
+            73 to "GM Turn 1",
+            74 to "GM Turn 2",
+            75 to "GM Turn 3",
+            76 to "GM Turn 4",
+            77 to "GM Turn 5",
+            78 to "Grandmasters",
+        )
 
-    /** Unity Cup and Grand Concert end in the URA Finale races; Trackblazer ends in the Twinkle Star Climax. */
+    /** Unity Cup and Grand Concert end in the URA Finale races; Trackblazer ends in the Twinkle Star Climax; Grandmasters ends in its 6-turn finale phase. */
     private fun finaleTurnNames(scenario: String?): Map<Int, String>? =
         when (scenario) {
             null, "URA Finale", "Unity Cup", GrandConcertScenario.KEY -> URA_FINALE_TURNS
             "Trackblazer" -> CLIMAX_TURNS
+            GrandmastersScenario.KEY -> GRANDMASTERS_TURNS
             else -> null
         }
 
     private fun titleCase(value: String) = value.lowercase().split(' ', '_').filter { it.isNotEmpty() }.joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
 
     /**
-     * The course for [scenario]: three 24-turn years, then the finale on turns 73-75. Every career scenario
-     * runs this calendar; other strings (Daily Races, Team Trials, unknown) stay null.
+     * The course for [scenario]: three 24-turn years, then the scenario's finale turns (73-75, or
+     * 73-78 for Grandmasters). Other strings (Daily Races, Team Trials, unknown) stay null.
      */
     fun courseJson(scenario: String?): JSONObject? {
-        val finaleLabel =
+        val (finaleLabel, finalTurn) =
             when (scenario) {
-                "URA Finale", "Unity Cup", GrandConcertScenario.KEY -> "URA Finale"
-                "Trackblazer" -> "Twinkle Star Climax"
+                "URA Finale", "Unity Cup", GrandConcertScenario.KEY -> "URA Finale" to 75
+                "Trackblazer" -> "Twinkle Star Climax" to 75
+                GrandmastersScenario.KEY -> "Grandmasters" to 78
                 else -> return null
             }
         val segments = JSONArray()
         listOf("Junior Year", "Classic Year", "Senior Year").forEachIndexed { i, label ->
             segments.put(JSONObject().put("label", label).put("from", i * 24 + 1).put("to", i * 24 + 24))
         }
-        segments.put(JSONObject().put("label", finaleLabel).put("from", 73).put("to", 75).put("finale", true))
-        return JSONObject().put("finalTurn", 75).put("segments", segments)
+        segments.put(JSONObject().put("label", finaleLabel).put("from", 73).put("to", finalTurn).put("finale", true))
+        return JSONObject().put("finalTurn", finalTurn).put("segments", segments)
     }
 
     /** The career-end record stores a scenario with underscores ("Grand_Concert"); the page shows the name. */

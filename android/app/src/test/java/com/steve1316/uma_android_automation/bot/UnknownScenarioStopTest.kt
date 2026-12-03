@@ -33,12 +33,12 @@ class UnknownScenarioStopTest {
             StartModule.queueStopKey = null
             StartModule.queueStopReason = null
             StartModule.queueStopRequested = false
-            val e = assertThrows(InterruptedException::class.java) { Game.stopForUnknownScenario("Grandmasters") }
+            val e = assertThrows(InterruptedException::class.java) { Game.stopForUnknownScenario("Future Scenario") }
             assertEquals("SCENARIO_UNSUPPORTED", StartModule.queueStopKey)
             assertTrue(StartModule.queueStopRequested)
             val reason = requireNotNull(StartModule.queueStopReason)
             assertEquals(reason, e.message)
-            assertFalse(reason.contains("Grandmasters"), "the reason reaches Home's banner, so it carries no raw setting value")
+            assertFalse(reason.contains("Future Scenario"), "the reason reaches Home's banner, so it carries no raw setting value")
             assertTrue(reason.contains("scenario"), reason)
         } finally {
             StartModule.queueStopKey = before.first

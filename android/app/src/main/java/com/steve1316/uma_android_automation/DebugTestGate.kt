@@ -151,7 +151,14 @@ object DebugTestGate {
         require(rows.none { (key, value) -> key.startsWith("debug/debugMode_start") && key.removePrefix("debug/") !in ALL_KEYS && value != "false" }) { "Unsupported diagnostic arm" }
         val scenario = rows["general/scenario"]
         require(scenario == selection.scenario) { "Scenario changed after launch verification" }
-        val campaigns = setOf("URA Finale", "Unity Cup", "Trackblazer", com.steve1316.uma_android_automation.bot.GrandConcertScenario.KEY)
+        val campaigns =
+            setOf(
+                "URA Finale",
+                "Unity Cup",
+                "Trackblazer",
+                com.steve1316.uma_android_automation.bot.GrandConcertScenario.KEY,
+                com.steve1316.uma_android_automation.bot.GrandmastersScenario.KEY,
+            )
         if (selection.key != null) {
             require(com.steve1316.uma_android_automation.bot.GrandConcertScenario.normalizeScenarioKey(selection.scenario) in campaigns) { "Diagnostic unsupported by this campaign" }
             require(!selection.key.startsWith("debugMode_startTrackblazer") || scenario == "Trackblazer") { "Trackblazer diagnostic in another campaign" }

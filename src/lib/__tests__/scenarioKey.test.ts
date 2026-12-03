@@ -2,7 +2,10 @@ import {
     GRAND_CONCERT_ALIASES,
     GRAND_CONCERT_KEY,
     GRAND_CONCERT_WARNING,
+    GRANDMASTERS_ALIASES,
+    GRANDMASTERS_KEY,
     isGrandConcert,
+    isGrandmasters,
     normalizeScenarioKey,
     scenarioCapabilities,
 } from "../scenarioKey"
@@ -90,5 +93,17 @@ describe("scenario data registration", () => {
         for (const other of ["URA Finale", "Unity Cup", "Trackblazer"]) {
             expect(Object.keys(scenarios)).toContain(other)
         }
+    })
+
+    it("normalizes Grandmasters spellings and registers Grandmasters in scenario data", () => {
+        for (const alias of GRANDMASTERS_ALIASES) {
+            expect(normalizeScenarioKey(alias)).toBe(GRANDMASTERS_KEY)
+            expect(isGrandmasters(alias)).toBe(true)
+            expect(isGrandConcert(alias)).toBe(false)
+        }
+        expect(normalizeScenarioKey("  grand masters: legacies immortal  ")).toBe(GRANDMASTERS_KEY)
+        expect(isGrandmasters("Grand Concert")).toBe(false)
+        expect(isGrandmasters("URA Finale")).toBe(false)
+        expect(Object.keys(scenarios)).toContain(GRANDMASTERS_KEY)
     })
 })

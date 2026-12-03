@@ -27,6 +27,7 @@ import com.steve1316.uma_android_automation.bot.Campaign
 import com.steve1316.uma_android_automation.bot.SkillDatabase
 import com.steve1316.uma_android_automation.bot.Task
 import com.steve1316.uma_android_automation.bot.campaigns.GrandConcert
+import com.steve1316.uma_android_automation.bot.campaigns.Grandmasters
 import com.steve1316.uma_android_automation.bot.campaigns.Trackblazer
 import com.steve1316.uma_android_automation.bot.campaigns.UnityCup
 import com.steve1316.uma_android_automation.bot.campaigns.UraFinale
@@ -161,6 +162,7 @@ class Game(
             "Unity Cup" -> UnityCup(this)
             "Trackblazer" -> Trackblazer(this)
             GrandConcertScenario.KEY -> GrandConcert(this)
+            GrandmastersScenario.KEY -> Grandmasters(this)
             "Daily Races" -> com.steve1316.uma_android_automation.bot.misc.DailyRaceTask(this)
             "Team Trials" -> com.steve1316.uma_android_automation.bot.misc.TeamTrialsTask(this)
             else -> stopForUnknownScenario(scenario)

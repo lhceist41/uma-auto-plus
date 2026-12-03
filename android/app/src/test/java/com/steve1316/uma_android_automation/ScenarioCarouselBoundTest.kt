@@ -13,14 +13,14 @@ import java.io.File
  */
 @DisplayName("Scenario Select carousel bound")
 class ScenarioCarouselBoundTest {
-    private val knownCards = 4
+    private val knownCards = 5
 
     /** Whether [checks] logo checks find a target [distance] taps away, when [stalledTaps] of the taps do not page. */
     private fun reaches(checks: Int, distance: Int, stalledTaps: Int): Boolean = distance + stalledTaps + 1 <= checks
 
     @Test
-    fun `four logos give seven checks`() {
-        assertEquals(7, scenarioCarouselPageChecks(knownCards))
+    fun `five logos give eight checks`() {
+        assertEquals(8, scenarioCarouselPageChecks(knownCards))
     }
 
     @Test

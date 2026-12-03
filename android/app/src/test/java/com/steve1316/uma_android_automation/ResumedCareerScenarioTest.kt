@@ -27,6 +27,7 @@ import java.io.File
 @DisplayName("Scenario check on a career the run did not start")
 class ResumedCareerScenarioTest {
     private val gc = "Grand Concert"
+    private val gm = "Grandmasters"
     private val tb = "Trackblazer"
     private val uc = "Unity Cup"
     private val ura = "URA Finale"
@@ -36,8 +37,8 @@ class ResumedCareerScenarioTest {
     inner class Decision {
         @Test
         fun `another scenario's button on both captures stops, for every configured scenario`() {
-            for (configured in listOf(gc, tb, uc, ura)) {
-                for (seen in listOf(gc, tb, uc).filter { it != configured }) {
+            for (configured in listOf(gc, gm, tb, uc, ura)) {
+                for (seen in listOf(gc, gm, tb, uc).filter { it != configured }) {
                     assertEquals(seen, foreignCareerScenario(configured, setOf(seen), setOf(seen)), "$configured career showing $seen")
                 }
             }
@@ -45,7 +46,7 @@ class ResumedCareerScenarioTest {
 
         @Test
         fun `the configured scenario's own button plays on`() {
-            for (configured in listOf(gc, tb, uc)) {
+            for (configured in listOf(gc, gm, tb, uc)) {
                 assertNull(foreignCareerScenario(configured, setOf(configured), emptySet()))
             }
         }
@@ -106,9 +107,9 @@ class ResumedCareerScenarioTest {
         }
 
         @Test
-        fun `only Grand Concert counts as showing its button on every turn`() {
+        fun `only Grand Concert and Grandmasters count as showing a button on every turn`() {
             // Unity Cup's race button is a race-turn button, URA Finale has none, and no Trackblazer career-screen fixture proves its Shop button.
-            assertEquals(setOf(gc), STEADY_SCENARIO_BUTTONS.keys)
+            assertEquals(setOf(gc, gm), STEADY_SCENARIO_BUTTONS.keys)
         }
     }
 
@@ -399,9 +400,10 @@ class ResumedCareerScenarioTest {
         }
 
         @Test
-        fun `URA Finale has no button, so only the three others can be proven including Unity Cup Finals`() {
+        fun `URA Finale has no button, so only the four others can be proven including Unity Cup Finals`() {
             val map = campaign.substring(campaign.indexOf("private val scenarioButtons"), campaign.indexOf("private fun scenariosOnScreen()"))
             assertTrue(map.contains("GrandConcertScenario.KEY to ButtonRacesGrandConcert"))
+            assertTrue(map.contains("GrandmastersScenario.KEY to ButtonTreeGrandmasters"))
             assertTrue(map.contains("\"Trackblazer\" to ButtonShopTrackblazer"))
             assertTrue(map.contains("\"Unity Cup\" to ButtonUnityCupRace"))
             assertTrue(map.contains("\"Unity Cup\" to ButtonUnityCupRaceFinal"))

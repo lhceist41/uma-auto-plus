@@ -633,6 +633,10 @@ object ButtonRacesGrandConcert : ButtonInterface {
     override val template = Template("components/button/races_grandconcert", region = Region.bottomHalf)
 }
 
+object ButtonTreeGrandmasters : ButtonInterface {
+    override val template = Template("components/button/tree_grandmasters", region = Region.bottomHalf)
+}
+
 object ButtonHomeFansInfo : ButtonInterface {
     override val template = Template("components/button/home_fans_info", region = Region.leftHalf)
 }
