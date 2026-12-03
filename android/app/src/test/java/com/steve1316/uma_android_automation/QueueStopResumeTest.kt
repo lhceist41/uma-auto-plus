@@ -10,6 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
@@ -452,6 +453,53 @@ class QueueStopResumeTest {
                     navCareerStarted = false,
                 ),
                 "no start evidence anywhere keeps the run pending",
+            )
+        }
+
+        @Test
+        fun `overlay Stop interrupt inside Game start navigation before Start Career rewinds like graceful Stop`() {
+            var closed = false
+            val (navBefore, interruptedBefore) =
+                Game.runGuardedLaunchNavigation(
+                    careerInFlight = false,
+                    careerLaunched = false,
+                    onTrainingSelection = false,
+                    navigate = { throw InterruptedException("overlay stop before Start Career") },
+                    readNavCareerStarted = { false },
+                    close = { closed = true },
+                )
+            assertNull(navBefore)
+            assertTrue(closed, "navigator must always close on interrupt")
+            val beforeError = requireNotNull(interruptedBefore)
+            assertEquals(TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED, beforeError.code)
+            assertFalse(beforeError.careerStarted)
+            assertTrue(
+                StartModule.stopEndedRunLaunch(beforeError, careerInFlight = false),
+                "overlay Stop before Start Career must rewind the queue instead of leaving PHASE_CAREER",
+            )
+
+            // If Start Career was already tapped before the interrupt, stopEndedRunLaunch keeps PHASE_CAREER.
+            val (_, interruptedAfter) =
+                Game.runGuardedLaunchNavigation(
+                    careerInFlight = false,
+                    careerLaunched = false,
+                    onTrainingSelection = false,
+                    navigate = { throw InterruptedException("overlay stop after Start Career") },
+                    readNavCareerStarted = { true },
+                    close = {},
+                )
+            val afterError = requireNotNull(interruptedAfter)
+            assertTrue(afterError.careerStarted)
+            assertFalse(
+                StartModule.stopEndedRunLaunch(afterError, careerInFlight = false),
+                "overlay Stop after Start Career must keep PHASE_CAREER so the next Start resumes it",
+            )
+
+            // Pin that Game.start routes navigator.navigate through runGuardedLaunchNavigation.
+            val startBody = body(game, "fun start(): TaskResult {")
+            assertTrue(
+                startBody.contains("runGuardedLaunchNavigation("),
+                "Game.start must catch overlay-Stop InterruptedException via runGuardedLaunchNavigation",
             )
         }
     }

@@ -223,6 +223,42 @@ class Game(
                 navResultCareerResumed ||
                 navCareerStarted
 
+        /**
+         * Runs the in-run launch navigation and converts an overlay-Stop [InterruptedException]
+         * into a [TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED] result carrying the exact
+         * [careerStartedBeforeNavFailure] evidence, so an interrupt before Start Career rewinds
+         * the queue like a graceful Stop instead of leaving PHASE_CAREER with no career started.
+         */
+        internal fun <T> runGuardedLaunchNavigation(
+            careerInFlight: Boolean,
+            careerLaunched: Boolean,
+            onTrainingSelection: Boolean,
+            navigate: () -> T,
+            readNavCareerStarted: () -> Boolean,
+            close: () -> Unit,
+        ): Pair<T?, TaskResult.Error?> =
+            try {
+                navigate() to null
+            } catch (_: InterruptedException) {
+                val started =
+                    careerStartedBeforeNavFailure(
+                        careerInFlight = careerInFlight,
+                        careerLaunched = careerLaunched,
+                        onTrainingSelection = onTrainingSelection,
+                        navResultCareerLaunched = false,
+                        navResultCareerResumed = false,
+                        navCareerStarted = readNavCareerStarted(),
+                    )
+                null to
+                    TaskResult.Error(
+                        TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED,
+                        "Auto-navigation interrupted before reaching the training menu.",
+                        careerStarted = started,
+                    )
+            } finally {
+                close()
+            }
+
         /** Consecutive looks at the Data Download prompt without finding OK before asking for it by hand; three outlast the opening animation, so it means a template mismatch. */
         internal const val DATA_DOWNLOAD_OK_MISS_LIMIT = 3
 
@@ -1166,19 +1202,26 @@ class Game(
                     MessageLog.i(TAG, "[INFO] Single-run launch will verify Trainee Select against '$expectedTrainee' (applied preset).")
                 }
                 var navCareerStarted = false
-                val navResult =
-                    try {
-                        navigator.navigate(
-                            reuseSetup,
-                            singleRunTrainee = expectedTrainee,
-                            singleRunTraineeExcludes = expectedExcludes,
-                            careerInFlight = careerInFlight || onTrainingSelection,
-                        ).also {
-                            navCareerStarted = navigator.careerStartTapped || navigator.careerResumed
-                        }
-                    } finally {
-                        navigator.close()
-                    }
+                val (maybeNavResult, interruptedError) =
+                    runGuardedLaunchNavigation(
+                        careerInFlight = careerInFlight,
+                        careerLaunched = careerLaunched,
+                        onTrainingSelection = onTrainingSelection,
+                        navigate = {
+                            navigator.navigate(
+                                reuseSetup,
+                                singleRunTrainee = expectedTrainee,
+                                singleRunTraineeExcludes = expectedExcludes,
+                                careerInFlight = careerInFlight || onTrainingSelection,
+                            ).also {
+                                navCareerStarted = navigator.careerStartTapped || navigator.careerResumed
+                            }
+                        },
+                        readNavCareerStarted = { navigator.careerStartTapped || navigator.careerResumed },
+                        close = { navigator.close() },
+                    )
+                if (interruptedError != null) return interruptedError
+                val navResult = maybeNavResult!!
                 if (!navResult.success) {
                     MessageLog.e(TAG, "[INFO] Auto-navigation failed: ${navResult.failureReason}")
                     MessageLog.e(TAG, "[INFO] Last state: ${navResult.lastDetectedState}, transition: ${navResult.failedTransition}")
