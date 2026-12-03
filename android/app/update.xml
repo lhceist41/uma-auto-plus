@@ -1,14 +1,14 @@
 <AppUpdater>
   <update>
-    <latestVersion>1.9.0</latestVersion>
+    <latestVersion>1.9.1</latestVersion>
     <url>https://github.com/lhceist41/uma-auto-plus/releases/latest</url>
     <releaseNotes>
-v1.9.0 - other screen sizes, sturdier training reads and sparks
+v1.9.1 - keeps up with the game's latest update
 
-- New: reads every screen at a fixed size and maps taps back; tested live on MuMu at 720x1280 and 1440x2560, other phones not (Grand Concert still needs 1080 wide). Optional Daily Sales buying.
-- Changed: training gains and spark rerolls read more reliably, a recovery skill before a 3000m+ goal race, a silent progress notification.
-- Fixed: fewer stops after the daily reset and on slow screens.
-- Presets: three new trainee cards, six support cards; four farming presets removed.
+- New: handles the post-career Skill Evolution screen and its EVOLVED! animation instead of stopping the queue; closes the monthly Club ranking popup.
+- Presets: Twin Turbo, Mr. C.B. and Shinko Windy.
+- Changed: steadier training and racing; Carat purchase, age and Data Update prompts stop the bot with a clear reason and nothing tapped.
+- Fixed: a run that cannot reach its career stays pending for the next Start.
 
     </releaseNotes>
   </update>

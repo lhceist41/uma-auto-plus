@@ -10,6 +10,16 @@ export const RELEASE_NOTES_BASE_URL = "https://github.com/lhceist41/uma-auto-plu
  * no dialog. To announce a new release, add its entry here.
  */
 export const whatsNewEntries: Record<string, WhatsNewEntry> = {
+    "1.9.1": {
+        highlights: [
+            "The bot keeps up with the game's latest update: after a career it picks on the new Skill Evolution screen and taps through the \"EVOLVED!\" animation instead of stopping the queue, and it closes the monthly Club ranking popup.",
+            "New presets for Twin Turbo, Mr. C.B. and Shinko Windy, with game data for game version 1.36.0.",
+            "Before a goal race of 3000m or longer, a trainee short on Stamina rests when Stamina training is too risky instead of training something else, and a Speed training that is too risky no longer makes the bot rest before it has read the other trainings.",
+            "A race planned as mandatory in the Racing Plan is entered by name even with fan farming off, and extra races respect the G1 trophy gate.",
+            "Safer stops: Session Errors during a career, Carat purchase and age prompts, Data Update and unplayable scenarios stop the bot with a clear reason and tap nothing, and the queue report names the screen it got stuck on.",
+            "A stopped queue resumes only with the settings it started with, and a run that cannot reach its career stays pending for the next Start.",
+        ],
+    },
     "1.9.0": {
         highlights: [
             "The bot now reads every screen at a fixed 1080-wide size and maps its taps back to the real screen, and finds labels when the game draws text slightly smaller. Tested live on MuMu at 720x1280 and 1440x2560 at 240 DPI (two full careers at each width); other phones are not tested, and Grand Concert still needs a 1080-wide screen.",
