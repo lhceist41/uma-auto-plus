@@ -176,8 +176,9 @@ internal fun isSkillEvolutionConfirmEnabled(
 
 /**
  * Checks whether the left-column radio button strip around [centerY] shows a bright green selected
- * radio cluster. Scans across the left radio strip (5.5% to 24% of screen width) so horizontal
- * layout offsets cannot hide a selected radio.
+ * radio cluster. Scans across the left radio strip (5.5% to 24% of screen width, bounded left of
+ * [maxRightX] when the card's left edge is known so green skill icons inside a pink evolution card
+ * can never read as a selected radio).
  */
 internal fun isEvolutionRadioSelected(
     sampler: SparkPixelSampler,
@@ -185,13 +186,15 @@ internal fun isEvolutionRadioSelected(
     height: Int,
     radioX: Double,
     centerY: Int,
+    maxRightX: Int? = null,
 ): Boolean {
     if (width <= 0 || height <= 0) return false
     val scale = width / 1080.0
     val yRadius = max(12, (20 * scale).roundToInt())
     val step = max(2, (4 * scale).roundToInt())
     val stripLeft = minOf((width * 0.055).roundToInt(), (radioX - 18 * scale).roundToInt()).coerceIn(0, width - 1)
-    val stripRight = maxOf((width * 0.24).roundToInt(), (radioX + 18 * scale).roundToInt()).coerceIn(stripLeft, width - 1)
+    val unboundedRight = maxOf((width * 0.24).roundToInt(), (radioX + 18 * scale).roundToInt())
+    val stripRight = (if (maxRightX != null) minOf(unboundedRight, maxRightX) else unboundedRight).coerceIn(stripLeft, width - 1)
     val winHalfX = max(10, (14 * scale).roundToInt())
     var cx = stripLeft + winHalfX
     while (cx <= stripRight - winHalfX) {
@@ -359,6 +362,22 @@ internal fun analyzeSkillEvolutionFrameDetailed(
     val leftEdgeEnd = (width * 0.35).roundToInt().coerceIn(leftEdgeStart, width - 1)
     val leftEdgeStepX = max(1, (2 * scale).roundToInt())
     val leftEdgeStepY = max(4, (8 * scale).roundToInt())
+    fun medianPinkLeftEdge(band: IntRange): Int? {
+        val leftXs = mutableListOf<Int>()
+        var rowY = band.first
+        while (rowY <= band.last) {
+            var x = leftEdgeStart
+            while (x <= leftEdgeEnd) {
+                if (isEvolutionPink(sampler.argb(x, rowY))) {
+                    leftXs += x
+                    break
+                }
+                x += leftEdgeStepX
+            }
+            rowY += leftEdgeStepY
+        }
+        return if (leftXs.isNotEmpty()) leftXs.sorted()[leftXs.size / 2] else null
+    }
     val blockOptions = mutableListOf<EvolutionBlockOption>()
     var hasClippedBlock = false
     for (idx in arrowBands.indices) {
@@ -380,27 +399,15 @@ internal fun analyzeSkillEvolutionFrameDetailed(
             continue
         }
         val optionCenterY = (firstPink.first + firstPink.last) / 2
-        val leftXs = mutableListOf<Int>()
-        var rowY = firstPink.first
-        while (rowY <= firstPink.last) {
-            var x = leftEdgeStart
-            while (x <= leftEdgeEnd) {
-                if (isEvolutionPink(sampler.argb(x, rowY))) {
-                    leftXs += x
-                    break
-                }
-                x += leftEdgeStepX
-            }
-            rowY += leftEdgeStepY
-        }
+        val medianPinkLeftX = medianPinkLeftEdge(firstPink)
         // Radio circles sit ~62px left of the pink evolution card edge (x=96 when card starts at x=158).
         val optionTapX =
-            if (leftXs.isNotEmpty()) {
-                val medianPinkLeftX = leftXs.sorted()[leftXs.size / 2]
+            if (medianPinkLeftX != null) {
                 (medianPinkLeftX - 62.0 * scale).coerceIn(width * 0.08, width * 0.16)
             } else {
                 radioX
             }
+        val radioMaxRightX = medianPinkLeftX?.let { (it - 8 * scale).roundToInt() }
         val labelMargin = max(6, (12 * scale).roundToInt())
         val skillName =
             ocrBlocks
@@ -416,7 +423,7 @@ internal fun analyzeSkillEvolutionFrameDetailed(
             EvolutionBlockOption(
                 tapX = optionTapX,
                 tapY = optionCenterY.toDouble(),
-                selected = isEvolutionRadioSelected(sampler, width, height, optionTapX, optionCenterY),
+                selected = isEvolutionRadioSelected(sampler, width, height, optionTapX, optionCenterY, maxRightX = radioMaxRightX),
                 skillName = skillName,
             )
     }
@@ -434,10 +441,11 @@ internal fun analyzeSkillEvolutionFrameDetailed(
                 !selectedOptionAbove &&
                     pinkBands.any { band ->
                         val cy = (band.first + band.last) / 2
+                        val maxRight = medianPinkLeftEdge(band)?.let { (it - 8 * scale).roundToInt() }
                         band.last < row.tapY &&
                             arrowBands.none { arrow -> arrow.first > band.last && arrow.last < row.tapY } &&
                             rawDontEvolveRows.none { other -> other.tapY > band.last && other.tapY < row.tapY } &&
-                            isEvolutionRadioSelected(sampler, width, height, row.tapX, cy)
+                            isEvolutionRadioSelected(sampler, width, height, row.tapX, cy, maxRightX = maxRight)
                     }
             row.copy(blockAlreadySelected = selectedOptionAbove || selectedPinkAbove)
         }

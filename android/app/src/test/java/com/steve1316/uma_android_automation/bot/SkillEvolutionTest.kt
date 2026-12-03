@@ -892,6 +892,32 @@ class SkillEvolutionTest {
             assertEquals(1, scrolls)
             assertEquals(0, taps.count { it.third == "skill_evolution_dont_evolve" })
         }
+
+        @Test
+        fun `green evolved-skill icon inside pink card never reads as a selected radio`() {
+            val buf = canvas()
+            // Green down arrows centered below current skill, followed by a pink evolution card at x=158..950.
+            fillRect(buf, 1080, 1920, 495, 510, 585, 545, green)
+            fillRect(buf, 1080, 1920, 158, 590, 950, 815, pink)
+            // Bright green passive-skill icon inside the pink card (x=176..256), with the radio at x=96 unselected.
+            fillRect(buf, 1080, 1920, 176, 650, 256, 755, green)
+            val ocr =
+                listOf(
+                    EvolutionOcrBlock(625, 670, 290, "Green Passive Evolution"),
+                    EvolutionOcrBlock(885, 925, 180, "Don't evolve"),
+                )
+            val unselected = analyzeSkillEvolutionFrameDetailed(samplerOf(buf, 1080), 1080, 1920, ocr, listTopY = 260, listBottomY = 1555)
+            assertEquals(1, unselected.blocks.size)
+            assertFalse(unselected.blocks[0].selected, "Green skill icon inside the pink card must not read as a selected radio")
+            assertEquals(1, unselected.dontEvolveRows.size)
+            assertFalse(unselected.dontEvolveRows[0].blockAlreadySelected, "Green skill icon must not mark blockAlreadySelected")
+
+            // Once the actual radio circle at x=72..118 turns green, both selected and blockAlreadySelected read true.
+            fillRect(buf, 1080, 1920, 72, 682, 118, 722, green)
+            val selected = analyzeSkillEvolutionFrameDetailed(samplerOf(buf, 1080), 1080, 1920, ocr, listTopY = 260, listBottomY = 1555)
+            assertTrue(selected.blocks[0].selected, "Selected radio circle to the left of the card must still read true")
+            assertTrue(selected.dontEvolveRows[0].blockAlreadySelected)
+        }
     }
 
     @Test
