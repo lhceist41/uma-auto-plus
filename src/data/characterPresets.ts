@@ -72879,4 +72879,148 @@ const grandConcertPresets: CharacterPreset[] = [
     grandConcertFrom("Tamamo Cross (Raging Thunder)"),
 ]
 
-export const characterPresets: CharacterPreset[] = [...basePresets, ...grandConcertPresets]
+type GrandmastersOverride = {
+    preferredDistances?: string[]
+    preferredTerrain?: string
+    preferredDistanceOverride?: string
+    statPrioritization?: string[]
+    statTargets?: Partial<Record<StatTargetKey, number>>
+}
+
+const GRANDMASTERS_CAPS: Record<string, number> = {
+    speed: 1500,
+    stamina: 1400,
+    power: 1500,
+    guts: 1300,
+    wit: 1300,
+}
+
+const GRANDMASTERS_STAMINA_FLOOR: Record<string, number> = {
+    Sprint: 450,
+    Mile: 625,
+    Medium: 850,
+    Long: 1050,
+}
+
+// Tail of every Grandmasters skill plan: Wisdom of the Sun (Red) then Wisdom of the Earth (Yellow).
+// Never include Wisdom of the Sea (210271).
+const GRANDMASTERS_WISDOM_TAIL_IDS = ["210261", "210281"]
+
+// Per-trainee Grandmasters overrides for trainees whose mandatory goals push Growth Race, WBC, or
+// SWBC into a weak distance category when extra races are left open across all four distances.
+const GRANDMASTERS_OVERRIDES: Record<string, GrandmastersOverride> = {
+    "Mihono Bourbon": { preferredDistances: ["Medium", "Long"] },
+    "Mihono Bourbon (CODE: ICING)": { preferredDistances: ["Medium", "Long"] },
+    "Maruzensky (Formula R)": { preferredDistances: ["Mile"] },
+    "Maruzensky (Hot☆Summer Night)": { preferredDistances: ["Mile"] },
+    "King Halo": { preferredDistances: ["Short"] },
+    "King Halo (Cheerleader in Noble White)": { preferredDistances: ["Short"] },
+    "Biwa Hayahide": { preferredDistances: ["Medium", "Long"] },
+    "Biwa Hayahide (Rouge Caroler)": { preferredDistances: ["Medium", "Long"] },
+    "Symboli Rudolf (Emperor's Path)": { preferredDistances: ["Medium", "Long"] },
+    "Symboli Rudolf (Archer by Moonlight)": { preferredDistances: ["Medium", "Long"] },
+}
+
+const appendGrandmastersWisdomTail = (plan: string | undefined): string => {
+    const ids = (plan ?? "")
+        .split(",")
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0 && id !== "210271")
+    for (const wisdomId of GRANDMASTERS_WISDOM_TAIL_IDS) {
+        if (!ids.includes(wisdomId)) ids.push(wisdomId)
+    }
+    return ids.join(",")
+}
+
+const applyGrandmastersTargets = (settings: DeepPartial<Settings>, distance: string | undefined, uraName: string) => {
+    const targets = { ...settings.trainingStatTarget } as Record<string, number>
+    if (distance === "Long") {
+        const stamina = targets[targetKey(distance, "stamina")] ?? 0
+        const wit = targets[targetKey(distance, "wit")] ?? 0
+        targets[targetKey(distance, "stamina")] = Math.max(stamina, GRANDMASTERS_STAMINA_FLOOR.Long)
+        targets[targetKey(distance, "wit")] = Math.max(wit, 1000)
+    } else if (distance === "Sprint" || distance === "Mile" || distance === "Medium") {
+        const stamina = targets[targetKey(distance, "stamina")] ?? 0
+        const power = targets[targetKey(distance, "power")] ?? 0
+        const guts = targets[targetKey(distance, "guts")] ?? 0
+        const wit = targets[targetKey(distance, "wit")] ?? 0
+        Object.assign(targets, {
+            [targetKey(distance, "speed")]: 1500,
+            [targetKey(distance, "stamina")]: Math.max(stamina, GRANDMASTERS_STAMINA_FLOOR[distance]),
+            [targetKey(distance, "power")]: Math.max(power, distance === "Medium" ? 1250 : 1300),
+            [targetKey(distance, "guts")]: Math.max(guts, 400),
+            [targetKey(distance, "wit")]: Math.max(wit, distance === "Medium" ? 1150 : 1200),
+        })
+    } else {
+        throw new Error(`grandmastersFrom: "${uraName}" has no stat target block for distance "${distance}"`)
+    }
+
+    for (const [k, v] of Object.entries(targets)) {
+        const stat = k.match(/StatTarget_(\w+?)StatTarget$/)?.[1]?.toLowerCase()
+        if (stat !== undefined && GRANDMASTERS_CAPS[stat] !== undefined && typeof v === "number") {
+            targets[k] = Math.min(v, GRANDMASTERS_CAPS[stat])
+        }
+    }
+    settings.trainingStatTarget = targets as DeepPartial<Settings["trainingStatTarget"]>
+}
+
+/**
+ * Derives a Grandmasters preset from a trainee's URA Finale build, applying Grandmasters stat caps
+ * (1500/1400/1500/1300/1300), verified stamina floors (Mile 625, Medium 850, Long 1050+), goddess
+ * rare skill tails (Wisdom of the Sun then Wisdom of the Earth, never Wisdom of the Sea), and any
+ * per-trainee Grandmasters overrides.
+ */
+const grandmastersFrom = (uraName: string, override?: GrandmastersOverride): CharacterPreset => {
+    const base = basePresets.find((p) => p.name === uraName && p.scenario === "URA Finale")
+    if (base === undefined) throw new Error(`grandmastersFrom: no URA Finale preset named "${uraName}"`)
+
+    const settings = JSON.parse(JSON.stringify(base.settings)) as DeepPartial<Settings>
+    settings.general = { ...settings.general, scenario: "Grandmasters" }
+    settings.racing = {
+        ...settings.racing,
+        enableRacingPlan: false,
+        enableMandatoryRacingPlan: false,
+        racingPlan: "",
+        ...(override?.preferredDistances === undefined ? {} : { preferredDistances: override.preferredDistances }),
+        ...(override?.preferredTerrain === undefined ? {} : { preferredTerrain: override.preferredTerrain }),
+    }
+
+    if (settings.skills !== undefined) {
+        delete settings.skills.skillSpendObjective
+        if (settings.skills.plans !== undefined) {
+            for (const planKey of ["skillPointCheck", "preFinals", "careerComplete"] as const) {
+                const slot = settings.skills.plans[planKey]
+                if (slot !== undefined) {
+                    slot.plan = appendGrandmastersWisdomTail(slot.plan)
+                }
+            }
+        }
+    }
+
+    if (override?.preferredDistanceOverride !== undefined || override?.statPrioritization !== undefined) {
+        settings.training = {
+            ...settings.training,
+            ...(override.preferredDistanceOverride === undefined ? {} : { preferredDistanceOverride: override.preferredDistanceOverride }),
+            ...(override.statPrioritization === undefined ? {} : { statPrioritization: override.statPrioritization }),
+        }
+    }
+
+    const effectiveDistance = settings.training?.preferredDistanceOverride
+    applyGrandmastersTargets(settings, effectiveDistance, uraName)
+    if (override?.statTargets !== undefined) {
+        settings.trainingStatTarget = { ...settings.trainingStatTarget, ...override.statTargets }
+    }
+
+    return {
+        name: base.name,
+        ...(base.traineeName === undefined ? {} : { traineeName: base.traineeName }),
+        scenario: "Grandmasters",
+        settings,
+    }
+}
+
+const grandmastersPresets: CharacterPreset[] = basePresets
+    .filter((p) => p.scenario === "URA Finale")
+    .map((p) => grandmastersFrom(p.name, GRANDMASTERS_OVERRIDES[p.name]))
+
+export const characterPresets: CharacterPreset[] = [...basePresets, ...grandConcertPresets, ...grandmastersPresets]

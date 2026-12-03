@@ -63,7 +63,7 @@ real in-game title.
 **Favorites.** Star a row and it pins to the top. Favorites are per outfit, so starring one card
 does not star the character's other cards.
 
-**Scenario chips.** Each row shows a chip for each of the four scenarios, colored by fit (an outlined chip means no preset for that scenario):
+**Scenario chips.** Each row shows a chip for each of the five scenarios, colored by fit (an outlined chip means no preset for that scenario):
 
 - Green: a good pick. The trainee's aptitudes suit the scenario. An alternate outfit shows the
   chip only when its own aptitudes and growth bonuses were rated; it does not inherit the
@@ -98,6 +98,10 @@ Any trainee with a green chip for a scenario is a good pick for it. Beyond that:
   Trackblazer mismatch.
 - **Grand Concert** presets exist for every trainee. They are derived from that trainee's URA Finale
   build (see below), so they inherit her training identity.
+- **Grandmasters** presets also exist for every trainee, derived from each URA Finale build with
+  Grandmasters stat caps (1500/1400/1500/1300/1300), stamina floors (Mile 625, Medium 850, Long
+  1050+), goddess rare skill tails (Wisdom of the Sun then Wisdom of the Earth), and distance locks
+  for trainees whose goal chains otherwise push scenario races into weak distances.
 
 ## Grand Concert presets are derived
 

@@ -70,9 +70,9 @@ describe("Copano Rickey presets", () => {
     const ura = trio.find((p) => p.scenario === "URA Finale")!
     const plannedRaces: { raceName: string; date: string; turnNumber: number }[] = JSON.parse(ura.settings.racing!.racingPlan as string)
 
-    it("ships one preset per scenario, including the derived Grand Concert twin", () => {
-        expect(trio).toHaveLength(4)
-        expect(trio.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Trackblazer", "URA Finale", "Unity Cup"])
+    it("ships one preset per scenario, including the derived Grand Concert and Grandmasters twins", () => {
+        expect(trio).toHaveLength(5)
+        expect(trio.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Grandmasters", "Trackblazer", "URA Finale", "Unity Cup"])
     })
 
     it("keeps every preset key unique across the whole roster", () => {
@@ -301,9 +301,9 @@ describe("Grass Wonder (Saintly Jade Cleric) presets", () => {
             .filter(Boolean)
             .map(Number)
 
-    it("ships one preset per scenario - the pipeline trio plus the derived Grand Concert twin", () => {
-        expect(trio).toHaveLength(4)
-        expect(trio.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Trackblazer", "URA Finale", "Unity Cup"])
+    it("ships one preset per scenario - the pipeline trio plus the derived Grand Concert and Grandmasters twins", () => {
+        expect(trio).toHaveLength(5)
+        expect(trio.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Grandmasters", "Trackblazer", "URA Finale", "Unity Cup"])
     })
 
     it("selects by its real-outfit name - no traineeName indirection on either Grass Wonder row", () => {
@@ -453,10 +453,10 @@ describe("Wonder Acute and Nakayama Festa presets", () => {
 
     describe.each(trainees)("$name", (t) => {
         const all = characterPresets.filter((p) => p.name === t.name)
-        const pipeline = all.filter((p) => p.scenario !== "Grand Concert")
+        const pipeline = all.filter((p) => p.scenario !== "Grand Concert" && p.scenario !== "Grandmasters")
 
         it("ships one preset per scenario, including the derived Grand Concert twin", () => {
-            expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Trackblazer", "URA Finale", "Unity Cup"])
+            expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Grandmasters", "Trackblazer", "URA Finale", "Unity Cup"])
         })
 
         it("selects by the bare trainee name: a single owned outfit needs no exclusions", () => {
@@ -593,7 +593,7 @@ describe("Wonder Acute and Nakayama Festa presets", () => {
     })
 
     describe("Nakayama Festa racing and recovery", () => {
-        const festa = characterPresets.filter((p) => p.name === "Nakayama Festa" && p.scenario !== "Grand Concert")
+        const festa = characterPresets.filter((p) => p.name === "Nakayama Festa" && p.scenario !== "Grand Concert" && p.scenario !== "Grandmasters")
 
         it("uses smart racing everywhere, with fan farming on URA only", () => {
             for (const p of festa) {
@@ -724,10 +724,10 @@ describe("Aston Machan, Kawakami Princess, Seeking the Pearl, T.M. Opera O (O So
 
     describe.each(trainees)("$name", (t) => {
         const all = characterPresets.filter((p) => p.name === t.name)
-        const pipeline = all.filter((p) => p.scenario !== "Grand Concert")
+        const pipeline = all.filter((p) => p.scenario !== "Grand Concert" && p.scenario !== "Grandmasters")
 
         it("ships one preset per scenario, including the derived Grand Concert twin", () => {
-            expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Trackblazer", "URA Finale", "Unity Cup"])
+            expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Grandmasters", "Trackblazer", "URA Finale", "Unity Cup"])
         })
 
         it("selects the right card in Trainee Select", () => {
@@ -885,7 +885,7 @@ describe("Zenno Rob Roy presets", () => {
     const skillById = new Map(skillList.map((s) => [s.id, s]))
     const objective = (objectives as Record<string, any>)[name]
     const all = characterPresets.filter((p) => p.name === name)
-    const pipeline = all.filter((p) => p.scenario !== "Grand Concert")
+    const pipeline = all.filter((p) => p.scenario !== "Grand Concert" && p.scenario !== "Grandmasters")
     const ura = all.find((p) => p.scenario === "URA Finale")!
     // Card 104701 from GameTora's card data: Potential Lv1 kit, then the Lv2-5 tree.
     const ownSkills = [200192, 200572, 201112]
@@ -893,7 +893,7 @@ describe("Zenno Rob Roy presets", () => {
     const fanGoal = { turn: 27, targetFans: 5000 }
 
     it("ships one preset per scenario, including the derived Grand Concert twin", () => {
-        expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Trackblazer", "URA Finale", "Unity Cup"])
+        expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Grandmasters", "Trackblazer", "URA Finale", "Unity Cup"])
     })
 
     it("selects the right card and shows her outfit title, validated only for URA Finale", () => {
@@ -989,7 +989,7 @@ describe("Hokko Tarumae presets", () => {
     const skillById = new Map(skillList.map((s) => [s.id, s]))
     const objective = (objectives as Record<string, any>)[name]
     const all = characterPresets.filter((p) => p.name === name)
-    const pipeline = all.filter((p) => p.scenario !== "Grand Concert")
+    const pipeline = all.filter((p) => p.scenario !== "Grand Concert" && p.scenario !== "Grandmasters")
     const ura = all.find((p) => p.scenario === "URA Finale")!
     // Card 109901 from master data (available_skill_set): the Lv1 kit, and the two Potential skills Game8 builds around.
     const ownSkills = [202202, 201672, 200562]
@@ -997,7 +997,7 @@ describe("Hokko Tarumae presets", () => {
     const fanGoal = { turn: 31, targetFans: 5000 }
 
     it("ships one preset per scenario, including the derived Grand Concert twin", () => {
-        expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Trackblazer", "URA Finale", "Unity Cup"])
+        expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Grandmasters", "Trackblazer", "URA Finale", "Unity Cup"])
     })
 
     it("selects the right card and renders research-graded with her outfit title", () => {
@@ -1101,7 +1101,7 @@ describe("Daitaku Helios presets", () => {
     const skillById = new Map(skillList.map((s) => [s.id, s]))
     const objective = (objectives as Record<string, any>)[name]
     const all = characterPresets.filter((p) => p.name === name)
-    const pipeline = all.filter((p) => p.scenario !== "Grand Concert")
+    const pipeline = all.filter((p) => p.scenario !== "Grand Concert" && p.scenario !== "Grandmasters")
     const ura = all.find((p) => p.scenario === "URA Finale")!
     const find = (n: string, scenario: string) => characterPresets.find((p) => p.name === n && p.scenario === scenario)!
     // Card 106501 from master data (available_skill_set): the Lv1 kit, the two Potential skills the plan waits for, and the rest of the tree.
@@ -1110,7 +1110,7 @@ describe("Daitaku Helios presets", () => {
     const unplannedGated = [201051, 201651, 201031, 201652]
 
     it("ships one preset per scenario, including the derived Grand Concert twin", () => {
-        expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Trackblazer", "URA Finale", "Unity Cup"])
+        expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Grandmasters", "Trackblazer", "URA Finale", "Unity Cup"])
     })
 
     it("selects the right card and renders research-graded with her outfit title", () => {
@@ -1213,7 +1213,7 @@ describe("Shinko Windy presets", () => {
     const skillById = new Map(skillList.map((s) => [s.id, s]))
     const objective = (objectives as Record<string, any>)[name]
     const all = characterPresets.filter((p) => p.name === name)
-    const pipeline = all.filter((p) => p.scenario !== "Grand Concert")
+    const pipeline = all.filter((p) => p.scenario !== "Grand Concert" && p.scenario !== "Grandmasters")
     const ura = all.find((p) => p.scenario === "URA Finale")!
     const find = (n: string, scenario: string) => characterPresets.find((p) => p.name === n && p.scenario === scenario)!
     // Card 104301 from master data (available_skill_set): the Lv1 kit, the Potential skills the plan waits for, and
@@ -1226,7 +1226,7 @@ describe("Shinko Windy presets", () => {
     const secretEventRaces = ["Zen-Nippon Junior Yushun", "M.C. Nambu Hai", "Kashiwa Kinen"]
 
     it("ships one preset per scenario, including the derived Grand Concert twin", () => {
-        expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Trackblazer", "URA Finale", "Unity Cup"])
+        expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Grandmasters", "Trackblazer", "URA Finale", "Unity Cup"])
     })
 
     it("selects the right card and renders research-graded with her outfit title", () => {
@@ -1350,14 +1350,14 @@ describe("Mr. C.B. presets", () => {
     const skillById = new Map(skillList.map((s) => [s.id, s]))
     const objective = (objectives as Record<string, any>)[name]
     const all = characterPresets.filter((p) => p.name === name)
-    const pipeline = all.filter((p) => p.scenario !== "Grand Concert")
+    const pipeline = all.filter((p) => p.scenario !== "Grand Concert" && p.scenario !== "Grandmasters")
     const ura = all.find((p) => p.scenario === "URA Finale")!
     // Card 105701 from master data (available_skill_set): Lv1 kit and Potential skills (Lv3 Beautiful Form, Lv4 Uma Stan, Lv5 Encroaching Shadow).
     const ownSkills = [200642, 201142, 202522]
     const plannedGated = [202521, 200641, 201591]
 
     it("ships one preset per scenario, including the derived Grand Concert twin", () => {
-        expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Trackblazer", "URA Finale", "Unity Cup"])
+        expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Grandmasters", "Trackblazer", "URA Finale", "Unity Cup"])
     })
 
     it("selects the right card and renders research-graded with her outfit title", () => {
@@ -1462,7 +1462,7 @@ describe("Twin Turbo presets", () => {
     const skillById = new Map(skillList.map((s) => [s.id, s]))
     const objective = (objectives as Record<string, any>)[name]
     const all = characterPresets.filter((p) => p.name === name)
-    const pipeline = all.filter((p) => p.scenario !== "Grand Concert")
+    const pipeline = all.filter((p) => p.scenario !== "Grand Concert" && p.scenario !== "Grandmasters")
     const ura = all.find((p) => p.scenario === "URA Finale")!
     // Card 106601 from master data (available_skill_set): Lv1 kit and Potential skills (Lv2 Front Runner Corners ○, Lv3 Givin' It 1000%, Lv4 Focus, Lv5 Taking the Lead).
     const ownSkills = [200532, 201282, 202392]
@@ -1471,7 +1471,7 @@ describe("Twin Turbo presets", () => {
     const secretEventRaces = ["Satsuki Sho", "Tokyo Yushun (Japanese Derby)"]
 
     it("ships one preset per scenario, including the derived Grand Concert twin", () => {
-        expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Trackblazer", "URA Finale", "Unity Cup"])
+        expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Grandmasters", "Trackblazer", "URA Finale", "Unity Cup"])
     })
 
     it("selects the right card and renders research-graded with her outfit title", () => {
@@ -1585,7 +1585,7 @@ describe("Ines Fujin base presets plan their own card's kit", () => {
     const presets = characterPresets.filter((p) => p.name === "Ines Fujin")
 
     it("covers all four scenarios", () => {
-        expect(presets.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Trackblazer", "URA Finale", "Unity Cup"])
+        expect(presets.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Grandmasters", "Trackblazer", "URA Finale", "Unity Cup"])
     })
 
     it.each(["URA Finale", "Unity Cup", "Trackblazer", "Grand Concert"])("%s plans the base card's kit and none of the Melt Your Heart kit", (scenario) => {
@@ -1799,11 +1799,11 @@ describe("Alternate-outfit presets built from their base outfit's preset", () =>
 
     describe.each(outfits)("$name", (t) => {
         const all = characterPresets.filter((p) => p.name === t.name)
-        const pipeline = all.filter((p) => p.scenario !== "Grand Concert")
+        const pipeline = all.filter((p) => p.scenario !== "Grand Concert" && p.scenario !== "Grandmasters")
         const card = cards.find((c) => c.cardId === t.cardId)!
 
         it("ships one preset per scenario, including the derived Grand Concert twin", () => {
-            expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Trackblazer", "URA Finale", "Unity Cup"])
+            expect(all.map((p) => p.scenario).sort()).toEqual(["Grand Concert", "Grandmasters", "Trackblazer", "URA Finale", "Unity Cup"])
         })
 
         it("names a real released outfit of her character exactly, and selects that outfit in Trainee Select", () => {
@@ -1918,14 +1918,14 @@ describe("Alternate-outfit presets built from their base outfit's preset", () =>
     })
 
     it.each(outfits.filter((t) => ["Ines Fujin (Melt Your Heart)", "Mejiro Ryan (Marguerite Latte)"].includes(t.name)))("plans none of $name's Potential Lv2-5 tree while it is locked", (t) => {
-        for (const p of characterPresets.filter((x) => x.name === t.name && x.scenario !== "Grand Concert")) {
+        for (const p of characterPresets.filter((x) => x.name === t.name && x.scenario !== "Grand Concert" && x.scenario !== "Grandmasters")) {
             for (const planKey of planKeys) for (const id of t.gated) expect(planIds(p, planKey)).not.toContain(id)
         }
     })
 
     it("keeps Pressure (201212) in Mejiro Bright's plans now that skills.json resolves it", () => {
         expect(skillById.has(201212)).toBe(true)
-        const bright = characterPresets.filter((p) => p.name === "Mejiro Bright" && p.scenario !== "Grand Concert")
+        const bright = characterPresets.filter((p) => p.name === "Mejiro Bright" && p.scenario !== "Grand Concert" && p.scenario !== "Grandmasters")
         expect(bright).toHaveLength(3)
         for (const p of bright) for (const planKey of planKeys) expect(planIds(p, planKey)).toContain(201212)
     })
@@ -2130,8 +2130,9 @@ describe("Grand Concert derived presets", () => {
         // The docs used to be checked with `grep -c '^        scenario: "'`, which no longer works:
         // derived twins are not literals, and grandConcertFrom's own return adds a matching line.
         // This assertion is the authoritative count now. Update the docs whenever it changes.
-        expect(characterPresets.length).toBe(472)
+        expect(characterPresets.length).toBe(590)
         expect(characterPresets.filter((p) => p.scenario === "Grand Concert")).toHaveLength(118)
+        expect(characterPresets.filter((p) => p.scenario === "Grandmasters")).toHaveLength(118)
         expect(new Set(characterPresets.map((p) => `${p.name}|${p.scenario}`)).size).toBe(characterPresets.length)
     })
 
@@ -2346,15 +2347,19 @@ describe("event picks never take a hint for a style the preset does not race", (
         "Mayano Top Gun|Unity Cup",
         "Mayano Top Gun|Trackblazer",
         "Mayano Top Gun|Grand Concert",
+        "Mayano Top Gun|Grandmasters",
         "Symboli Rudolf (Emperor's Path)|URA Finale",
         "Symboli Rudolf (Emperor's Path)|Unity Cup",
         "Symboli Rudolf (Emperor's Path)|Trackblazer",
         "Symboli Rudolf (Emperor's Path)|Grand Concert",
+        "Symboli Rudolf (Emperor's Path)|Grandmasters",
         "Daiwa Scarlet|URA Finale",
         "Daiwa Scarlet|Unity Cup",
         "Daiwa Scarlet|Grand Concert",
+        "Daiwa Scarlet|Grandmasters",
         "Sakura Bakushin O|URA Finale",
         "Sakura Bakushin O|Grand Concert",
+        "Sakura Bakushin O|Grandmasters",
     ])
     const STYLE_CODE_OF: Record<string, string> = { front_runner: "1", pace_chaser: "2", late_surger: "3", end_closer: "4" }
     const skillIndex = new Map((Object.values(skills as any) as { id: number; condition?: string }[]).map((s) => [s.id, s]))
@@ -2383,8 +2388,10 @@ describe("event picks never take a hint for a style the preset does not race", (
                 }
             }
         }
-        // Tosen Jordan's URA preset and its Grand Concert twin are validated: Slick Surge stays until a live A/B.
-        const held = ["Tosen Jordan|URA Finale", "Tosen Jordan|Grand Concert"].flatMap((k) => ["skillPointCheck", "preFinals", "careerComplete"].map((pk) => `${k} ${pk} 200602`))
+        // Tosen Jordan's URA preset and its derived twins keep Slick Surge until a live A/B.
+        const held = ["Tosen Jordan|URA Finale", "Tosen Jordan|Grand Concert", "Tosen Jordan|Grandmasters"].flatMap((k) =>
+            ["skillPointCheck", "preFinals", "careerComplete"].map((pk) => `${k} ${pk} 200602`),
+        )
         expect(offStyle.sort()).toEqual(held.sort())
     })
 
@@ -2711,15 +2718,18 @@ describe("Potential skills in preset plans", () => {
         return s !== undefined && (s.icon_id % 10 === 2 || s.inherited === true)
     }
 
+    const GM_WISDOM_TAIL_IDS = new Set([210261, 210281])
+
     it("places added Potential skills after every gold the preset already planned", () => {
         const misplaced: string[] = []
         for (const p of characterPresets) {
-            const added = POTENTIAL_ADDITIONS[`${p.name}|${p.scenario === "Grand Concert" ? "URA Finale" : p.scenario}`]
+            const lookupScenario = p.scenario === "Grand Concert" || p.scenario === "Grandmasters" ? "URA Finale" : p.scenario
+            const added = POTENTIAL_ADDITIONS[`${p.name}|${lookupScenario}`]
             if (added === undefined) continue
             for (const [key, ids] of planStrings(p)) {
                 const firstAdded = ids.findIndex((id) => added.includes(id))
                 if (firstAdded === -1) continue
-                const laterGold = ids.slice(firstAdded).filter((id) => !added.includes(id) && isGold(id))
+                const laterGold = ids.slice(firstAdded).filter((id) => !added.includes(id) && isGold(id) && !(p.scenario === "Grandmasters" && GM_WISDOM_TAIL_IDS.has(id)))
                 if (laterGold.length > 0) misplaced.push(`${p.name}|${p.scenario} ${key} gold after the block: ${laterGold.join(",")}`)
             }
         }
@@ -2763,7 +2773,7 @@ describe("Mejiro McQueen buys recovery before inherited uniques and trains Stami
 
 describe("roster-wide preset domain invariants", () => {
     const VALID_STATS = new Set(["Speed", "Stamina", "Power", "Guts", "Wit"])
-    const VALID_SCENARIOS = new Set(["URA Finale", "Unity Cup", "Trackblazer", "Grand Concert"])
+    const VALID_SCENARIOS = new Set(["URA Finale", "Unity Cup", "Trackblazer", "Grand Concert", "Grandmasters"])
     const VALID_DISTANCE_OVERRIDES = new Set(["Auto", "Sprint", "Mile", "Medium", "Long"])
     const VALID_TERRAINS = new Set(["Any", "Turf", "Dirt"])
     const VALID_RACE_GRADES = new Set(["G1", "G2", "G3", "OP", "Pre-OP"])
@@ -2939,5 +2949,64 @@ describe("3200m+ mandatory-goal presets keep URA Finale and Unity Cup aligned", 
         }
         expect(matchedCharacters).toEqual(charactersWith3200mGoal)
         expect(bad).toEqual([])
+    })
+})
+
+describe("Grandmasters derived presets and weak-distance overrides", () => {
+    const gmPresets = characterPresets.filter((p) => p.scenario === "Grandmasters")
+    const uraNames = characterPresets.filter((p) => p.scenario === "URA Finale").map((p) => p.name)
+    const gm = (name: string) => gmPresets.find((p) => p.name === name)!
+
+    it("ships one Grandmasters preset for every URA Finale build (118 twins)", () => {
+        expect(gmPresets).toHaveLength(118)
+        expect(gmPresets.map((p) => p.name).sort()).toEqual([...uraNames].sort())
+        for (const p of gmPresets) {
+            expect(p.settings.general?.scenario).toBe("Grandmasters")
+            expect(p.settings.racing?.enableRacingPlan).toBe(false)
+            expect(p.settings.racing?.enableMandatoryRacingPlan).toBe(false)
+            expect(p.settings.racing?.racingPlan).toBe("")
+            expect((p.settings as any).skills?.skillSpendObjective).toBeUndefined()
+        }
+    })
+
+    it("never exceeds Grandmasters stat caps (1500/1400/1500/1300/1300) and honors stamina floors", () => {
+        const caps: Record<string, number> = { speed: 1500, stamina: 1400, power: 1500, guts: 1300, wit: 1300 }
+        const floors: Record<string, number> = { Sprint: 450, Mile: 625, Medium: 850, Long: 1050 }
+        for (const p of gmPresets) {
+            const targets = p.settings.trainingStatTarget as Record<string, number>
+            for (const [k, v] of Object.entries(targets)) {
+                const stat = k.match(/StatTarget_(\w+?)StatTarget$/)?.[1]?.toLowerCase()
+                if (stat !== undefined && caps[stat] !== undefined) {
+                    expect(v).toBeLessThanOrEqual(caps[stat])
+                }
+            }
+            const dist = p.settings.training?.preferredDistanceOverride as string
+            const ownStam = targets[`training${dist}StatTarget_staminaStatTarget`]
+            expect(ownStam).toBeGreaterThanOrEqual(floors[dist])
+        }
+    })
+
+    it("places Wisdom of the Sun then Wisdom of the Earth at the tail of every skill plan, never Wisdom of the Sea", () => {
+        for (const p of gmPresets) {
+            const plans = p.settings.skills?.plans as Record<string, { plan?: string }>
+            for (const planObj of Object.values(plans)) {
+                const ids = (planObj.plan ?? "").split(",").filter(Boolean)
+                expect(ids.slice(-2)).toEqual(["210261", "210281"])
+                expect(ids).not.toContain("210271")
+            }
+        }
+    })
+
+    it("locks preferredDistances away from weak distances for the five weak-distance trainees", () => {
+        expect(gm("Mihono Bourbon").settings.racing?.preferredDistances).toEqual(["Medium", "Long"])
+        expect(gm("Mihono Bourbon (CODE: ICING)").settings.racing?.preferredDistances).toEqual(["Medium", "Long"])
+        expect(gm("Maruzensky (Formula R)").settings.racing?.preferredDistances).toEqual(["Mile"])
+        expect(gm("Maruzensky (Hot☆Summer Night)").settings.racing?.preferredDistances).toEqual(["Mile"])
+        expect(gm("King Halo").settings.racing?.preferredDistances).toEqual(["Short"])
+        expect(gm("King Halo (Cheerleader in Noble White)").settings.racing?.preferredDistances).toEqual(["Short"])
+        expect(gm("Biwa Hayahide").settings.racing?.preferredDistances).toEqual(["Medium", "Long"])
+        expect(gm("Biwa Hayahide (Rouge Caroler)").settings.racing?.preferredDistances).toEqual(["Medium", "Long"])
+        expect(gm("Symboli Rudolf (Emperor's Path)").settings.racing?.preferredDistances).toEqual(["Medium", "Long"])
+        expect(gm("Symboli Rudolf (Archer by Moonlight)").settings.racing?.preferredDistances).toEqual(["Medium", "Long"])
     })
 })
