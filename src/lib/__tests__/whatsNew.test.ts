@@ -90,7 +90,7 @@ describe("whatsNewContent and the highlights data", () => {
 
     it("keeps player-facing CHANGELOG and whatsNew free of internal live-test status notes", () => {
         const testStatusPattern =
-            /\b(?:seen live|not yet seen live|not seen live yet|not seen in a live career|not tested live|tested live|tests only|tested on screenshots|in our tests|in our logs|test builds|after our live tests|over 7 (?:Grand Concert )?careers|in 7 careers)\b/i
+            /\b(?:seen live|not yet seen|not seen live yet|not seen in a live career|not tested live|tested live|tests only|tested on screenshots|in our tests|in our logs|test builds|after our live tests|over 7 (?:Grand Concert )?careers|in 7 careers|until live careers land|until a full career completes)\b/i
         const changelog = source("CHANGELOG.md")
         const offendingChangelog = changelog
             .split("\n")
