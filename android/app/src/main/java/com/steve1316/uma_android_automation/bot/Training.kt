@@ -583,6 +583,7 @@ class Training(private val game: Game, private val campaign: Campaign) {
                         StatName.GUTS -> 1500
                         else -> 1300
                     }
+                GrandmastersScenario.matches(scenario) -> GrandmastersScenario.baseStatCap(statName)
                 else -> 1200
             }
         }

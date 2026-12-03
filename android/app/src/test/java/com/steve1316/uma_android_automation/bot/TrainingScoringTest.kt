@@ -2056,6 +2056,18 @@ class TrainingScoringTest {
         assertEquals(1900, getScenarioStatCap("Trackblazer", StatName.STAMINA), "Trackblazer Stamina cap")
         assertEquals(1500, getScenarioStatCap("Trackblazer", StatName.WIT), "Trackblazer Wit cap")
         assertEquals(1200, getScenarioStatCap("Trackblazer", StatName.SPEED), "Trackblazer Speed cap")
+        // Grandmasters: Speed 1500, Stamina 1400, Power 1500, Guts 1300, Wit 1300 (under canonical key and aliases).
+        for (alias in listOf("Grandmasters", "Grand Masters", "Grandmasters: Legacies Immortal")) {
+            assertEquals(1500, getScenarioStatCap(alias, StatName.SPEED), "$alias Speed cap")
+            assertEquals(1400, getScenarioStatCap(alias, StatName.STAMINA), "$alias Stamina cap")
+            assertEquals(1500, getScenarioStatCap(alias, StatName.POWER), "$alias Power cap")
+            assertEquals(1300, getScenarioStatCap(alias, StatName.GUTS), "$alias Guts cap")
+            assertEquals(1300, getScenarioStatCap(alias, StatName.WIT), "$alias Wit cap")
+        }
+        // Inherited blue-spark headroom stays above the base cap (e.g. 1509 Speed, 1418 Stamina, 1524 Power observed).
+        assertTrue(getScenarioStatCap("Grandmasters", StatName.SPEED) + Training.SPARK_CAP_HEADROOM >= 1596)
+        assertTrue(getScenarioStatCap("Grandmasters", StatName.STAMINA) + Training.SPARK_CAP_HEADROOM >= 1496)
+        assertTrue(getScenarioStatCap("Grandmasters", StatName.POWER) + Training.SPARK_CAP_HEADROOM >= 1596)
         // Unknown scenarios keep the conservative flat 1200.
         for (stat in StatName.entries) {
             assertEquals(1200, getScenarioStatCap("Unknown", stat), "Fallback cap for $stat")
