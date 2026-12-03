@@ -249,6 +249,9 @@ class Grandmasters(game: Game) : Campaign(game) {
      */
     private fun runSpecialRace(width: Int, height: Int): Boolean {
         MessageLog.i(TAG, "[GRANDMASTERS] Special race day (GR/WBC/SWBC) detected; entering race.")
+        // Clear stale grade, fans, goal-race, and retry-declined flags from the prior race so a lost
+        // GR/WBC/SWBC never inherits G1/goal status and buys an Alarm Clock with Carats against policy.
+        racing.resetForSpecialRace()
         inSpecialRace = true
         try {
             tapMapped(GrandmastersGeometry.SPECIAL_RACE_BUTTON_X, GrandmastersGeometry.SPECIAL_RACE_BUTTON_Y, ScreenBand.BOTTOM, width, height)

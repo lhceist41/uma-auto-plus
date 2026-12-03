@@ -281,23 +281,60 @@ class Racing(private val game: Game, private val campaign: Campaign) {
     /** Tracks if the user's race agenda has been loaded during this career. */
     private var hasLoadedUserRaceAgenda = false
 
+    /** Per-race retry and grade state shared across normal races and scenario special races. */
+    internal data class RaceAttemptState(
+        var lastRaceGrade: RaceGrade? = null,
+        var lastRaceFans: Int = 0,
+        var bAlarmClockPolicySkippedThisRace: Boolean = false,
+        var retriesThisRace: Int = 0,
+        var bRunningGoalRace: Boolean = false,
+        var bRetryingLostGoalRace: Boolean = false,
+        var pendingRaceLine: String? = null,
+    )
+
+    internal val attemptState: RaceAttemptState = RaceAttemptState()
+
     /** Tracks the grade of the last race that was selected. */
-    var lastRaceGrade: RaceGrade? = null
-    var lastRaceFans: Int = 0
+    var lastRaceGrade: RaceGrade?
+        get() = attemptState.lastRaceGrade
+        set(value) {
+            attemptState.lastRaceGrade = value
+        }
+    var lastRaceFans: Int
+        get() = attemptState.lastRaceFans
+        set(value) {
+            attemptState.lastRaceFans = value
+        }
 
     /**
      * The alarm-clock purchase was rejected per `alarmClockPolicy`: [shouldRetryRace] stops retrying this race, else the bot loops
      * retry, popup, reject until [raceRetries] hits zero. Reset with [lastRaceGrade].
      */
-    var bAlarmClockPolicySkippedThisRace: Boolean = false
+    var bAlarmClockPolicySkippedThisRace: Boolean
+        get() = attemptState.bAlarmClockPolicySkippedThisRace
+        set(value) {
+            attemptState.bAlarmClockPolicySkippedThisRace = value
+        }
 
     /** Retries used on the current race. Shared by the button-based and dialog-based retry paths so both honor the per-race limit. */
-    var retriesThisRace: Int = 0
+    var retriesThisRace: Int
+        get() = attemptState.retriesThisRace
+        set(value) {
+            attemptState.retriesThisRace = value
+        }
 
     /** True while a goal race (the race-day ribbon's mandatory race) runs, so a declined Try Again is known to fail the goal. */
-    var bRunningGoalRace: Boolean = false
+    var bRunningGoalRace: Boolean
+        get() = attemptState.bRunningGoalRace
+        set(value) {
+            attemptState.bRunningGoalRace = value
+        }
 
-    var bRetryingLostGoalRace: Boolean = false
+    var bRetryingLostGoalRace: Boolean
+        get() = attemptState.bRetryingLostGoalRace
+        set(value) {
+            attemptState.bRetryingLostGoalRace = value
+        }
 
     /** Tier of the LAST [lookupRaceInDatabase] call, reset at each lookup entry; read it immediately after a single lookup. */
     private var lastLookupTier: LookupTier = LookupTier.NONE
@@ -321,7 +358,24 @@ class Racing(private val game: Game, private val campaign: Campaign) {
     private var stagedExtraRaceEntry: EnteredRace? = null
 
     /** The plain "which race and why" line staged where a race is selected and logged once when the bot confirms it; cleared once logged. */
-    private var pendingRaceLine: String? = null
+    private var pendingRaceLine: String?
+        get() = attemptState.pendingRaceLine
+        set(value) {
+            attemptState.pendingRaceLine = value
+        }
+
+    /**
+     * Clears stale grade, fan, goal-race, and retry-declined state before entering a standalone
+     * non-goal scenario race (GR, WBC, SWBC) that bypasses [handleRaceEvents].
+     *
+     * Grade policy: GR, WBC, and SWBC are non-fatal EX scenario races (not G1, not goal races,
+     * and not Finale), so [lastRaceGrade] is cleared to null and only explicit `Always` alarm-clock
+     * policy may spend Carats on them. The Grandmasters finale race at turn 78 goes through
+     * [handleMandatoryRace] and gets [RaceGrade.FINALE].
+     */
+    fun resetForSpecialRace() {
+        resetStateForSpecialRace(attemptState)
+    }
 
     /** The fan count the goal text named at the last eligibility check, for the reason line; null when it named none. */
     private var goalFanTargetRead: Int? = null
@@ -495,6 +549,16 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
     companion object {
         private val TAG: String = "[${MainActivity.loggerTag}]Racing"
+
+        internal fun resetStateForSpecialRace(state: RaceAttemptState) {
+            state.lastRaceGrade = null
+            state.lastRaceFans = 0
+            state.bAlarmClockPolicySkippedThisRace = false
+            state.retriesThisRace = 0
+            state.bRunningGoalRace = false
+            state.bRetryingLostGoalRace = false
+            state.pendingRaceLine = null
+        }
 
         /** Grade ranking for Trackblazer candidate selection (lower = preferred). */
         private val trackblazerGradePriority: Map<RaceGrade, Int> =

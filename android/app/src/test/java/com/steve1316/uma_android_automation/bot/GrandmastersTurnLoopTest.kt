@@ -5,6 +5,7 @@ import com.steve1316.uma_android_automation.components.DialogInterface
 import com.steve1316.uma_android_automation.components.DialogSongAcquired
 import com.steve1316.uma_android_automation.components.DialogUtils
 import com.steve1316.uma_android_automation.types.GameDate
+import com.steve1316.uma_android_automation.types.RaceGrade
 import com.steve1316.uma_android_automation.utils.FixturePng
 import com.steve1316.uma_android_automation.utils.GrandmastersTryAgainAction
 import com.steve1316.uma_android_automation.utils.SparkPixelSampler
@@ -322,6 +323,70 @@ class GrandmastersTurnLoopTest {
                 Grandmasters::class.java,
                 Grandmasters::class.java.getDeclaredMethod("handleDialogs", DialogInterface::class.java, Map::class.java).declaringClass,
             )
+        }
+
+        @Test
+        fun `lost special race after a G1 goal race resets grade, fans, and skipped flag so G1Only never spends carats`() {
+            // Simulate stale state left behind by Late Dec Arima Kinen (G1 goal race) with a prior declined purchase.
+            val state =
+                Racing.RaceAttemptState(
+                    lastRaceGrade = RaceGrade.G1,
+                    lastRaceFans = 30000,
+                    bAlarmClockPolicySkippedThisRace = true,
+                    retriesThisRace = 2,
+                    bRunningGoalRace = true,
+                    bRetryingLostGoalRace = true,
+                    pendingRaceLine = "Arima Kinen",
+                )
+            // Before reset, stale G1 would allow G1Only/G1AndFinale/GoalRaces to tap OK on Purchase Alarm Clock.
+            assertTrue(Racing.alarmClockPurchaseAllowed("G1Only", state.lastRaceGrade, state.bRetryingLostGoalRace))
+            assertTrue(Racing.alarmClockPurchaseAllowed("G1AndFinale", state.lastRaceGrade, state.bRetryingLostGoalRace))
+            assertTrue(Racing.alarmClockPurchaseAllowed("GoalRaces", state.lastRaceGrade, state.bRetryingLostGoalRace))
+
+            // After Grandmasters special-race reset, GR/WBC/SWBC carry no G1/Finale/goal grade and never buy Carats under G1Only/G1AndFinale/GoalRaces.
+            Racing.resetStateForSpecialRace(state)
+            assertNull(state.lastRaceGrade)
+            assertEquals(0, state.lastRaceFans)
+            assertFalse(state.bAlarmClockPolicySkippedThisRace)
+            assertEquals(0, state.retriesThisRace)
+            assertFalse(state.bRunningGoalRace)
+            assertFalse(state.bRetryingLostGoalRace)
+            assertNull(state.pendingRaceLine)
+            assertFalse(Racing.alarmClockPurchaseAllowed("G1Only", state.lastRaceGrade, state.bRetryingLostGoalRace))
+            assertFalse(Racing.alarmClockPurchaseAllowed("G1AndFinale", state.lastRaceGrade, state.bRetryingLostGoalRace))
+            assertFalse(Racing.alarmClockPurchaseAllowed("GoalRaces", state.lastRaceGrade, state.bRetryingLostGoalRace))
+            assertFalse(Racing.alarmClockPurchaseAllowed("Never", state.lastRaceGrade, state.bRetryingLostGoalRace))
+            assertTrue(Racing.alarmClockPurchaseAllowed("Always", state.lastRaceGrade, state.bRetryingLostGoalRace))
+            // A prior race's declined purchase must not block the special race's first allowed Alarm Clock retry.
+            assertEquals(
+                GrandmastersTryAgainAction.USE_ALARM_CLOCK,
+                decideGrandmastersTryAgain(
+                    isNonFatalScenarioRace = true,
+                    disableRaceRetries = false,
+                    enableFreeRaceRetry = false,
+                    freeRetryShown = false,
+                    alarmClockPolicySkipped = state.bAlarmClockPolicySkippedThisRace,
+                    retriesThisRace = state.retriesThisRace,
+                    raceRetriesRemaining = 3,
+                    maxRetriesPerRace = 1,
+                ),
+            )
+            // Pin that Grandmasters.runSpecialRace actually calls racing.resetForSpecialRace() before tapping Race.
+            val gmFile = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt")
+            val runSpecial = gmFile.readText().substringAfter("private fun runSpecialRace(").substringBefore("override fun handleScenarioTryAgain(")
+            val resetIdx = runSpecial.indexOf("racing.resetForSpecialRace()")
+            val tapIdx = runSpecial.indexOf("tapMapped(GrandmastersGeometry.SPECIAL_RACE_BUTTON_X")
+            assertTrue(resetIdx in 0 until tapIdx, "runSpecialRace must reset Racing state before tapping the special race button")
+        }
+
+        private fun findSourceFile(relativePath: String): File {
+            var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+            repeat(8) {
+                val candidate = File(dir, relativePath)
+                if (candidate.isFile) return candidate
+                dir = dir?.parentFile
+            }
+            error("source not found: $relativePath")
         }
     }
 }
