@@ -1,6 +1,29 @@
 package com.steve1316.uma_android_automation.utils
 
+import com.steve1316.uma_android_automation.types.StatName
 import kotlin.math.abs
+import kotlin.math.sqrt
+
+enum class GoddessColor(val displayName: String) {
+    RED("Darley Arabian"),
+    BLUE("Godolphin Barb"),
+    YELLOW("Byerley Turk"),
+}
+
+enum class FragmentStat {
+    SPEED,
+    STAMINA,
+    POWER,
+    GUTS,
+    WIT,
+    SKILL_POINTS,
+}
+
+data class FragmentRead(
+    val color: GoddessColor,
+    val stat: FragmentStat?,
+    val isDouble: Boolean,
+)
 
 /**
  * Pixel probes, verified 1080x1920 geometry, and pure policy helpers for Grandmasters screens.
@@ -12,6 +35,27 @@ object GrandmastersGeometry {
     const val SPECIAL_RACE_BUTTON_X = 710
     const val SPECIAL_RACE_BUTTON_Y = 1620
 
+    /** Main screen Tree button center (normal turns vs race-day layout). */
+    const val TREE_BUTTON_NORMAL_X = 663
+    const val TREE_BUTTON_NORMAL_Y = 1720
+    const val TREE_BUTTON_RACEDAY_X = 894
+    const val TREE_BUTTON_RACEDAY_Y = 1660
+
+    /** Wisdom Acquired! dialog buttons (Close left, Confirm right). */
+    const val WISDOM_DIALOG_CLOSE_X = 300
+    const val WISDOM_DIALOG_CONFIRM_X = 775
+    const val WISDOM_DIALOG_BUTTON_Y = 1250
+
+    /** Insight Tree popup buttons (Close left, Absorb right). */
+    const val TREE_CLOSE_X = 300
+    const val TREE_ABSORB_X = 770
+    const val TREE_BUTTON_Y = 1770
+
+    /** Absorb Confirmation dialog buttons (Close left, Absorb right). */
+    const val ABSORB_CONFIRM_CLOSE_X = 300
+    const val ABSORB_CONFIRM_ACCEPT_X = 775
+    const val ABSORB_CONFIRM_BUTTON_Y = 1375
+
     /** Paddock View Results gold padlock bounding box (top-left corner of the locked button). */
     const val PADLOCK_X_MIN = 225
     const val PADLOCK_X_MAX = 270
@@ -20,9 +64,75 @@ object GrandmastersGeometry {
 
     /** Option row top Y coordinates on "Those Who Ran Before" (Godolphin, Darley, Byerley). */
     val GODDESS_CHOICE_ROW_TOP_YS = listOf(874, 1072, 1270)
+
+    /** 8 left-sidebar Fragments panel slot boxes (4 rows x 2 cols, left-to-right, top-to-bottom). */
+    val SIDEBAR_SLOT_BOXES =
+        listOf(
+            intArrayOf(43, 622, 108, 673),
+            intArrayOf(136, 622, 201, 673),
+            intArrayOf(43, 712, 108, 763),
+            intArrayOf(136, 712, 201, 763),
+            intArrayOf(43, 804, 108, 855),
+            intArrayOf(136, 804, 201, 855),
+            intArrayOf(43, 895, 108, 946),
+            intArrayOf(136, 895, 201, 946),
+        )
+
+    /** Horizontal badge bounds (x0, x1) for each training facility in Speed..Wit order. */
+    val TRAINING_BADGE_XS =
+        listOf(
+            StatName.SPEED to (62 to 126),
+            StatName.STAMINA to (252 to 316),
+            StatName.POWER to (446 to 510),
+            StatName.GUTS to (638 to 702),
+            StatName.WIT to (828 to 892),
+        )
 }
 
 val GRANDMASTERS_GODDESS_CHOICE_NAMES = listOf("Godolphin Barb", "Darley Arabian", "Byerley Turk")
+
+// Compact 12x12 bbox-centered white glyph masks (0..9 scale) calibrated from clean GM training badges.
+private val STAT_ICON_TEMPLATES: Map<FragmentStat, FloatArray> =
+    mapOf(
+        FragmentStat.SPEED to decodeDigitTemplate("000005631000000007999862000003468999000039753245000059999961111289999991999999999980999999999960136899999930875325789910014687423500000012578300"),
+        FragmentStat.STAMINA to decodeDigitTemplate("500000000000003531003430049997189994089999799998199999999999189999999999089999999997049999999994018999999981002899999930000289998200000016961000"),
+        FragmentStat.POWER to decodeDigitTemplate("200269950000000899980000004999960000006453100000018830000000039940000000059930001100089930279971299930899998599991999999699993899999699998799997"),
+        FragmentStat.GUTS to decodeDigitTemplate("300000610000000001840000000003970000000018992600000179994871001899999995006999999997008998999999009992867999007980340897003992010893000285003970"),
+        FragmentStat.WIT to decodeDigitTemplate("400001110000000379986300038999999985699999999999258999999983013146664544049986565234069999996012089999991681089999980992014899981993000013422993"),
+        FragmentStat.SKILL_POINTS to decodeDigitTemplate("000000000510000000002970000410028996000630001950001970000410007994000001179999510598699999845621029999787169007434431173007042140000007344132600"),
+    )
+
+// Compact 24x16 grayscale template for the "x2" double-fragment marker (0..9 scale).
+private val X2_TEMPLATE: FloatArray =
+    decodeDigitTemplate(
+        "999987789767898768954677999999998689999976975477977787776699778986886467777656765688557985886546689868976655558985885643769989867975688866985663857999669856888658976565965888579568865589976556856888756478644445986656558878854688766664886665478747874688888874885665466445664566666664885566444575445444444446985466999999999999999999955556888878888877999999854545777777777634899999974446",
+    )
+
+private fun decodeDigitTemplate(digits: String): FloatArray = FloatArray(digits.length) { (digits[it] - '0') / 9f }
+
+private fun ncc(a: FloatArray, b: FloatArray): Double {
+    val n = a.size
+    var ma = 0.0
+    var mb = 0.0
+    for (i in 0 until n) {
+        ma += a[i]
+        mb += b[i]
+    }
+    ma /= n
+    mb /= n
+    var num = 0.0
+    var da = 0.0
+    var db = 0.0
+    for (i in 0 until n) {
+        val va = a[i] - ma
+        val vb = b[i] - mb
+        num += va * vb
+        da += va * va
+        db += vb * vb
+    }
+    val denom = sqrt(da * db)
+    return if (denom < 1e-6) -1.0 else num / denom
+}
 
 private fun gmMeanRgb(sampler: SparkPixelSampler, x: Int, y: Int, width: Int, height: Int): Triple<Int, Int, Int> {
     var rs = 0
@@ -47,6 +157,381 @@ private fun gmScaleX(x: Int, width: Int): Int = (x * width / 1080.0).toInt().coe
 
 private fun gmScaleY(y: Int, band: ScreenBand, width: Int, height: Int): Int =
     gameY(y.toDouble(), band, width, height).toInt().coerceIn(0, height - 1)
+
+/** Counts Red (Darley), Blue (Godolphin), and Yellow (Byerley) HSV pixels inside a box (step=2). */
+private fun countGoddessHsv(
+    sampler: SparkPixelSampler,
+    x0: Int,
+    y0: Int,
+    x1: Int,
+    y1: Int,
+    step: Int = 2,
+): Triple<Int, Int, Int> {
+    var red = 0
+    var blue = 0
+    var yellow = 0
+    for (y in y0..y1 step step) {
+        for (x in x0..x1 step step) {
+            val argb = sampler.argb(x, y)
+            val r = (argb ushr 16) and 0xFF
+            val g = (argb ushr 8) and 0xFF
+            val b = argb and 0xFF
+            val mx = maxOf(r, g, b)
+            val mn = minOf(r, g, b)
+            val delta = mx - mn
+            if (mx < 120 || delta == 0) continue
+            val s = delta * 255 / mx
+            if (s < 90) continue
+            // OpenCV-style Hue in [0, 180)
+            val hDeg =
+                when (mx) {
+                    r -> 60.0 * (((g - b).toDouble() / delta) % 6.0)
+                    g -> 60.0 * ((b - r).toDouble() / delta + 2.0)
+                    else -> 60.0 * ((r - g).toDouble() / delta + 4.0)
+                }
+            val h180 = ((if (hDeg < 0.0) hDeg + 360.0 else hDeg) / 2.0)
+            when {
+                h180 <= 12.0 || h180 >= 162.0 -> red++
+                h180 in 95.0..130.0 -> blue++
+                h180 in 15.0..38.0 && s >= 110 && mx >= 140 -> yellow++
+            }
+        }
+    }
+    return Triple(red, blue, yellow)
+}
+
+private fun dominantGoddessColor(red: Int, blue: Int, yellow: Int, minCount: Int, minRatio: Double = 1.6): GoddessColor? {
+    val entries = listOf(GoddessColor.RED to red, GoddessColor.BLUE to blue, GoddessColor.YELLOW to yellow).sortedByDescending { it.second }
+    val top = entries[0]
+    val second = entries[1]
+    if (top.second < minCount) return null
+    if (second.second > 0 && top.second < second.second * minRatio) return null
+    return top.first
+}
+
+/**
+ * Predicts the Divine Wisdom color produced by an 8-fragment Insight Tree.
+ * Row-1 crystals take the left parent of each pair (slots 0, 2, 4, 6); row-2 crystals take slots 0
+ * and 4. If both row-2 crystals match, that goddess wins; otherwise whichever of those two colors
+ * appears more often across all 8 fragments wins (third color ignored; ties break to slot 0).
+ */
+fun predictWisdomColor(slots: List<GoddessColor?>): GoddessColor? {
+    if (slots.size != 8 || slots.any { it == null }) return null
+    val filled = slots.map { it!! }
+    val leftRow2 = filled[0]
+    val rightRow2 = filled[4]
+    if (leftRow2 == rightRow2) return leftRow2
+    val leftCount = filled.count { it == leftRow2 }
+    val rightCount = filled.count { it == rightRow2 }
+    return if (rightCount > leftCount) rightRow2 else leftRow2
+}
+
+/** Reads the 8 slots of the left Fragments sidebar (null for empty or unreadable slots). */
+fun readGrandmastersFragmentSlots(sampler: SparkPixelSampler, width: Int, height: Int): List<GoddessColor?> {
+    if (width < 720 || height < 1280) return List(8) { null }
+    return GrandmastersGeometry.SIDEBAR_SLOT_BOXES.map { box ->
+        val x0 = gmScaleX(box[0], width)
+        val y0 = gmScaleY(box[1], ScreenBand.MIDDLE, width, height)
+        val x1 = gmScaleX(box[2], width)
+        val y1 = gmScaleY(box[3], ScreenBand.MIDDLE, width, height)
+        val (r, b, y) = countGoddessHsv(sampler, x0, y0, x1, y1, step = 2)
+        dominantGoddessColor(r, b, y, minCount = 120)
+    }
+}
+
+private fun classifyBadgeStatIcon(sampler: SparkPixelSampler, x0: Int, y0: Int, x1: Int, y1: Int): FragmentStat? {
+    val w = x1 - x0
+    val h = y1 - y0
+    if (w < 8 || h < 8) return null
+    val mask = BooleanArray(w * h)
+    var minX = w
+    var maxX = -1
+    var minY = h
+    var maxY = -1
+    var whiteCount = 0
+    for (dy in 0 until h) {
+        val py = y0 + dy
+        for (dx in 0 until w) {
+            val argb = sampler.argb(x0 + dx, py)
+            val r = (argb ushr 16) and 0xFF
+            val g = (argb ushr 8) and 0xFF
+            val b = argb and 0xFF
+            if (r >= 205 && g >= 205 && b >= 205) {
+                mask[dy * w + dx] = true
+                whiteCount++
+                if (dx < minX) minX = dx
+                if (dx > maxX) maxX = dx
+                if (dy < minY) minY = dy
+                if (dy > maxY) maxY = dy
+            }
+        }
+    }
+    if (whiteCount < 20 || maxX - minX < 4 || maxY - minY < 4) return null
+    val bw = maxX - minX + 1
+    val bh = maxY - minY + 1
+    val sampled = FloatArray(144)
+    for (gy in 0 until 12) {
+        val sy0 = minY + gy * bh / 12
+        val sy1 = (minY + (gy + 1) * bh / 12).coerceAtLeast(sy0 + 1).coerceAtMost(maxY + 1)
+        for (gx in 0 until 12) {
+            val sx0 = minX + gx * bw / 12
+            val sx1 = (minX + (gx + 1) * bw / 12).coerceAtLeast(sx0 + 1).coerceAtMost(maxX + 1)
+            var hits = 0
+            var total = 0
+            for (sy in sy0 until sy1) {
+                for (sx in sx0 until sx1) {
+                    if (mask[sy * w + sx]) hits++
+                    total++
+                }
+            }
+            sampled[gy * 12 + gx] = if (total > 0) hits.toFloat() / total else 0f
+        }
+    }
+    var bestStat: FragmentStat? = null
+    var bestScore = -1.0
+    for ((stat, tmpl) in STAT_ICON_TEMPLATES) {
+        val sc = ncc(sampled, tmpl)
+        if (sc > bestScore) {
+            bestScore = sc
+            bestStat = stat
+        }
+    }
+    return if (bestScore >= 0.60) bestStat else null
+}
+
+private fun detectX2Marker(
+    sampler: SparkPixelSampler,
+    x0: Int,
+    y0: Int,
+    x1: Int,
+    y1: Int,
+    width: Int,
+    height: Int,
+): Boolean {
+    val tw = (56 * width / 1080.0).toInt().coerceAtLeast(24)
+    val th = (36 * width / 1080.0).toInt().coerceAtLeast(16)
+    val rw = (x1 - x0).coerceAtLeast(0)
+    val rh = (y1 - y0).coerceAtLeast(0)
+    if (rw < tw || rh < th) return false
+    // Pre-extract ROI grayscale luminance once so sliding-window NCC stays fast (<0.5ms).
+    val gray = FloatArray(rw * rh)
+    for (dy in 0 until rh) {
+        val py = (y0 + dy).coerceIn(0, height - 1)
+        for (dx in 0 until rw) {
+            val argb = sampler.argb((x0 + dx).coerceIn(0, width - 1), py)
+            val r = (argb ushr 16) and 0xFF
+            val g = (argb ushr 8) and 0xFF
+            val b = argb and 0xFF
+            gray[dy * rw + dx] = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+        }
+    }
+    val patch = FloatArray(24 * 16)
+    var best = -1.0
+    for (sy in 0..(rh - th) step 2) {
+        for (sx in 0..(rw - tw) step 2) {
+            for (gy in 0 until 16) {
+                val py0 = sy + gy * th / 16
+                val py1 = (sy + (gy + 1) * th / 16).coerceAtLeast(py0 + 1).coerceAtMost(sy + th)
+                for (gx in 0 until 24) {
+                    val px0 = sx + gx * tw / 24
+                    val px1 = (sx + (gx + 1) * tw / 24).coerceAtLeast(px0 + 1).coerceAtMost(sx + tw)
+                    var sum = 0f
+                    var cnt = 0
+                    for (py in py0 until py1) {
+                        val rowOff = py * rw
+                        for (px in px0 until px1) {
+                            sum += gray[rowOff + px]
+                            cnt++
+                        }
+                    }
+                    patch[gy * 24 + gx] = if (cnt > 0) sum / cnt else 0f
+                }
+            }
+            val sc = ncc(patch, X2_TEMPLATE)
+            if (sc > best) best = sc
+            if (best >= 0.52) return true
+        }
+    }
+    return best >= 0.52
+}
+
+/**
+ * Reads the fragment badge (goddess color, stat symbol, and x2 double flag) for each training
+ * facility on the Grandmasters training screen. Unreadable badges return null for that facility
+ * and never block the turn.
+ */
+fun readGrandmastersTrainingFragments(
+    sampler: SparkPixelSampler,
+    width: Int,
+    height: Int,
+    selectedIndex: Int? = null,
+): Map<StatName, FragmentRead?> {
+    if (width < 720 || height < 1280) return StatName.entries.associateWith { null }
+    val out = LinkedHashMap<StatName, FragmentRead?>(5)
+    GrandmastersGeometry.TRAINING_BADGE_XS.forEachIndexed { idx, (statName, xPair) ->
+        val (bx0Raw, bx1Raw) = xPair
+        val isSelected = selectedIndex == idx
+        val by0Raw = if (isSelected) 1450 else 1512
+        val by1Raw = if (isSelected) 1495 else 1574
+        val x0 = gmScaleX(bx0Raw, width)
+        val x1 = gmScaleX(bx1Raw, width)
+        val y0 = gmScaleY(by0Raw, ScreenBand.BOTTOM, width, height)
+        val y1 = gmScaleY(by1Raw, ScreenBand.BOTTOM, width, height)
+        val (r, b, y) = countGoddessHsv(sampler, x0, y0, x1, y1, step = 2)
+        val color = dominantGoddessColor(r, b, y, minCount = if (isSelected) 160 else 250)
+        if (color == null) {
+            out[statName] = null
+        } else {
+            val iconStat =
+                if (isSelected) {
+                    null
+                } else {
+                    classifyBadgeStatIcon(
+                        sampler,
+                        gmScaleX(bx0Raw + 10, width),
+                        gmScaleY(1524, ScreenBand.BOTTOM, width, height),
+                        gmScaleX(bx0Raw + 54, width),
+                        gmScaleY(1564, ScreenBand.BOTTOM, width, height),
+                    )
+                }
+            val isDouble =
+                detectX2Marker(
+                    sampler,
+                    gmScaleX((bx0Raw - 12).coerceAtLeast(0), width),
+                    gmScaleY(1445, ScreenBand.BOTTOM, width, height),
+                    gmScaleX((bx1Raw + 34).coerceAtMost(1079), width),
+                    gmScaleY(1595, ScreenBand.BOTTOM, width, height),
+                    width,
+                    height,
+                )
+            out[statName] = FragmentRead(color = color, stat = iconStat, isDouble = isDouble)
+        }
+    }
+    return out
+}
+
+private fun countWisdomPinkPill(sampler: SparkPixelSampler, x0: Int, y0: Int, x1: Int, y1: Int): Int {
+    var count = 0
+    for (y in y0..y1 step 2) {
+        for (x in x0..x1 step 2) {
+            val argb = sampler.argb(x, y)
+            val r = (argb ushr 16) and 0xFF
+            val g = (argb ushr 8) and 0xFF
+            val b = argb and 0xFF
+            if (r >= 215 && g <= 85 && b >= 100) count++
+        }
+    }
+    return count
+}
+
+/** True when the magenta "Wisdom Ready" pill is lit above the Tree button on the normal main screen. */
+fun grandmastersWisdomReadyOnMain(sampler: SparkPixelSampler, width: Int, height: Int): Boolean {
+    if (width < 720 || height < 1280) return false
+    val hits =
+        countWisdomPinkPill(
+            sampler,
+            gmScaleX(545, width),
+            gmScaleY(1590, ScreenBand.BOTTOM, width, height),
+            gmScaleX(785, width),
+            gmScaleY(1640, ScreenBand.BOTTOM, width, height),
+        )
+    return hits >= 1000
+}
+
+/** True when the magenta "Wisdom Ready" pill is lit above the right-side Tree button on a race-day main screen. */
+fun grandmastersWisdomReadyOnRaceDay(sampler: SparkPixelSampler, width: Int, height: Int): Boolean {
+    if (width < 720 || height < 1280) return false
+    val hits =
+        countWisdomPinkPill(
+            sampler,
+            gmScaleX(780, width),
+            gmScaleY(1522, ScreenBand.BOTTOM, width, height),
+            gmScaleX(1005, width),
+            gmScaleY(1570, ScreenBand.BOTTOM, width, height),
+        )
+    return hits >= 1000
+}
+
+private fun isGmDialogGreen(r: Int, g: Int, b: Int): Boolean = g >= 180 && g - r >= 40 && g - b >= 120
+
+private fun isGmDialogWhite(r: Int, g: Int, b: Int): Boolean = r >= 225 && g >= 225 && b >= 225
+
+/**
+ * True when the turn-start "Wisdom Acquired!" popup is showing (green header, white body, Close +
+ * Confirm buttons, and a saturated goddess star portrait in the center).
+ */
+fun grandmastersWisdomAcquiredDialogPresent(sampler: SparkPixelSampler, width: Int, height: Int): Boolean {
+    if (width < 720 || height < 1280) return false
+    val (hr, hg, hb) = gmMeanRgb(sampler, gmScaleX(120, width), gmScaleY(620, ScreenBand.DIALOG, width, height), width, height)
+    if (!isGmDialogGreen(hr, hg, hb)) return false
+    val (br, bg, bb) = gmMeanRgb(sampler, gmScaleX(150, width), gmScaleY(1000, ScreenBand.DIALOG, width, height), width, height)
+    if (!isGmDialogWhite(br, bg, bb)) return false
+    val (cr, cg, cb) = gmMeanRgb(sampler, gmScaleX(200, width), gmScaleY(1250, ScreenBand.DIALOG, width, height), width, height)
+    if (!isGmDialogWhite(cr, cg, cb)) return false
+    val (kr, kg, kb) = gmMeanRgb(sampler, gmScaleX(640, width), gmScaleY(1250, ScreenBand.DIALOG, width, height), width, height)
+    if (!isGmDialogGreen(kr, kg, kb)) return false
+    return readGrandmastersWisdomAcquiredColor(sampler, width, height) != null
+}
+
+/** Reads the goddess color from the center star portrait of an open "Wisdom Acquired!" dialog. */
+fun readGrandmastersWisdomAcquiredColor(sampler: SparkPixelSampler, width: Int, height: Int): GoddessColor? {
+    if (width < 720 || height < 1280) return null
+    val (r, b, y) =
+        countGoddessHsv(
+            sampler,
+            gmScaleX(430, width),
+            gmScaleY(740, ScreenBand.DIALOG, width, height),
+            gmScaleX(650, width),
+            gmScaleY(1010, ScreenBand.DIALOG, width, height),
+            step = 3,
+        )
+    return dominantGoddessColor(r, b, y, minCount = 1200)
+}
+
+/** True when the full-screen Insight Tree modal is open. */
+fun grandmastersInsightTreePresent(sampler: SparkPixelSampler, width: Int, height: Int): Boolean {
+    if (width < 720 || height < 1280) return false
+    val (hr, hg, hb) = gmMeanRgb(sampler, gmScaleX(120, width), gmScaleY(95, ScreenBand.TOP, width, height), width, height)
+    if (!isGmDialogGreen(hr, hg, hb)) return false
+    val (cr, cg, cb) = gmMeanRgb(sampler, gmScaleX(200, width), gmScaleY(1770, ScreenBand.BOTTOM, width, height), width, height)
+    if (!isGmDialogWhite(cr, cg, cb)) return false
+    val (ar, ag, ab) = gmMeanRgb(sampler, gmScaleX(640, width), gmScaleY(1770, ScreenBand.BOTTOM, width, height), width, height)
+    // Absorb button is either bright green (Learnable!) or muted dark green (empty / Active!).
+    return ag >= 110 && ag - ab >= 80 && ag - ar >= 30
+}
+
+/** True when the open Insight Tree's Absorb button is enabled ("Learnable!"). */
+fun grandmastersInsightTreeLearnable(sampler: SparkPixelSampler, width: Int, height: Int): Boolean {
+    if (!grandmastersInsightTreePresent(sampler, width, height)) return false
+    val (ar, ag, ab) = gmMeanRgb(sampler, gmScaleX(640, width), gmScaleY(1770, ScreenBand.BOTTOM, width, height), width, height)
+    return isGmDialogGreen(ar, ag, ab)
+}
+
+/** Reads the goddess color of the Divine Wisdom node inside an open Insight Tree. */
+fun readGrandmastersInsightTreeWisdomColor(sampler: SparkPixelSampler, width: Int, height: Int): GoddessColor? {
+    if (!grandmastersInsightTreePresent(sampler, width, height)) return null
+    val (r, b, y) =
+        countGoddessHsv(
+            sampler,
+            gmScaleX(400, width),
+            gmScaleY(520, ScreenBand.TOP, width, height),
+            gmScaleX(680, width),
+            gmScaleY(700, ScreenBand.TOP, width, height),
+            step = 3,
+        )
+    return dominantGoddessColor(r, b, y, minCount = 500)
+}
+
+/** True when the Absorb Confirmation dialog is open over the Insight Tree. */
+fun grandmastersAbsorbConfirmPresent(sampler: SparkPixelSampler, width: Int, height: Int): Boolean {
+    if (width < 720 || height < 1280) return false
+    val (hr, hg, hb) = gmMeanRgb(sampler, gmScaleX(120, width), gmScaleY(490, ScreenBand.DIALOG, width, height), width, height)
+    if (!isGmDialogGreen(hr, hg, hb)) return false
+    val (cr, cg, cb) = gmMeanRgb(sampler, gmScaleX(200, width), gmScaleY(1376, ScreenBand.DIALOG, width, height), width, height)
+    if (!isGmDialogWhite(cr, cg, cb)) return false
+    val (ar, ag, ab) = gmMeanRgb(sampler, gmScaleX(640, width), gmScaleY(1376, ScreenBand.DIALOG, width, height), width, height)
+    return isGmDialogGreen(ar, ag, ab)
+}
 
 /**
  * Recognizes the standalone Grandmasters special race day main screen (Growth Race, WBC, SWBC),
