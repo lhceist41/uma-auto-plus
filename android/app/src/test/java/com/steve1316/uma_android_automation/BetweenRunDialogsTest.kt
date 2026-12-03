@@ -669,6 +669,13 @@ class BetweenRunDialogsTest {
                 "Bond Level Up",
                 "Mission Complete",
                 "Close this notice",
+                "Close Approach",
+                "close apparel",
+                "Close appearance",
+                "close approximately",
+                "Game Settings Close",
+                "Game Over Close",
+                "the game will close",
                 "",
                 null,
             )) {
