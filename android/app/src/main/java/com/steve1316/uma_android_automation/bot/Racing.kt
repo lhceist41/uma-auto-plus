@@ -807,6 +807,34 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             return raceSurface == expected
         }
 
+        /** True when [surfacePreference] explicitly restricts racing to Turf or Dirt. */
+        internal fun isRestrictiveSurfacePreference(surfacePreference: String): Boolean {
+            val trimmed = surfacePreference.trim()
+            if (trimmed.isEmpty() || trimmed.equals("Any", ignoreCase = true)) return false
+            return TrackSurface.fromName(trimmed) != null
+        }
+
+        /**
+         * Filters candidate row indices in [processStandardRacing] against [surfacePreference].
+         * Rows with an empty/unresolved surface lookup fail open so OCR misses never block racing.
+         * Preferred-surface rows always outrank positively off-surface rows; if only off-surface rows
+         * remain, they are admitted only when [allowOffSurfaceFallback] returns true (surface aptitude B+).
+         */
+        internal fun selectStandardRacingSurfaceIndices(
+            rowSurfaces: List<Set<TrackSurface>>,
+            surfacePreference: String,
+            allowOffSurfaceFallback: (Set<TrackSurface>) -> Boolean,
+        ): List<Int> {
+            if (!isRestrictiveSurfacePreference(surfacePreference)) return rowSurfaces.indices.toList()
+            val matchingOrUnknown =
+                rowSurfaces.indices.filter { idx ->
+                    val surfaces = rowSurfaces[idx]
+                    surfaces.isEmpty() || surfaces.any { matchesPreferredSurface(surfacePreference, it) }
+                }
+            if (matchingOrUnknown.isNotEmpty()) return matchingOrUnknown
+            return rowSurfaces.indices.filter { idx -> allowOffSurfaceFallback(rowSurfaces[idx]) }
+        }
+
         /**
          * Selects fan-emergency race candidates: always requires [aptitudeMatches] (surface and distance B+),
          * prefers races matching [surfacePreference] when any exist so a Dirt trainee is not sent onto Turf
@@ -4751,8 +4779,53 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             }
         }
 
-        val usableAnchors = enterable(anchors)
-        val skippedSingles = anchors.size - usableAnchors.size
+        val restrictiveSurface = isRestrictiveSurfacePreference(preferredTrackSurfaceString)
+        if (restrictiveSurface) {
+            campaign.updateDate(isOnMainScreen = false)
+
+            fun anchorMatchesSurface(anchor: PredictionAnchor): Boolean =
+                lookupRaceInDatabase(campaign.date.day, game.imageUtils.extractRaceName(anchor.location))
+                    .any { matchesPreferredSurface(preferredTrackSurfaceString, it.trackSurface) }
+
+            if (enterable(anchors).none { anchorMatchesSurface(it) }) {
+                val maxScrollAttempts = 5
+                for (scrollAttempt in 1..maxScrollAttempts) {
+                    MessageLog.i(TAG, "[RACE] No enterable $preferredTrackSurfaceString race on this page. Scrolling down (attempt $scrollAttempt/$maxScrollAttempts)...")
+                    val newAnchors = scrollRaceListAndRedetectAnchors(scrollDown = true, includeSingles = true)
+                    if (newAnchors == null || newAnchors.map { it.location } == anchors.map { it.location }) {
+                        MessageLog.i(TAG, "[RACE] The race list did not move. Stopping the $preferredTrackSurfaceString search.")
+                        break
+                    }
+                    anchors = newAnchors
+                    if (enterable(anchors).any { anchorMatchesSurface(it) }) break
+                }
+            }
+        }
+
+        val rawUsableAnchors = enterable(anchors)
+        val skippedSingles = anchors.size - rawUsableAnchors.size
+        val usableAnchors =
+            if (restrictiveSurface && rawUsableAnchors.isNotEmpty()) {
+                val rowSurfaces =
+                    rawUsableAnchors.map { anchor ->
+                        lookupRaceInDatabase(campaign.date.day, game.imageUtils.extractRaceName(anchor.location))
+                            .map { it.trackSurface }
+                            .toSet()
+                    }
+                val keptIndices =
+                    selectStandardRacingSurfaceIndices(rowSurfaces, preferredTrackSurfaceString) { surfaces ->
+                        surfaces.any { campaign.trainee.checkTrackSurfaceAptitude(it) >= Aptitude.B }
+                    }
+                if (keptIndices.size < rawUsableAnchors.size) {
+                    MessageLog.i(
+                        TAG,
+                        "[RACE] Preferred terrain ($preferredTrackSurfaceString): kept ${keptIndices.size}/${rawUsableAnchors.size} enterable race(s).",
+                    )
+                }
+                keptIndices.map { rawUsableAnchors[it] }
+            } else {
+                rawUsableAnchors
+            }
         if (skippedSingles > 0) {
             MessageLog.i(TAG, "[RACE] $skippedSingles single-star race(s) visible but not enterable (no fan emergency, force racing or graded goal near its deadline).")
             if (fanRequirementForcesRace || hasTrophyRequirement || hasInsufficientGoalRacePtsRequirement) {

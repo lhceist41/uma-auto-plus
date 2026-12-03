@@ -745,6 +745,66 @@ class RacingRaceSelectionTest {
     }
 
     @Test
+    @DisplayName("processStandardRacing honors preferredTerrain on fan-forced races and rejects off-surface Turf E-G rows")
+    fun standardRacingHonorsPreferredSurfaceForFanForcedRaces() {
+        assertFalse(Racing.isRestrictiveSurfacePreference("Any"))
+        assertFalse(Racing.isRestrictiveSurfacePreference(""))
+        assertTrue(Racing.isRestrictiveSurfacePreference("Dirt"))
+        assertTrue(Racing.isRestrictiveSurfacePreference("Turf"))
+
+        // Mixed Turf + Dirt rows with preferredTerrain = "Dirt": keeps only Dirt.
+        assertEquals(
+            listOf(1),
+            Racing.selectStandardRacingSurfaceIndices(
+                listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
+                "Dirt",
+            ) { true },
+        )
+        // Only Turf visible for a pure Dirt trainee (Turf E-G): rejects off-surface instead of flipping GR to Turf.
+        assertEquals(
+            emptyList<Int>(),
+            Racing.selectStandardRacingSurfaceIndices(
+                listOf(setOf(TrackSurface.TURF)),
+                "Dirt",
+            ) { surfaces -> TrackSurface.DIRT in surfaces },
+        )
+        // Only Turf visible for a dual-surface trainee (Turf B+): allows fallback.
+        assertEquals(
+            listOf(0),
+            Racing.selectStandardRacingSurfaceIndices(
+                listOf(setOf(TrackSurface.TURF)),
+                "Dirt",
+            ) { true },
+        )
+        // Unresolved OCR row fails open so an unreadable race name never blocks racing.
+        assertEquals(
+            listOf(0),
+            Racing.selectStandardRacingSurfaceIndices(
+                listOf(emptySet()),
+                "Dirt",
+            ) { false },
+        )
+
+        // Pin that processStandardRacing wires selectStandardRacingSurfaceIndices.
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var racingSource: String? = null
+        repeat(8) {
+            val f = listOf(
+                File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+            ).firstOrNull { it.isFile }
+            if (f != null && racingSource == null) racingSource = f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        val standardBody = requireNotNull(racingSource).substringAfter("private fun processStandardRacing(").substringBefore("private fun processGrandConcertForcedFanRace(")
+        assertTrue(
+            standardBody.contains("selectStandardRacingSurfaceIndices("),
+            "processStandardRacing must enforce preferredTerrain on fan-forced races",
+        )
+    }
+
+    @Test
     @DisplayName("G1-only trophy eligibility skips turns with no G1 races unless regular/smart racing applies and honors repeat warning")
     fun g1TrophyTurnEligibilityRespectsAvailabilityAndRepeatWarning() {
         assertFalse(isG1TrophyTurnEligible(hasG1RacesAtTurn = false, isRegularRacingDay = false, isSmartRacingDay = false, raceRepeatWarningCheck = false))
