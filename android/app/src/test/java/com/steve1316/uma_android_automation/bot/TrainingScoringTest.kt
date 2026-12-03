@@ -2278,4 +2278,30 @@ class TrainingScoringTest {
         val witScore = calculateRawTrainingScore(config, wit)
         assertTrue(staminaScore > witScore, "survival/stat-floor Stamina ($staminaScore) must outrank the GC-biased Wit ($witScore)")
     }
+
+    @Test
+    @DisplayName("Grandmasters final training turn is 77, not 75")
+    fun testGrandmastersFinalTrainingTurn() {
+        assertEquals(77, Training.finalTrainingTurnForScenario(GrandmastersScenario.KEY))
+        assertEquals(75, Training.finalTrainingTurnForScenario("URA Finale"))
+        assertEquals(75, Training.finalTrainingTurnForScenario("Trackblazer"))
+        assertEquals(75, Training.finalTrainingTurnForScenario("Grand Concert"))
+
+        assertFalse(Training.shouldForceFinaleWitTraining(GrandmastersScenario.KEY, day = 75, trainWitDuringFinale = false))
+        assertFalse(Training.shouldForceFinaleWitTraining(GrandmastersScenario.KEY, day = 76, trainWitDuringFinale = false))
+        assertTrue(Training.shouldForceFinaleWitTraining(GrandmastersScenario.KEY, day = 77, trainWitDuringFinale = false))
+        assertTrue(Training.shouldForceFinaleWitTraining(GrandmastersScenario.KEY, day = 75, trainWitDuringFinale = true))
+        assertTrue(Training.shouldForceFinaleWitTraining("URA Finale", day = 75, trainWitDuringFinale = false))
+
+        var dir: java.io.File? = java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var trainingFile: java.io.File? = null
+        repeat(8) {
+            val c = java.io.File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/Training.kt")
+            if (c.isFile && trainingFile == null) trainingFile = c
+            dir = dir?.parentFile
+        }
+        val body = requireNotNull(trainingFile).readText().substringAfter("if (trainingMap.isEmpty() || goalFloorRestThisTurn)").substringBefore("ButtonTrainingWit.click")
+        assertTrue(body.contains("shouldForceFinaleWitTraining(game.scenario, campaign.date.day, trainWitDuringFinale)"))
+        assertFalse(body.contains("campaign.date.day == 75"), "handleTraining must not hardcode turn 75 as the final turn")
+    }
 }

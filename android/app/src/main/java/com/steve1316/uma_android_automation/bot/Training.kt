@@ -796,6 +796,20 @@ class Training(private val game: Game, private val campaign: Campaign) {
         }
 
         /**
+         * Last training turn of the scenario: turn 77 in Grandmasters (turns 73-77 are the 5-turn
+         * GM phase before turn 78's GM finale race), turn 75 in all other scenarios.
+         */
+        internal fun finalTrainingTurnForScenario(scenario: String): Int =
+            if (GrandmastersScenario.matches(scenario)) 77 else 75
+
+        /** Whether empty-map training should force Wit instead of recovering energy during the finale. */
+        internal fun shouldForceFinaleWitTraining(
+            scenario: String,
+            day: Int,
+            trainWitDuringFinale: Boolean,
+        ): Boolean = (trainWitDuringFinale && day > 72) || day == finalTrainingTurnForScenario(scenario)
+
+        /**
          * Score the training option based on friendship bar progress.
          *
          * This method prefers training options with the least relationship progress, specifically focusing on blue bars.
@@ -3146,9 +3160,11 @@ class Training(private val game: Game, private val campaign: Campaign) {
 
             if (trainingMap.isEmpty() || goalFloorRestThisTurn) {
                 // Check if we should force Wit training during the Finale instead of recovering energy.
-                // Always force Wit on turn 75 since recovering energy on the very last turn is completely useless.
-                if ((trainWitDuringFinale && campaign.date.day > 72) || campaign.date.day == 75) {
-                    if (campaign.date.day == 75) {
+                // Always force Wit on the scenario's final training turn (77 in Grandmasters, 75 elsewhere)
+                // since recovering energy on the very last training turn provides zero benefit.
+                val finalTrainingTurn = finalTrainingTurnForScenario(game.scenario)
+                if (shouldForceFinaleWitTraining(game.scenario, campaign.date.day, trainWitDuringFinale)) {
+                    if (campaign.date.day == finalTrainingTurn) {
                         MessageLog.v(TAG, "[TRAINING] It is the final turn. Forcing Wit training instead of recovering energy since resting provides zero benefit now.")
                     } else {
                         MessageLog.v(TAG, "[TRAINING] There is not enough energy for training to be done but the setting to train Wit during the Finale is enabled. Forcing Wit training...")
