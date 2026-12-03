@@ -205,6 +205,16 @@ class Game(
             acceptedAtMs != null && nowMs - acceptedAtMs in 0 until limitMs
 
         /**
+         * True when the in-run navigator must treat the game as already inside an active career
+         * (so an in-career Skip pill is never misread as the launch Quick Mode prompt).
+         */
+        internal fun navigatorCareerInFlight(
+            careerInFlight: Boolean,
+            careerLaunched: Boolean,
+            onTrainingSelection: Boolean,
+        ): Boolean = careerInFlight || careerLaunched || onTrainingSelection
+
+        /**
          * True when a career is already occupying the game's slot for this run by the time
          * auto-navigation inside [start] fails, so the queue must not treat the run as unstarted.
          */
@@ -1212,7 +1222,7 @@ class Game(
                                 reuseSetup,
                                 singleRunTrainee = expectedTrainee,
                                 singleRunTraineeExcludes = expectedExcludes,
-                                careerInFlight = careerInFlight || onTrainingSelection,
+                                careerInFlight = navigatorCareerInFlight(careerInFlight, careerLaunched, onTrainingSelection),
                             ).also {
                                 navCareerStarted = navigator.careerStartTapped || navigator.careerResumed
                             }

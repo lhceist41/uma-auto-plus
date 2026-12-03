@@ -566,5 +566,19 @@ class QueueStopResumeTest {
                 "loop-top stop break must preserve the resume record after successful navigation",
             )
         }
+
+        @Test
+        fun `Game start passes careerLaunched into its second navigator so in-career Skip pills are not misread`() {
+            assertTrue(Game.navigatorCareerInFlight(careerInFlight = false, careerLaunched = true, onTrainingSelection = false))
+            assertTrue(Game.navigatorCareerInFlight(careerInFlight = true, careerLaunched = false, onTrainingSelection = false))
+            assertTrue(Game.navigatorCareerInFlight(careerInFlight = false, careerLaunched = false, onTrainingSelection = true))
+            assertFalse(Game.navigatorCareerInFlight(careerInFlight = false, careerLaunched = false, onTrainingSelection = false))
+
+            val startBody = body(game, "fun start(): TaskResult {")
+            assertTrue(
+                startBody.contains("careerInFlight = navigatorCareerInFlight(careerInFlight, careerLaunched, onTrainingSelection)"),
+                "Game.start must pass careerLaunched into CareerLaunchNavigator.navigate",
+            )
+        }
     }
 }
