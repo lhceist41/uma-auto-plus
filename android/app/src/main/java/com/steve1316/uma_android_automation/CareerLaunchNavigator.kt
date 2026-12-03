@@ -2628,7 +2628,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                     }
                     val confirmEnabled = confirmPt != null && isSkillEvolutionConfirmEnabled(sampler, bitmap.width, bitmap.height, confirmPt.x, confirmPt.y)
                     val listTopY = gameY(260.0, ScreenBand.DIALOG, bitmap.width, bitmap.height).toInt().coerceIn(0, (bitmap.height - 2).coerceAtLeast(0))
-                    val listBottomY = gameY(1470.0, ScreenBand.DIALOG, bitmap.width, bitmap.height).toInt().coerceIn(listTopY + 1, bitmap.height)
+                    val listBottomY = gameY(1555.0, ScreenBand.DIALOG, bitmap.width, bitmap.height).toInt().coerceIn(listTopY + 1, bitmap.height)
                     val crop = iu.createSafeBitmap(bitmap, BoundingBox(0, listTopY, bitmap.width, (listBottomY - listTopY).coerceAtLeast(1)), "skill_evolution_list")
                     val ocrBlocks =
                         crop?.let {

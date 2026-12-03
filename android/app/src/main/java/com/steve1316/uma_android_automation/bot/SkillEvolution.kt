@@ -32,6 +32,7 @@ internal data class DontEvolveRow(
     val tapX: Double,
     val tapY: Double,
     val selected: Boolean,
+    val blockAlreadySelected: Boolean = false,
 )
 
 /** Snapshot of one frame while handling the post-career Skill Evolution dialog. */
@@ -167,8 +168,8 @@ internal fun isSkillEvolutionConfirmEnabled(
 
 /**
  * Checks whether the left-column radio button strip around [centerY] shows a bright green selected
- * radio cluster. Scans across the left radio strip (7% to 24% of screen width) so horizontal layout
- * offsets cannot hide a selected radio.
+ * radio cluster. Scans across the left radio strip (5.5% to 24% of screen width) so horizontal
+ * layout offsets cannot hide a selected radio.
  */
 internal fun isEvolutionRadioSelected(
     sampler: SparkPixelSampler,
@@ -181,7 +182,7 @@ internal fun isEvolutionRadioSelected(
     val scale = width / 1080.0
     val yRadius = max(12, (20 * scale).roundToInt())
     val step = max(2, (4 * scale).roundToInt())
-    val stripLeft = minOf((width * 0.07).roundToInt(), (radioX - 18 * scale).roundToInt()).coerceIn(0, width - 1)
+    val stripLeft = minOf((width * 0.055).roundToInt(), (radioX - 18 * scale).roundToInt()).coerceIn(0, width - 1)
     val stripRight = maxOf((width * 0.24).roundToInt(), (radioX + 18 * scale).roundToInt()).coerceIn(stripLeft, width - 1)
     val winHalfX = max(10, (14 * scale).roundToInt())
     var cx = stripLeft + winHalfX
@@ -306,21 +307,21 @@ internal fun analyzeSkillEvolutionFrame(
     // 3. Collect visible single-line "Don't evolve" radio rows from OCR, rejecting tall merged blocks.
     val dedupeGap = max(20, (40 * scale).roundToInt())
     val maxSingleRowHeight = max(50, (90 * scale).roundToInt())
-    val minRadioX = width * 0.10
+    val minRadioX = width * 0.085
     val maxRadioX = width * 0.22
-    val dontEvolveRows = mutableListOf<DontEvolveRow>()
+    val rawDontEvolveRows = mutableListOf<DontEvolveRow>()
     for (block in ocrBlocks.sortedBy { it.centerY }) {
         val cy = block.centerY
         val boxHeight = block.bottom - block.top
         if (cy !in top..bottom || boxHeight <= 0 || boxHeight > maxSingleRowHeight || !isDontEvolveText(block.text)) continue
-        if (dontEvolveRows.any { abs(it.tapY - cy) < dedupeGap }) continue
+        if (rawDontEvolveRows.any { abs(it.tapY - cy) < dedupeGap }) continue
         val anchoredTapX =
-            if (block.left > (width * 0.22).roundToInt()) {
+            if (block.left > (width * 0.14).roundToInt()) {
                 (block.left - 70.0 * scale).coerceIn(minRadioX, maxRadioX)
             } else {
                 radioX
             }
-        dontEvolveRows +=
+        rawDontEvolveRows +=
             DontEvolveRow(
                 tapX = anchoredTapX,
                 tapY = cy.toDouble(),
@@ -330,6 +331,12 @@ internal fun analyzeSkillEvolutionFrame(
 
     // 4. Pair each green arrow band with the first pink evolution card directly underneath it.
     val maxArrowGap = max(60, (240 * scale).roundToInt())
+    val bottomClipMargin = max(8, (16 * scale).roundToInt())
+    val minFullCardHeight = max(120, (190 * scale).roundToInt())
+    val leftEdgeStart = (width * 0.08).roundToInt().coerceIn(0, width - 1)
+    val leftEdgeEnd = (width * 0.35).roundToInt().coerceIn(leftEdgeStart, width - 1)
+    val leftEdgeStepX = max(1, (2 * scale).roundToInt())
+    val leftEdgeStepY = max(4, (8 * scale).roundToInt())
     val blockOptions = mutableListOf<EvolutionBlockOption>()
     for (idx in arrowBands.indices) {
         val arrow = arrowBands[idx]
@@ -341,9 +348,33 @@ internal fun analyzeSkillEvolutionFrame(
                     band.first - arrow.last <= maxArrowGap
             } ?: continue
         // Never cross over a "Don't evolve" row into a different block.
-        val crossedDontEvolve = dontEvolveRows.any { row -> row.tapY > arrow.last && row.tapY < firstPink.first }
+        val crossedDontEvolve = rawDontEvolveRows.any { row -> row.tapY > arrow.last && row.tapY < firstPink.first }
         if (crossedDontEvolve) continue
+        // Skip cards clipped off the bottom of the scroll viewport so the runner scrolls them into view first.
+        val isBottomClipped = firstPink.last >= bottom - bottomClipMargin && (firstPink.last - firstPink.first) < minFullCardHeight
+        if (isBottomClipped) continue
         val optionCenterY = (firstPink.first + firstPink.last) / 2
+        val leftXs = mutableListOf<Int>()
+        var rowY = firstPink.first
+        while (rowY <= firstPink.last) {
+            var x = leftEdgeStart
+            while (x <= leftEdgeEnd) {
+                if (isEvolutionPink(sampler.argb(x, rowY))) {
+                    leftXs += x
+                    break
+                }
+                x += leftEdgeStepX
+            }
+            rowY += leftEdgeStepY
+        }
+        // Radio circles sit ~62px left of the pink evolution card edge (x=96 when card starts at x=158).
+        val optionTapX =
+            if (leftXs.isNotEmpty()) {
+                val medianPinkLeftX = leftXs.sorted()[leftXs.size / 2]
+                (medianPinkLeftX - 62.0 * scale).coerceIn(width * 0.08, width * 0.16)
+            } else {
+                radioX
+            }
         val labelMargin = max(6, (12 * scale).roundToInt())
         val skillName =
             ocrBlocks
@@ -357,12 +388,33 @@ internal fun analyzeSkillEvolutionFrame(
                 .takeIf { it.isNotBlank() }
         blockOptions +=
             EvolutionBlockOption(
-                tapX = radioX,
+                tapX = optionTapX,
                 tapY = optionCenterY.toDouble(),
-                selected = isEvolutionRadioSelected(sampler, width, height, radioX, optionCenterY),
+                selected = isEvolutionRadioSelected(sampler, width, height, optionTapX, optionCenterY),
                 skillName = skillName,
             )
     }
+
+    val dontEvolveRows =
+        rawDontEvolveRows.map { row ->
+            val selectedOptionAbove =
+                blockOptions.any { opt ->
+                    opt.selected &&
+                        opt.tapY < row.tapY &&
+                        arrowBands.none { arrow -> arrow.first > opt.tapY && arrow.last < row.tapY } &&
+                        rawDontEvolveRows.none { other -> other.tapY > opt.tapY && other.tapY < row.tapY }
+                }
+            val selectedPinkAbove =
+                !selectedOptionAbove &&
+                    pinkBands.any { band ->
+                        val cy = (band.first + band.last) / 2
+                        band.last < row.tapY &&
+                            arrowBands.none { arrow -> arrow.first > band.last && arrow.last < row.tapY } &&
+                            rawDontEvolveRows.none { other -> other.tapY > band.last && other.tapY < row.tapY } &&
+                            isEvolutionRadioSelected(sampler, width, height, row.tapX, cy)
+                    }
+            row.copy(blockAlreadySelected = selectedOptionAbove || selectedPinkAbove)
+        }
 
     return blockOptions to dontEvolveRows
 }
@@ -509,8 +561,8 @@ internal object SkillEvolutionRunner {
                 continue
             }
 
-            // Fallback mode: select "Don't evolve" for each unselected block across the list.
-            val unselectedFallback = frame.dontEvolveRows.firstOrNull { !it.selected }
+            // Fallback mode: select "Don't evolve" only for blocks without an existing selection.
+            val unselectedFallback = frame.dontEvolveRows.firstOrNull { !it.selected && !it.blockAlreadySelected }
             if (unselectedFallback != null) {
                 if (lastTapY != null && abs(lastTapY!! - unselectedFallback.tapY) <= 15.0) {
                     repeatsAtSameY++

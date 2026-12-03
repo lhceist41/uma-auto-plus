@@ -145,7 +145,7 @@ class SkillEvolutionTest {
                 } else {
                     emptyList()
                 }
-            val dontRows = visible.map { DontEvolveRow(173.0, it.dontEvolveY, it.selectedDontEvolve) }
+            val dontRows = visible.map { DontEvolveRow(173.0, it.dontEvolveY, it.selectedDontEvolve, blockAlreadySelected = it.selectedOption) }
             val sig = "p=$currentPage|en=${allSelected()}|" + visible.joinToString(",") { "${it.skillName}:${it.selectedOption}:${it.selectedDontEvolve}" }
             return SkillEvolutionFrame(
                 isSkillEvolutionDialog = true,
@@ -362,6 +362,52 @@ class SkillEvolutionTest {
             assertFalse(isAllowedSkillEvolutionFollowUpTitle("Purchase Carats"))
             assertFalse(isAllowedSkillEvolutionFollowUpTitle("Age Confirmation"))
         }
+
+        private fun loadPostCareerFixture(name: String): FixturePng {
+            val stream = requireNotNull(javaClass.getResourceAsStream("/fixtures/postcareer/$name.png")) { "missing fixture postcareer/$name.png" }
+            return stream.use { FixturePng.read(it) }
+        }
+
+        @Test
+        fun `real two-skill top capture targets the left radio circle for block 1 and skips the bottom-clipped block 2`() {
+            val img = loadPostCareerFixture("skill_evolution_two_top")
+            val sampler = SparkPixelSampler { x, y -> img.getRGB(x, y) }
+            val ocr =
+                listOf(
+                    EvolutionOcrBlock(620, 665, 290, "Very Important Positioning"),
+                    EvolutionOcrBlock(885, 925, 180, "Don't evolve"),
+                    EvolutionOcrBlock(1430, 1470, 290, "Speedy Santa"),
+                )
+            val (blocks, dontRows) = analyzeSkillEvolutionFrame(sampler, img.width, img.height, ocr, listTopY = 260, listBottomY = 1555)
+            assertEquals(1, blocks.size, "Bottom-clipped second block must wait for scroll instead of emitting a truncated tap target: $blocks")
+            assertEquals("Very Important Positioning", blocks[0].skillName)
+            assertTrue(blocks[0].tapX in 70.0..125.0, "Tap X must land inside the left radio circle (59..132), got ${blocks[0].tapX}")
+            assertTrue(abs(blocks[0].tapY - 702.0) <= 15.0, "Expected block 1 center near 702, got ${blocks[0].tapY}")
+            assertFalse(blocks[0].selected)
+            assertEquals(1, dontRows.size)
+            assertFalse(dontRows[0].selected)
+            assertTrue(dontRows[0].tapX in 85.0..140.0, "Don't evolve tap X should stay in radio column, got ${dontRows[0].tapX}")
+        }
+
+        @Test
+        fun `real two-skill scrolled capture exposes block 2 in the radio column and detects block 1 selection`() {
+            val img = loadPostCareerFixture("skill_evolution_two_scrolled")
+            val sampler = SparkPixelSampler { x, y -> img.getRGB(x, y) }
+            val ocr =
+                listOf(
+                    EvolutionOcrBlock(430, 475, 290, "Very Important Positioning"),
+                    EvolutionOcrBlock(690, 730, 180, "Don't evolve"),
+                    EvolutionOcrBlock(1245, 1290, 290, "Speedy Santa"),
+                )
+            val (blocks, dontRows) = analyzeSkillEvolutionFrame(sampler, img.width, img.height, ocr, listTopY = 260, listBottomY = 1555)
+            assertEquals(2, blocks.size, "Both full pink evolution cards must be detected after scrolling: $blocks")
+            assertEquals("Speedy Santa", blocks[1].skillName)
+            assertTrue(blocks[1].tapX in 70.0..125.0, "Block 2 tap X must land inside the left radio circle (59..132), got ${blocks[1].tapX}")
+            assertTrue(abs(blocks[1].tapY - 1326.0) <= 15.0, "Expected block 2 center near 1326, got ${blocks[1].tapY}")
+            assertFalse(blocks[1].selected)
+            assertEquals(1, dontRows.size)
+            assertTrue(dontRows[0].selected, "Selected green radio dot at x=72..118, y=710 must be detected")
+        }
     }
 
     @Nested
@@ -548,6 +594,213 @@ class SkillEvolutionTest {
             assertTrue((outcome as SkillEvolutionOutcome.Failed).reason.contains("Don't evolve"), outcome.reason)
             assertEquals(2, device.taps.count { it.third == "skill_evolution_dont_evolve" })
             assertEquals(0, device.confirmTaps)
+        }
+
+        @Test
+        fun `two-skill live capture flow selects block 1 at real radio column, scrolls for block 2, and confirms without fallback`() {
+            val topImg = requireNotNull(javaClass.getResourceAsStream("/fixtures/postcareer/skill_evolution_two_top.png")).use { FixturePng.read(it) }
+            val scrolledImg = requireNotNull(javaClass.getResourceAsStream("/fixtures/postcareer/skill_evolution_two_scrolled.png")).use { FixturePng.read(it) }
+            var page = 0
+            var block1Evolved = false
+            var block1Dont = false
+            var block2Evolved = false
+            var block2Dont = false
+            var dialogOpen = true
+            var scrolls = 0
+            var confirms = 0
+            val taps = mutableListOf<Triple<Double, Double, String>>()
+
+            val device =
+                object : SkillEvolutionDevice {
+                    private fun allChosen(): Boolean = (block1Evolved || block1Dont) && (block2Evolved || block2Dont)
+
+                    override fun captureFrame(): SkillEvolutionFrame {
+                        if (!dialogOpen) {
+                            return SkillEvolutionFrame(false, false, false, emptyList(), emptyList())
+                        }
+                        val img = if (page == 0) topImg else scrolledImg
+                        // Overlay live radio selection states on top of the real capture pixels.
+                        val sampler =
+                            SparkPixelSampler { x, y ->
+                                val radioX = x in 72..118
+                                if (page == 0) {
+                                    when {
+                                        block1Evolved && radioX && y in 682..722 -> green
+                                        block1Dont && radioX && y in 885..925 -> green
+                                        else -> img.getRGB(x, y)
+                                    }
+                                } else {
+                                    when {
+                                        // Clear the baked-in Don't evolve dot from the failure capture unless block1Dont is chosen.
+                                        !block1Dont && radioX && y in 685..735 -> white
+                                        block1Evolved && radioX && y in 490..530 -> green
+                                        block2Evolved && radioX && y in 1306..1346 -> green
+                                        block2Dont && radioX && y in 1506..1546 -> green
+                                        else -> img.getRGB(x, y)
+                                    }
+                                }
+                            }
+                        val ocr =
+                            if (page == 0) {
+                                listOf(
+                                    EvolutionOcrBlock(620, 665, 290, "Very Important Positioning"),
+                                    EvolutionOcrBlock(885, 925, 180, "Don't evolve"),
+                                    EvolutionOcrBlock(1430, 1470, 290, "Speedy Santa"),
+                                )
+                            } else {
+                                listOf(
+                                    EvolutionOcrBlock(430, 475, 290, "Very Important Positioning"),
+                                    EvolutionOcrBlock(690, 730, 180, "Don't evolve"),
+                                    EvolutionOcrBlock(1245, 1290, 290, "Speedy Santa"),
+                                    EvolutionOcrBlock(1506, 1546, 180, "Don't evolve"),
+                                )
+                            }
+                        val (blocks, dontRows) = analyzeSkillEvolutionFrame(sampler, img.width, img.height, ocr, listTopY = 260, listBottomY = 1555)
+                        val sig = "p=$page|b1=$block1Evolved/$block1Dont|b2=$block2Evolved/$block2Dont"
+                        return SkillEvolutionFrame(true, false, allChosen(), blocks, dontRows, sig)
+                    }
+
+                    override fun pressOption(x: Double, y: Double, label: String): Boolean {
+                        taps += Triple(x, y, label)
+                        // Real evolution cards only toggle when the left radio circle (x=59..132) is tapped;
+                        // "Don't evolve" is a full-width clickable row.
+                        val inRadioCircle = x in 59.0..132.0
+                        if (page == 0) {
+                            if (inRadioCircle && abs(y - 702.0) <= 40.0) {
+                                block1Evolved = true
+                                block1Dont = false
+                            } else if (abs(y - 905.0) <= 35.0) {
+                                block1Dont = true
+                                block1Evolved = false
+                            }
+                        } else {
+                            if (inRadioCircle && abs(y - 510.0) <= 40.0) {
+                                block1Evolved = true
+                                block1Dont = false
+                            } else if (abs(y - 710.0) <= 35.0) {
+                                block1Dont = true
+                                block1Evolved = false
+                            } else if (inRadioCircle && abs(y - 1326.0) <= 40.0) {
+                                block2Evolved = true
+                                block2Dont = false
+                            } else if (abs(y - 1526.0) <= 35.0) {
+                                block2Dont = true
+                                block2Evolved = false
+                            }
+                        }
+                        return true
+                    }
+
+                    override fun tapConfirm(): Boolean {
+                        confirms++
+                        if (allChosen()) dialogOpen = false
+                        return true
+                    }
+
+                    override fun tapFollowUpConfirm(): Boolean = true
+
+                    override fun scrollDown(): Boolean {
+                        scrolls++
+                        page = 1
+                        return true
+                    }
+
+                    override fun scrollToTop(): Boolean {
+                        page = 0
+                        return true
+                    }
+
+                    override fun waitSeconds(seconds: Double) {}
+                }
+
+            val outcome = SkillEvolutionRunner.resolve(device) {}
+            assertEquals(SkillEvolutionOutcome.Confirmed, outcome, "Both evolutions must confirm without falling back; taps=$taps")
+            assertTrue(block1Evolved && !block1Dont, "Block 1 must stay evolved")
+            assertTrue(block2Evolved && !block2Dont, "Block 2 must be evolved after scrolling")
+            assertEquals(1, scrolls)
+            assertEquals(1, confirms)
+            assertEquals(0, taps.count { it.third == "skill_evolution_dont_evolve" })
+        }
+
+        @Test
+        fun `per-block fallback preserves already-evolved block 1 when block 2 is unreadable`() {
+            var block1Evolved = false
+            var block1Dont = false
+            var block2Dont = false
+            var dialogOpen = true
+            val taps = mutableListOf<Triple<Double, Double, String>>()
+
+            val device =
+                object : SkillEvolutionDevice {
+                    private fun allChosen(): Boolean = (block1Evolved || block1Dont) && block2Dont
+
+                    override fun captureFrame(): SkillEvolutionFrame {
+                        if (!dialogOpen) return SkillEvolutionFrame(false, false, false, emptyList(), emptyList())
+                        val buf = canvas()
+                        val ys1 =
+                            drawBlock(
+                                buf,
+                                1080,
+                                1920,
+                                topY = 280,
+                                optionCount = 1,
+                                selectedOptionIndex = if (block1Evolved) 0 else null,
+                                dontEvolveSelected = block1Dont,
+                            )
+                        // Block 2 has an unreadable card (no pink band), only its "Don't evolve" row at y=1120.
+                        if (block2Dont) {
+                            fillRect(buf, 1080, 1920, 155, 1102, 191, 1138, green)
+                        }
+                        val ocr =
+                            listOf(
+                                EvolutionOcrBlock(ys1[0] - 20, ys1[0] + 20, 260, "Very Important Positioning"),
+                                EvolutionOcrBlock(ys1[1] - 20, ys1[1] + 20, 260, "Don't evolve"),
+                                EvolutionOcrBlock(1100, 1140, 260, "Don't evolve"),
+                            )
+                        val (blocks, dontRows) = analyzeSkillEvolutionFrame(samplerOf(buf, 1080), 1080, 1920, ocr, listTopY = 260, listBottomY = 1555)
+                        val sig = "b1=$block1Evolved/$block1Dont|b2=$block2Dont"
+                        return SkillEvolutionFrame(true, false, allChosen(), blocks, dontRows, sig)
+                    }
+
+                    override fun pressOption(x: Double, y: Double, label: String): Boolean {
+                        taps += Triple(x, y, label)
+                        when {
+                            abs(y - 493.0) <= 30.0 -> {
+                                block1Evolved = true
+                                block1Dont = false
+                            }
+                            abs(y - 600.0) <= 30.0 -> {
+                                block1Dont = true
+                                block1Evolved = false
+                            }
+                            abs(y - 1120.0) <= 30.0 -> {
+                                block2Dont = true
+                            }
+                        }
+                        return true
+                    }
+
+                    override fun tapConfirm(): Boolean {
+                        if (allChosen()) dialogOpen = false
+                        return true
+                    }
+
+                    override fun tapFollowUpConfirm(): Boolean = true
+
+                    override fun scrollDown(): Boolean = true
+
+                    override fun scrollToTop(): Boolean = true
+
+                    override fun waitSeconds(seconds: Double) {}
+                }
+
+            val outcome = SkillEvolutionRunner.resolve(device) {}
+            assertEquals(SkillEvolutionOutcome.FallbackConfirmed, outcome)
+            assertTrue(block1Evolved && !block1Dont, "Fallback must not overwrite already-evolved block 1; taps=$taps")
+            assertTrue(block2Dont, "Fallback must still select Don't evolve for unreadable block 2")
+            val dontTaps = taps.filter { it.third == "skill_evolution_dont_evolve" }
+            assertEquals(1, dontTaps.size, "Only block 2 should receive a Don't evolve tap: $dontTaps")
+            assertTrue(abs(dontTaps[0].second - 1120.0) <= 20.0)
         }
     }
 
