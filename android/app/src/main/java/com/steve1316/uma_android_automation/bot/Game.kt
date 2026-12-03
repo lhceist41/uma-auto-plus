@@ -202,6 +202,25 @@ class Game(
         internal fun dataDownloadActive(acceptedAtMs: Long?, nowMs: Long, limitMs: Long = LOADING_HARD_LIMIT_MS): Boolean =
             acceptedAtMs != null && nowMs - acceptedAtMs in 0 until limitMs
 
+        /**
+         * True when a career is already occupying the game's slot for this run by the time
+         * auto-navigation inside [start] fails, so the queue must not treat the run as unstarted.
+         */
+        internal fun careerStartedBeforeNavFailure(
+            careerInFlight: Boolean,
+            careerLaunched: Boolean,
+            onTrainingSelection: Boolean,
+            navResultCareerLaunched: Boolean,
+            navResultCareerResumed: Boolean,
+            navCareerStarted: Boolean,
+        ): Boolean =
+            careerInFlight ||
+                careerLaunched ||
+                onTrainingSelection ||
+                navResultCareerLaunched ||
+                navResultCareerResumed ||
+                navCareerStarted
+
         /** Consecutive looks at the Data Download prompt without finding OK before asking for it by hand; three outlast the opening animation, so it means a template mismatch. */
         internal const val DATA_DOWNLOAD_OK_MISS_LIMIT = 3
 
@@ -1170,7 +1189,15 @@ class Game(
                         reasonOutfit = navResult.reasonOutfit,
                         reasonScreen = reportableNavigationScreen(navResult.lastDetectedState),
                         reasonRotation = navResult.reasonRotation,
-                        careerStarted = careerInFlight || onTrainingSelection || navResult.careerLaunched || navResult.careerResumed || navCareerStarted,
+                        careerStarted =
+                            careerStartedBeforeNavFailure(
+                                careerInFlight = careerInFlight,
+                                careerLaunched = careerLaunched,
+                                onTrainingSelection = onTrainingSelection,
+                                navResultCareerLaunched = navResult.careerLaunched,
+                                navResultCareerResumed = navResult.careerResumed,
+                                navCareerStarted = navCareerStarted,
+                            ),
                     )
                 }
                 if (navResult.careerLaunched) careerLaunched = true

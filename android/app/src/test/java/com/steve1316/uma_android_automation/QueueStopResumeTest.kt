@@ -3,6 +3,7 @@ package com.steve1316.uma_android_automation
 import com.steve1316.uma_android_automation.StartModule.Companion.PHASE_CAREER
 import com.steve1316.uma_android_automation.StartModule.Companion.PHASE_LAUNCHING
 import com.steve1316.uma_android_automation.StartModule.Companion.RotationConfig
+import com.steve1316.uma_android_automation.bot.Game
 import com.steve1316.uma_android_automation.bot.TaskResult
 import com.steve1316.uma_android_automation.bot.TaskResultCode
 import org.json.JSONArray
@@ -289,7 +290,17 @@ class QueueStopResumeTest {
                 "Game.start must capture whether the navigator actually started or resumed a career before closing it",
             )
             assertTrue(
-                game.contains("careerStarted = careerInFlight || onTrainingSelection || navResult.careerLaunched || navResult.careerResumed || navCareerStarted"),
+                game.contains(
+                    "careerStarted =\n" +
+                        "                            careerStartedBeforeNavFailure(\n" +
+                        "                                careerInFlight = careerInFlight,\n" +
+                        "                                careerLaunched = careerLaunched,\n" +
+                        "                                onTrainingSelection = onTrainingSelection,\n" +
+                        "                                navResultCareerLaunched = navResult.careerLaunched,\n" +
+                        "                                navResultCareerResumed = navResult.careerResumed,\n" +
+                        "                                navCareerStarted = navCareerStarted,\n" +
+                        "                            ),",
+                ),
                 "Game.start must record whether a career had already started or launched before navigation failed",
             )
             val preRun = body(navigator, "private fun handlePreRunConfirmation(): TransitionResult {")
@@ -408,6 +419,35 @@ class QueueStopResumeTest {
                 RosterLivenessPolicy.mayLatchCareerLaunch(rosterSelectionPending = true) &&
                     isPostStartCareerScreen(CareerLaunchNavigator.LaunchScreenState.CINEMATIC_INTRO),
                 "a pre-roster false-positive Skip pill must not latch careerStartTapped",
+            )
+        }
+
+        @Test
+        fun `Game careerLaunched from an earlier cold-start or between-run launch counts as careerStarted on nav failure`() {
+            val started =
+                Game.careerStartedBeforeNavFailure(
+                    careerInFlight = false,
+                    careerLaunched = true,
+                    onTrainingSelection = false,
+                    navResultCareerLaunched = false,
+                    navResultCareerResumed = false,
+                    navCareerStarted = false,
+                )
+            assertTrue(started, "Game.careerLaunched=true means this run's career is already in the slot")
+            assertFalse(
+                StartModule.navigationFailedBeforeCareer(preCareerNavError.copy(careerStarted = started), careerInFlight = false),
+                "a failure after an earlier cold-start or between-run launch must not halt as unstarted",
+            )
+            assertFalse(
+                Game.careerStartedBeforeNavFailure(
+                    careerInFlight = false,
+                    careerLaunched = false,
+                    onTrainingSelection = false,
+                    navResultCareerLaunched = false,
+                    navResultCareerResumed = false,
+                    navCareerStarted = false,
+                ),
+                "no start evidence anywhere keeps the run pending",
             )
         }
     }
