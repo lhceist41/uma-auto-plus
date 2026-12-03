@@ -344,25 +344,14 @@ class Grandmasters(game: Game) : Campaign(game) {
             GrandmastersTryAgainAction.DEFER_TO_STANDARD -> return null
             GrandmastersTryAgainAction.USE_FREE_RETRY -> {
                 MessageLog.i(TAG, "[GRANDMASTERS] Scenario race loss: using daily free race retry.")
-                racing.raceRetries--
-                racing.retriesThisRace++
-                dialog.ok(game.imageUtils)
-                game.wait(0.5)
-                return DialogHandlerResult.Handled(dialog)
             }
             GrandmastersTryAgainAction.USE_ALARM_CLOCK -> {
                 val raceLimit = Racing.raceRetryLimit(false, racing.retriesThisRace, racing.raceRetries, racing.maxRetriesPerRace)
                 MessageLog.i(
                     TAG,
                     "[GRANDMASTERS] " +
-                        Racing.raceRetryText(freeRetryShown, racing.retriesThisRace + 1, raceLimit, racing.raceRetries - 1, policy, racing.lastRaceGrade, false),
+                        Racing.raceRetryText(freeRetryShown, racing.retriesThisRace + 1, raceLimit, (racing.raceRetries - 1).coerceAtLeast(0), policy, racing.lastRaceGrade, false),
                 )
-                racing.raceRetries--
-                racing.retriesThisRace++
-                game.wait(0.5)
-                ButtonTryAgain.click(game.imageUtils)
-                game.wait(0.5)
-                return DialogHandlerResult.Handled(dialog)
             }
             GrandmastersTryAgainAction.CANCEL_AND_CONTINUE -> {
                 MessageLog.i(
@@ -371,11 +360,25 @@ class Grandmasters(game: Game) : Campaign(game) {
                         "(disableRaceRetries=${racing.disableRaceRetries}, retriesThisRace=${racing.retriesThisRace}, " +
                         "raceRetries=${racing.raceRetries}, policy=$policy); tapping Cancel and continuing career.",
                 )
-                dialog.close(game.imageUtils)
-                game.wait(0.5)
-                return DialogHandlerResult.Handled(dialog)
             }
         }
+        val handled =
+            executeGrandmastersTryAgain(
+                action = action,
+                getRaceRetries = { racing.raceRetries },
+                setRaceRetries = { racing.raceRetries = it },
+                getRetriesThisRace = { racing.retriesThisRace },
+                setRetriesThisRace = { racing.retriesThisRace = it },
+                tapFreeRetryOk = { dialog.ok(game.imageUtils) },
+                tapAlarmClockTryAgain = {
+                    game.wait(0.5)
+                    ButtonTryAgain.click(game.imageUtils)
+                },
+                tapCancel = { dialog.close(game.imageUtils) },
+                waitAfterTap = { game.wait(0.5) },
+                isTryAgainStillOpen = { DialogUtils.getDialog(game.imageUtils)?.name == "try_again" },
+            )
+        return if (handled) DialogHandlerResult.Handled(dialog) else null
     }
 
     companion object {
@@ -402,5 +405,50 @@ internal class SpecialRaceEntryGuard(val maxFailures: Int = Grandmasters.MAX_SPE
 
     fun recordSuccess() {
         consecutiveFailures = 0
+    }
+}
+
+/**
+ * Executes a non-fatal Grandmasters Try Again action while ensuring a failed OK tap or a dialog
+ * that stays open never inflates [retriesThisRace] (which scales the race timeout budget) and
+ * never drives [raceRetries] negative.
+ */
+internal fun executeGrandmastersTryAgain(
+    action: GrandmastersTryAgainAction,
+    getRaceRetries: () -> Int,
+    setRaceRetries: (Int) -> Unit,
+    getRetriesThisRace: () -> Int,
+    setRetriesThisRace: (Int) -> Unit,
+    tapFreeRetryOk: () -> Boolean,
+    tapAlarmClockTryAgain: () -> Boolean,
+    tapCancel: () -> Boolean,
+    waitAfterTap: () -> Unit,
+    isTryAgainStillOpen: () -> Boolean,
+): Boolean {
+    when (action) {
+        GrandmastersTryAgainAction.DEFER_TO_STANDARD -> return false
+        GrandmastersTryAgainAction.USE_FREE_RETRY -> {
+            val tapped = tapFreeRetryOk()
+            waitAfterTap()
+            if (tapped && !isTryAgainStillOpen()) {
+                setRaceRetries((getRaceRetries() - 1).coerceAtLeast(0))
+                setRetriesThisRace(getRetriesThisRace() + 1)
+            }
+            return true
+        }
+        GrandmastersTryAgainAction.USE_ALARM_CLOCK -> {
+            val tapped = tapAlarmClockTryAgain()
+            waitAfterTap()
+            if (tapped && !isTryAgainStillOpen()) {
+                setRaceRetries((getRaceRetries() - 1).coerceAtLeast(0))
+                setRetriesThisRace(getRetriesThisRace() + 1)
+            }
+            return true
+        }
+        GrandmastersTryAgainAction.CANCEL_AND_CONTINUE -> {
+            tapCancel()
+            waitAfterTap()
+            return true
+        }
     }
 }

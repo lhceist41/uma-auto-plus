@@ -2,6 +2,7 @@ package com.steve1316.uma_android_automation.bot
 
 import com.steve1316.uma_android_automation.bot.campaigns.Grandmasters
 import com.steve1316.uma_android_automation.bot.campaigns.SpecialRaceEntryGuard
+import com.steve1316.uma_android_automation.bot.campaigns.executeGrandmastersTryAgain
 import com.steve1316.uma_android_automation.components.DialogInterface
 import com.steve1316.uma_android_automation.components.DialogSongAcquired
 import com.steve1316.uma_android_automation.components.DialogUtils
@@ -255,6 +256,80 @@ class GrandmastersTurnLoopTest {
                     maxRetriesPerRace = 1,
                 ),
             )
+        }
+
+        @Test
+        fun `stuck free Try Again dialog with failed or ineffective OK tap keeps retry budget bounded and raceRetries non-negative`() {
+            // Case 1: OK tap fails across 5 passes while the Try Again dialog remains open.
+            var raceRetries = 1
+            var retriesThisRace = 0
+            repeat(5) {
+                val handled =
+                    executeGrandmastersTryAgain(
+                        action = GrandmastersTryAgainAction.USE_FREE_RETRY,
+                        getRaceRetries = { raceRetries },
+                        setRaceRetries = { raceRetries = it },
+                        getRetriesThisRace = { retriesThisRace },
+                        setRetriesThisRace = { retriesThisRace = it },
+                        tapFreeRetryOk = { false },
+                        tapAlarmClockTryAgain = { false },
+                        tapCancel = { false },
+                        waitAfterTap = {},
+                        isTryAgainStillOpen = { true },
+                    )
+                assertTrue(handled)
+            }
+            assertEquals(0, retriesThisRace, "Failed OK tap must not inflate retriesThisRace / race timeout budget")
+            assertEquals(1, raceRetries, "Failed OK tap must not decrement raceRetries or drive it negative")
+
+            // Case 2: OK tap returns true, but Try Again dialog stays open on screen.
+            repeat(5) {
+                executeGrandmastersTryAgain(
+                    action = GrandmastersTryAgainAction.USE_FREE_RETRY,
+                    getRaceRetries = { raceRetries },
+                    setRaceRetries = { raceRetries = it },
+                    getRetriesThisRace = { retriesThisRace },
+                    setRetriesThisRace = { retriesThisRace = it },
+                    tapFreeRetryOk = { true },
+                    tapAlarmClockTryAgain = { false },
+                    tapCancel = { false },
+                    waitAfterTap = {},
+                    isTryAgainStillOpen = { true },
+                )
+            }
+            assertEquals(0, retriesThisRace, "Unclosed Try Again dialog must not inflate retriesThisRace")
+            assertEquals(1, raceRetries, "Unclosed Try Again dialog must not decrement raceRetries")
+
+            // Case 3: OK tap actually dismisses Try Again; counters update once and raceRetries never goes below 0.
+            raceRetries = 0
+            executeGrandmastersTryAgain(
+                action = GrandmastersTryAgainAction.USE_FREE_RETRY,
+                getRaceRetries = { raceRetries },
+                setRaceRetries = { raceRetries = it },
+                getRetriesThisRace = { retriesThisRace },
+                setRetriesThisRace = { retriesThisRace = it },
+                tapFreeRetryOk = { true },
+                tapAlarmClockTryAgain = { false },
+                tapCancel = { false },
+                waitAfterTap = {},
+                isTryAgainStillOpen = { false },
+            )
+            assertEquals(1, retriesThisRace)
+            assertEquals(0, raceRetries, "raceRetries must clamp at 0 and never go negative")
+
+            // Pin that Grandmasters.handleScenarioTryAgain delegates to executeGrandmastersTryAgain.
+            val gmFile =
+                run {
+                    var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+                    repeat(8) {
+                        val candidate = File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt")
+                        if (candidate.isFile) return@run candidate
+                        dir = dir?.parentFile
+                    }
+                    error("Grandmasters.kt not found")
+                }
+            val tryAgainFn = gmFile.readText().substringAfter("override fun handleScenarioTryAgain(").substringBefore("companion object")
+            assertTrue(tryAgainFn.contains("executeGrandmastersTryAgain("), "handleScenarioTryAgain must delegate to executeGrandmastersTryAgain")
         }
     }
 
