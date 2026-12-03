@@ -3,6 +3,7 @@ package com.steve1316.uma_android_automation.bot.campaigns
 import com.steve1316.automation_library.utils.MessageLog
 import com.steve1316.automation_library.utils.SettingsHelper
 import com.steve1316.uma_android_automation.MainActivity
+import com.steve1316.uma_android_automation.StartModule
 import com.steve1316.uma_android_automation.bot.Campaign
 import com.steve1316.uma_android_automation.bot.DialogHandlerResult
 import com.steve1316.uma_android_automation.bot.Game
@@ -49,6 +50,9 @@ class Grandmasters(game: Game) : Campaign(game) {
     /** Turn on which a held Wisdom was already checked so the bot does not reopen the Tree repeatedly. */
     private var lastWisdomHeldDay: Int = -1
 
+    /** Bounds consecutive failed GR/WBC/SWBC Race Details entries so a stuck special race stops cleanly. */
+    private val specialRaceEntryGuard: SpecialRaceEntryGuard = SpecialRaceEntryGuard()
+
     override fun checkMandatoryRacePrepScreen(): Boolean {
         val bitmap = game.imageUtils.getSourceBitmap()
         val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
@@ -88,6 +92,7 @@ class Grandmasters(game: Game) : Campaign(game) {
     }
 
     override fun onMainScreenEntry() {
+        specialRaceEntryGuard.recordSuccess()
         val bitmap = game.imageUtils.getSourceBitmap()
         val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
         if (!grandmastersWisdomReadyOnMain(sampler, bitmap.width, bitmap.height)) return
@@ -268,9 +273,24 @@ class Grandmasters(game: Game) : Campaign(game) {
                 game.wait(1.0, skipWaitingForLoading = true)
             }
             if (!entered) {
-                MessageLog.w(TAG, "[GRANDMASTERS] Special race Race Details confirmation did not appear; returning to main loop.")
+                if (specialRaceEntryGuard.recordFailure()) {
+                    val reason =
+                        "Grandmasters special race Race Details did not open after " +
+                            "${specialRaceEntryGuard.maxFailures} consecutive attempts. Stopping so the career stays intact."
+                    MessageLog.e(TAG, "[GRANDMASTERS] $reason")
+                    StartModule.queueStopKey = "GRANDMASTERS_SPECIAL_RACE_STUCK"
+                    StartModule.queueStopReason = reason
+                    StartModule.queueStopRequested = true
+                    throw InterruptedException(reason)
+                }
+                MessageLog.w(
+                    TAG,
+                    "[GRANDMASTERS] Special race Race Details confirmation did not appear " +
+                        "(attempt ${specialRaceEntryGuard.consecutiveFailures}/${specialRaceEntryGuard.maxFailures}); returning to main loop.",
+                )
                 return true
             }
+            specialRaceEntryGuard.recordSuccess()
 
             game.waitForLoading()
             val completed = racing.runRaceWithRetries()
@@ -362,5 +382,24 @@ class Grandmasters(game: Game) : Campaign(game) {
 
         /** Energy threshold below which a turn is treated as a likely Rest turn when deciding Blue/Yellow absorbs. */
         private const val REST_ENERGY_THRESHOLD = 35
+
+        /** Maximum consecutive failed Race Details entries on GR/WBC/SWBC before stopping cleanly. */
+        internal const val MAX_SPECIAL_RACE_ENTRY_FAILURES = 4
+    }
+}
+
+/** Bounds consecutive failed GR/WBC/SWBC Race Details entries so a stuck special race stops cleanly instead of looping until timeout. */
+internal class SpecialRaceEntryGuard(val maxFailures: Int = Grandmasters.MAX_SPECIAL_RACE_ENTRY_FAILURES) {
+    var consecutiveFailures: Int = 0
+        private set
+
+    /** Returns true once consecutive failed entries reach [maxFailures] and the run must stop cleanly. */
+    fun recordFailure(): Boolean {
+        consecutiveFailures++
+        return consecutiveFailures >= maxFailures
+    }
+
+    fun recordSuccess() {
+        consecutiveFailures = 0
     }
 }

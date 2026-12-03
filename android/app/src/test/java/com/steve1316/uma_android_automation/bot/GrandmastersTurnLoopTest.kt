@@ -1,6 +1,7 @@
 package com.steve1316.uma_android_automation.bot
 
 import com.steve1316.uma_android_automation.bot.campaigns.Grandmasters
+import com.steve1316.uma_android_automation.bot.campaigns.SpecialRaceEntryGuard
 import com.steve1316.uma_android_automation.components.DialogInterface
 import com.steve1316.uma_android_automation.components.DialogSongAcquired
 import com.steve1316.uma_android_automation.components.DialogUtils
@@ -377,6 +378,25 @@ class GrandmastersTurnLoopTest {
             val resetIdx = runSpecial.indexOf("racing.resetForSpecialRace()")
             val tapIdx = runSpecial.indexOf("tapMapped(GrandmastersGeometry.SPECIAL_RACE_BUTTON_X")
             assertTrue(resetIdx in 0 until tapIdx, "runSpecialRace must reset Racing state before tapping the special race button")
+        }
+
+        @Test
+        fun `repeated failed special race entries trip the clean stop cap and never loop indefinitely`() {
+            val guard = SpecialRaceEntryGuard(maxFailures = 4)
+            assertFalse(guard.recordFailure())
+            assertFalse(guard.recordFailure())
+            assertFalse(guard.recordFailure())
+            guard.recordSuccess()
+            assertEquals(0, guard.consecutiveFailures)
+            repeat(3) { assertFalse(guard.recordFailure()) }
+            assertTrue(guard.recordFailure(), "4th consecutive failed special race entry must stop cleanly")
+
+            val gmFile = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt")
+            val runSpecial = gmFile.readText().substringAfter("private fun runSpecialRace(").substringBefore("override fun handleScenarioTryAgain(")
+            assertTrue(runSpecial.contains("specialRaceEntryGuard.recordFailure()"), "runSpecialRace must bound failed entries")
+            assertTrue(runSpecial.contains("specialRaceEntryGuard.recordSuccess()"), "runSpecialRace must reset guard on entry")
+            assertTrue(runSpecial.contains("throw InterruptedException("), "cap overflow must stop cleanly while keeping the career")
+            assertFalse(runSpecial.contains("markCareerForceEnded"), "clean stop on special race entry cap must keep the career intact")
         }
 
         private fun findSourceFile(relativePath: String): File {
