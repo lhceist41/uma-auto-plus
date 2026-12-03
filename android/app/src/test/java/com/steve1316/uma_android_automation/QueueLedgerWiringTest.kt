@@ -55,8 +55,8 @@ class QueueLedgerWiringTest {
         @Test
         fun `each queueHaltReason assignment records its ending right beside it`() {
             val sites = Regex("queueHaltReason = \"").findAll(session).map { it.range.first }.toList()
-            // Fifteen: the twelve halts, a launch whose trainee cannot start with no rotation, and a skip that cannot go on.
-            assertEquals(15, sites.size, "the halt sites")
+            // Sixteen: the twelve halts, a launch whose trainee cannot start with no rotation, a pre-career navigation failure, and a skip that cannot go on.
+            assertEquals(16, sites.size, "the halt sites")
             val ends =
                 sites.map { site ->
                     val block = session.substring(site, session.indexOf('\n', session.indexOf('\n', site) + 1))
@@ -83,7 +83,13 @@ class QueueLedgerWiringTest {
 
         @Test
         fun `both navigation halts carry the navigation's reason key`() {
-            val reasons = setOf("ledger.reasonKey = navResult.reasonKey", "ledger.reasonKey = launchStop.reasonKey", "ledger.reasonKey = \"STUCK_ON_SCREEN\"")
+            val reasons =
+                setOf(
+                    "ledger.reasonKey = navResult.reasonKey",
+                    "ledger.reasonKey = launchStop.reasonKey",
+                    "ledger.reasonKey = navError.reasonKey.ifEmpty { \"STUCK_ON_SCREEN\" }",
+                    "ledger.reasonKey = \"STUCK_ON_SCREEN\"",
+                )
             for (end in listOf("LAUNCH_FAILED_BEFORE_RUN", "NAVIGATION_FAILED_BETWEEN_RUNS")) {
                 val sites = Regex(Regex.escape("ledger.haltEnd = SessionEnd.$end")).findAll(session).toList()
                 assertTrue(sites.isNotEmpty(), end)

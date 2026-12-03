@@ -157,7 +157,7 @@ class RunRetryAndResumeTest {
         @Test
         fun `launching is saved only after a finished career`() {
             // Only where no career of the saved run is in the slot.
-            assertEquals(4, Regex("phase = PHASE_LAUNCHING").findAll(startModule).count(), "the launch boundary, a skipped run, a run that could not start and a stopped launch")
+            assertEquals(5, Regex("phase = PHASE_LAUNCHING").findAll(startModule).count(), "the launch boundary, a skipped run, a run that could not start, a pre-career navigation halt and a stopped launch")
             val leave = startModule.substringAfter("private fun leaveSkippedRun(").substringBefore("\n    }\n")
             assertTrue(leave.contains("saveQueueState(context, active = true, currentRun = run, totalRuns = totalRuns, phase = PHASE_LAUNCHING, completedRuns = completedRuns)"))
             val notStarted = loop.substringAfter("if (unplayable == UnplayableRunStep.HALT && launchStop != null) {").substringBefore("// Evaluate the result.")

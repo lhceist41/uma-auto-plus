@@ -615,6 +615,17 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         fun stopEndedRunLaunch(rawResult: TaskResult, careerInFlight: Boolean): Boolean =
             !careerInFlight && rawResult is TaskResult.Error && rawResult.code == TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED
 
+        /**
+         * Launch navigation inside a queued run failed before any career started (neither an already
+         * in-flight career nor a newly launched or resumed career). The run stays pending instead of
+         * being consumed as an errored run.
+         */
+        fun navigationFailedBeforeCareer(result: TaskResult, careerInFlight: Boolean): Boolean =
+            !careerInFlight &&
+                result is TaskResult.Error &&
+                result.code == TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED &&
+                !result.careerStarted
+
         /** A failed launch navigation ended by the player's Stop: the app's (the stop flag) or the overlay's ([isOverlayStop]), never a bot stop. */
         fun navigationStoppedByPlayer(stopRequested: Boolean, botRunning: Boolean, botStopReason: String?, runPostedException: Boolean): Boolean =
             botStopReason == null && (stopRequested || isOverlayStop(botRunning, botStopReason, runPostedException))
@@ -2998,6 +3009,23 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     // only a COMPLETE career's spark flow is the next thing on screen.
                     if (shouldClearSparkTransactionForRunResult(effectiveResult.code)) {
                         SparkRerollGate.invalidate("run result ${effectiveResult.code.name}")
+                    }
+
+                    if (enableRunQueue && unplayable == null && navigationFailedBeforeCareer(effectiveResult, runReEntersCareer || retried)) {
+                        val navError = effectiveResult as TaskResult.Error
+                        MessageLog.e(TAG, "[QUEUE] Run $i could not reach the training menu before starting a career: ${navError.message}. Halting queue with run $i still pending.")
+                        queueHaltReason = "run $i could not reach the training menu before starting a career: ${navError.message}"
+                        ledger.haltEnd = SessionEnd.LAUNCH_FAILED_BEFORE_RUN
+                        ledger.reasonKey = navError.reasonKey.ifEmpty { "STUCK_ON_SCREEN" }
+                        ledger.reasonTrainee = navError.reasonTrainee
+                        ledger.reasonOutfit = navError.reasonOutfit
+                        ledger.reasonRotation = navError.reasonRotation
+                        ledger.reasonScreen = navError.reasonScreen
+                        queueHaltResultCode = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name
+                        queueHaltRun = i - 1
+                        queueHaltCareerInFlight = false
+                        if (i > 1) saveQueueState(context, active = true, currentRun = i - 1, totalRuns = totalRuns, phase = PHASE_LAUNCHING, completedRuns = completedRuns) else clearQueueState(context)
+                        break
                     }
 
                     if (unplayable == UnplayableRunStep.HALT && launchStop != null) {

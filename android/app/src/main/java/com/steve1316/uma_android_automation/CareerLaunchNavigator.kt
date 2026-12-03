@@ -847,6 +847,14 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
     var careerResumed: Boolean = false
         private set
 
+    /** True once this navigation clicked "Start Career!" or reached a post-Start screen
+     * (Cinematic Intro, Quick Mode prompt, or Tap to Continue), meaning a career may now occupy
+     * the game's slot even if navigation later fails before reaching the training menu. Never set
+     * merely by detecting Pre-Run Confirmation before its mode and deck gates pass. */
+    @Volatile
+    var careerStartTapped: Boolean = false
+        private set
+
     // Set by a Resume tap in this pass; a launch started over from the title screen drives again.
     private var resumeHandoverPending = false
 
@@ -1127,6 +1135,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         // Reset session-scoped flags for this navigation run. A launch that starts over from the title
         // screen resets everything else below, as a fresh call would, so no latch from the abandoned
         // pass (Start Career, Auto-Select, the deck checks) can skip a check on the new one.
+        if (!restartingLaunch) careerStartTapped = false
         if (!restartingLaunch) careerResumed = false
         resumeHandoverPending = false
         if (restartingLaunch) {
@@ -1564,6 +1573,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                     careerLaunchInitiated = true
                     if (launchesNewCareer(finalizeToHomeMode, homeSeen = launchFlowEntered)) newCareerLaunched = true
                     if (detectedState != LaunchScreenState.TAP_TO_CONTINUE) careerLaunchScreenSeen = true
+                    if (detectedState != LaunchScreenState.PRE_RUN_CONFIRMATION) careerStartTapped = true
                 }
             } else {
                 if (betweenRunRecovery.downloadingData(SystemClock.elapsedRealtime())) {
@@ -9979,6 +9989,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         MessageLog.i(TAG, "[NAV] Clicking 'Start Career!'...")
 
         if (ButtonStartCareer.click(iu) || ButtonStartCareerOffset.click(iu) || ButtonStartCareerRight.click(iu)) {
+            careerStartTapped = true
             publishLaunchDeckObservation(launchDeck)
             waitSafe(3.0)
             // Check for a second "Start Career!" confirmation screen.

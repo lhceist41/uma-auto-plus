@@ -582,7 +582,7 @@ internal class SessionLedger(val sessionId: String, val startedAt: Long, val app
             totalRuns = totalRuns,
             startFromRun = startFromRun,
             completedRuns = completedRuns,
-            runReached = if (verdict.end == haltEnd && haltRun > 0) haltRun else runs.lastOrNull()?.run ?: 0,
+            runReached = if (verdict.end == haltEnd && (haltRun > 0 || haltEnd == SessionEnd.LAUNCH_FAILED_BEFORE_RUN)) haltRun else runs.lastOrNull()?.run ?: 0,
             careerInFlight = verdict.careerInFlight,
             resumable = verdict.resumable,
             reasonKey = if (verdict.end in ENDINGS_WITH_REASON_KEY) reasonKey else "",

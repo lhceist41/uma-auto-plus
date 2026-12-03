@@ -1144,6 +1144,7 @@ class Game(
                 if (expectedTrainee.isNotBlank()) {
                     MessageLog.i(TAG, "[INFO] Single-run launch will verify Trainee Select against '$expectedTrainee' (applied preset).")
                 }
+                var navCareerStarted = false
                 val navResult =
                     try {
                         navigator.navigate(
@@ -1151,7 +1152,9 @@ class Game(
                             singleRunTrainee = expectedTrainee,
                             singleRunTraineeExcludes = expectedExcludes,
                             careerInFlight = careerInFlight || onTrainingSelection,
-                        )
+                        ).also {
+                            navCareerStarted = navigator.careerStartTapped || navigator.careerResumed
+                        }
                     } finally {
                         navigator.close()
                     }
@@ -1166,6 +1169,8 @@ class Game(
                         reasonTrainee = navResult.reasonTrainee,
                         reasonOutfit = navResult.reasonOutfit,
                         reasonScreen = reportableNavigationScreen(navResult.lastDetectedState),
+                        reasonRotation = navResult.reasonRotation,
+                        careerStarted = careerInFlight || onTrainingSelection || navResult.careerLaunched || navResult.careerResumed || navCareerStarted,
                     )
                 }
                 if (navResult.careerLaunched) careerLaunched = true

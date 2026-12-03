@@ -30,6 +30,8 @@ class QueueStopResumeTest {
 
     private val main = "android/app/src/main/java/com/steve1316/uma_android_automation"
     private val start by lazy { source("$main/StartModule.kt") }
+    private val game by lazy { source("$main/bot/Game.kt") }
+    private val navigator by lazy { source("$main/CareerLaunchNavigator.kt") }
     private val campaign by lazy { source("$main/bot/Campaign.kt") }
 
     private fun body(text: String, signature: String): String {
@@ -243,6 +245,119 @@ class QueueStopResumeTest {
             val paragraph = source("TROUBLESHOOTING.md").lines().first { it.startsWith("Before a career it did not start itself plays its first turn") }
             for (scenario in listOf("Unity Cup", "Trackblazer", "Grand Concert")) assertTrue(paragraph.contains(scenario), scenario)
             assertTrue(paragraph.contains("A URA Finale career has nothing on that screen to recognise it by"))
+        }
+    }
+
+    @Nested
+    @DisplayName("navigation failure before a career starts")
+    inner class PreCareerNavigationHalt {
+        private val preCareerNavError =
+            TaskResult.Error(
+                code = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED,
+                message = "Auto-navigation to training menu failed: unknown screen.",
+                reasonScreen = "UNKNOWN",
+                careerStarted = false,
+            )
+
+        @Test
+        fun `only a navigation failure before any career starts keeps the run pending`() {
+            assertTrue(StartModule.navigationFailedBeforeCareer(preCareerNavError, careerInFlight = false))
+            assertFalse(StartModule.navigationFailedBeforeCareer(preCareerNavError, careerInFlight = true), "a resumed or retried career is already in flight")
+            assertFalse(
+                StartModule.navigationFailedBeforeCareer(preCareerNavError.copy(careerStarted = true), careerInFlight = false),
+                "a career launched or resumed during navigation keeps the errored-and-continue path",
+            )
+            for (code in listOf(
+                TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION,
+                TaskResultCode.TASK_RESULT_CONNECTION_ERROR,
+                TaskResultCode.TASK_RESULT_TIMED_OUT,
+            )) {
+                assertFalse(
+                    StartModule.navigationFailedBeforeCareer(TaskResult.Error(code, "mid-career failure", careerStarted = false), careerInFlight = false),
+                    "mid-career error $code must keep the errored-and-continue path",
+                )
+            }
+            assertFalse(StartModule.navigationFailedBeforeCareer(TaskResult.Success(TaskResultCode.TASK_RESULT_COMPLETE, "done"), careerInFlight = false))
+            assertFalse(StartModule.navigationFailedBeforeCareer(TaskResult.Success(TaskResultCode.TASK_RESULT_SKIPPED_BY_QUEUE, "skipped"), careerInFlight = false))
+            assertFalse(StartModule.navigationFailedBeforeCareer(TaskResult.Success(TaskResultCode.TASK_RESULT_MANUALLY_STOPPED, "stopped"), careerInFlight = false))
+        }
+
+        @Test
+        fun `StartModule halts before stopOnError and saves PHASE_LAUNCHING so the next Start resumes the pending run`() {
+            assertTrue(
+                game.contains("navCareerStarted = navigator.careerStartTapped || navigator.careerResumed"),
+                "Game.start must capture whether the navigator actually started or resumed a career before closing it",
+            )
+            assertTrue(
+                game.contains("careerStarted = careerInFlight || onTrainingSelection || navResult.careerLaunched || navResult.careerResumed || navCareerStarted"),
+                "Game.start must record whether a career had already started or launched before navigation failed",
+            )
+            val preRun = body(navigator, "private fun handlePreRunConfirmation(): TransitionResult {")
+            assertTrue(
+                preRun.indexOf("careerStartTapped = true") > preRun.indexOf("if (ButtonStartCareer.click(iu)"),
+                "careerStartTapped must latch only after Start Career is clicked, not merely on detecting Pre-Run Confirmation",
+            )
+            val loop = start.substringAfter("for (i in startFromRun..totalRuns) {").substringBefore("ledger.completedRuns = completedRuns")
+            val recordIdx = loop.indexOf("val runCareerEndSeq = recordRun(ledger, i, runStartedAt, careerEndSeqBeforeRun, effectiveResult.code, retried)")
+            val guardIdx = loop.indexOf("if (enableRunQueue && unplayable == null && navigationFailedBeforeCareer(effectiveResult, runReEntersCareer || retried)) {")
+            val evalIdx = loop.indexOf("when (effectiveResult.code) {")
+            assertTrue(recordIdx in 0 until guardIdx && guardIdx < evalIdx, "pre-career navigation halt must sit after recordRun/gate cleanup and before error evaluation")
+
+            val haltBlock = loop.substring(guardIdx, evalIdx)
+            assertTrue(haltBlock.contains("ledger.haltEnd = SessionEnd.LAUNCH_FAILED_BEFORE_RUN"))
+            assertTrue(haltBlock.contains("queueHaltRun = i - 1"))
+            assertTrue(haltBlock.contains("queueHaltCareerInFlight = false"))
+            assertTrue(haltBlock.contains("if (i > 1) saveQueueState(context, active = true, currentRun = i - 1, totalRuns = totalRuns, phase = PHASE_LAUNCHING, completedRuns = completedRuns) else clearQueueState(context)"))
+            assertTrue(haltBlock.contains("break"))
+
+            // Runs that DID start a career bypass this halt and still reach the stopOnError=false continue branch.
+            val afterEval = loop.substring(evalIdx)
+            assertTrue(afterEval.contains("Continuing queue (stopOnError=false); the run is recorded as errored."))
+
+            // Resuming the saved launch boundary after run 1 of 2 starts run 2 again (not finished).
+            val resumed = StartModule.resumePlanFor(PHASE_LAUNCHING, currentRun = 1, savedCompletedRuns = 1)
+            assertEquals(2, resumed.startFromRun)
+            assertEquals(1, resumed.priorCompletedRuns)
+
+            // The halt report tells the player run 2 did not start and can be resumed, and earlierQueueFor drops the unstarted run 2.
+            val l =
+                ledger(queueEnabled = true, total = 2).apply {
+                    completedRuns = 1
+                    haltEnd = SessionEnd.LAUNCH_FAILED_BEFORE_RUN
+                    haltRun = 1
+                    haltCareerInFlight = false
+                    reasonKey = "STUCK_ON_SCREEN"
+                    reasonScreen = "UNKNOWN"
+                    addRun(RunRecord(1, 0L, 0L, "TASK_RESULT_COMPLETE", null, null, "COMPLETED", 75))
+                    addRun(RunRecord(2, 0L, 0L, "TASK_RESULT_QUEUE_NAVIGATION_FAILED", null, null, null, null))
+                }
+            val verdict = classifySessionEnd(l.facts(stopRequested = false, stopByBot = false, serviceRunning = true, queueStateActive = true))
+            assertEquals(SessionEnd.LAUNCH_FAILED_BEFORE_RUN, verdict.end)
+            assertTrue(verdict.resumable)
+            assertFalse(verdict.careerInFlight)
+            val report = l.report(verdict, 2_000L).toJson()
+            val text = queueReportText(report)
+            assertEquals("Queue paused", text.title)
+            assertTrue(text.reason.contains("before run 2 of 2"), text.reason)
+            assertTrue(text.nextAction!!.contains("continue the queue"), text.nextAction)
+            val earlier = earlierQueueFor(report, totalRuns = 2, startFromRun = 2) ?: fail("saved queue must carry earlier runs")
+            assertEquals(listOf(1), (0 until earlier.getJSONArray("runs").length()).map { earlier.getJSONArray("runs").getJSONObject(it).getInt("run") })
+
+            // When run 1 fails before starting, haltRun=0 must keep runReached=0 so the report says "before run 1 of 2".
+            val run1Ledger =
+                ledger(queueEnabled = true, total = 2).apply {
+                    completedRuns = 0
+                    haltEnd = SessionEnd.LAUNCH_FAILED_BEFORE_RUN
+                    haltRun = 0
+                    haltCareerInFlight = false
+                    reasonKey = "STUCK_ON_SCREEN"
+                    reasonScreen = "UNKNOWN"
+                    addRun(RunRecord(1, 0L, 0L, "TASK_RESULT_QUEUE_NAVIGATION_FAILED", null, null, null, null))
+                }
+            val run1Verdict = classifySessionEnd(run1Ledger.facts(stopRequested = false, stopByBot = false, serviceRunning = true, queueStateActive = false))
+            val run1Report = run1Ledger.report(run1Verdict, 2_000L).toJson()
+            assertEquals(0, run1Report.getInt("runReached"))
+            assertTrue(queueReportText(run1Report).reason.contains("before run 1 of 2"), queueReportText(run1Report).reason)
         }
     }
 }
