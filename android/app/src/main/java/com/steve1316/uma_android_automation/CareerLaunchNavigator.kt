@@ -274,6 +274,41 @@ internal fun isPostStartCareerScreen(state: CareerLaunchNavigator.LaunchScreenSt
         state == CareerLaunchNavigator.LaunchScreenState.QUICK_MODE_PROMPT ||
         state == CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE
 
+internal data class LaunchLatchUpdate(
+    val careerLaunchInitiated: Boolean = false,
+    val newCareerLaunched: Boolean = false,
+    val careerLaunchScreenSeen: Boolean = false,
+    val careerStartTapped: Boolean = false,
+)
+
+/**
+ * Updates the navigator's launch-progress latches for [detectedState] once [RosterLivenessPolicy]
+ * allows latching. Returning [current] unchanged keeps pre-roster Skip pills and non-launch screens
+ * from poisoning the detector or faking a career start.
+ */
+internal fun applyLaunchStateLatch(
+    detectedState: CareerLaunchNavigator.LaunchScreenState,
+    rosterSelectionPending: Boolean,
+    finalizeToHomeMode: Boolean,
+    launchFlowEntered: Boolean,
+    current: LaunchLatchUpdate,
+): LaunchLatchUpdate {
+    val isLatchState =
+        detectedState == CareerLaunchNavigator.LaunchScreenState.PRE_RUN_CONFIRMATION ||
+            detectedState == CareerLaunchNavigator.LaunchScreenState.CINEMATIC_INTRO ||
+            detectedState == CareerLaunchNavigator.LaunchScreenState.QUICK_MODE_PROMPT ||
+            detectedState == CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE
+    if (!isLatchState || !RosterLivenessPolicy.mayLatchCareerLaunch(rosterSelectionPending)) {
+        return current
+    }
+    return LaunchLatchUpdate(
+        careerLaunchInitiated = true,
+        newCareerLaunched = current.newCareerLaunched || launchesNewCareer(finalizeToHomeMode, homeSeen = launchFlowEntered),
+        careerLaunchScreenSeen = current.careerLaunchScreenSeen || detectedState != CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE,
+        careerStartTapped = current.careerStartTapped || isPostStartCareerScreen(detectedState),
+    )
+}
+
 /**
  * Whether a launch proves its career's scenario: only one that advanced Scenario Select on the run's scenario and then latched. A launch
  * begun past Scenario Select never read the game's preselected scenario, and a resume's in-career Skip pill latches with no pick at all.
@@ -1626,17 +1661,24 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                 // Skip button (a false positive) that would otherwise disable the roster + scenario
                 // detectors for the rest of the launch (the 2026-08-10 cold-start liveness failure).
                 // Gate the latch on the roster obligation being settled.
-                if ((detectedState == LaunchScreenState.PRE_RUN_CONFIRMATION ||
-                        detectedState == LaunchScreenState.CINEMATIC_INTRO ||
-                        detectedState == LaunchScreenState.QUICK_MODE_PROMPT ||
-                        detectedState == LaunchScreenState.TAP_TO_CONTINUE) &&
-                    RosterLivenessPolicy.mayLatchCareerLaunch(rosterSelectionPending)
-                ) {
-                    careerLaunchInitiated = true
-                    if (launchesNewCareer(finalizeToHomeMode, homeSeen = launchFlowEntered)) newCareerLaunched = true
-                    if (detectedState != LaunchScreenState.TAP_TO_CONTINUE) careerLaunchScreenSeen = true
-                    if (isPostStartCareerScreen(detectedState)) careerStartTapped = true
-                }
+                val updatedLatch =
+                    applyLaunchStateLatch(
+                        detectedState = detectedState,
+                        rosterSelectionPending = rosterSelectionPending,
+                        finalizeToHomeMode = finalizeToHomeMode,
+                        launchFlowEntered = launchFlowEntered,
+                        current =
+                            LaunchLatchUpdate(
+                                careerLaunchInitiated = careerLaunchInitiated,
+                                newCareerLaunched = newCareerLaunched,
+                                careerLaunchScreenSeen = careerLaunchScreenSeen,
+                                careerStartTapped = careerStartTapped,
+                            ),
+                    )
+                careerLaunchInitiated = updatedLatch.careerLaunchInitiated
+                newCareerLaunched = updatedLatch.newCareerLaunched
+                careerLaunchScreenSeen = updatedLatch.careerLaunchScreenSeen
+                careerStartTapped = updatedLatch.careerStartTapped
             } else {
                 if (betweenRunRecovery.downloadingData(SystemClock.elapsedRealtime())) {
                     waitOutDataDownload()
