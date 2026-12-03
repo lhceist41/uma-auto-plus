@@ -70,6 +70,12 @@ class PostCareerScreenProbeFixtureTest {
         assertFalse(matchesCutIn("postcareer", "event_points_rewards_summary")) {
             "event_points_rewards_summary must not be misread as the Skill Evolution cut-in."
         }
+        assertFalse(matches("postcareer", "quit_game_dialog")) {
+            "quit_game_dialog must not be misread as the event-rewards summary."
+        }
+        assertFalse(matchesCutIn("postcareer", "quit_game_dialog")) {
+            "quit_game_dialog must not be misread as the Skill Evolution cut-in."
+        }
     }
 
     @Test

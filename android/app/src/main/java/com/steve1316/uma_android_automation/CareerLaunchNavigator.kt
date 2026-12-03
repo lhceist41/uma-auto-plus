@@ -347,18 +347,27 @@ internal fun postEvolutionCutInStep(stillCutIn: Boolean): PostEvolutionCutInStep
     if (stillCutIn) PostEvolutionCutInStep.TAP else PostEvolutionCutInStep.SKIP_ALREADY_GONE
 
 /**
- * Matches OCR text from the game's "quit the game?" confirmation dialog (typically titled
- * "Confirmation" or "Quit Game" with body asking to quit/exit/close the game or app).
+ * Matches OCR text from the game's close/quit confirmation dialog (Global 1.36.0 header
+ * "Confirm Application Close" / body "Close application?", as well as quit/exit/close game/app
+ * variants in either word order).
  */
 internal fun isQuitGameDialogText(text: String?): Boolean {
     if (text.isNullOrBlank()) return false
     val clean = text.lowercase().replace(Regex("[^a-z\\s]"), " ").replace(Regex("\\s+"), " ").trim()
     if (clean.isEmpty()) return false
-    if (Regex("\\b(quit|exit|close)\\b(?:\\s+\\w+){0,3}\\s+\\b(game|app|application)\\b").containsMatchIn(clean)) {
+    if (Regex("\\b(quit|exit|close)\\b(?:\\s+\\w+){0,3}\\s+\\b(game|app|application)\\b").containsMatchIn(clean) ||
+        Regex("\\b(game|app|application)\\b(?:\\s+\\w+){0,2}\\s+\\b(quit|exit|close)\\b").containsMatchIn(clean)
+    ) {
         return true
     }
     val compact = clean.replace(" ", "")
-    return compact.contains("quitthegame") || compact.contains("quitgame") || compact.contains("exitthegame") || compact.contains("exitgame")
+    return compact.contains("quitthegame") ||
+        compact.contains("quitgame") ||
+        compact.contains("exitthegame") ||
+        compact.contains("exitgame") ||
+        compact.contains("closeapplication") ||
+        compact.contains("applicationclose") ||
+        compact.contains("closeapp")
 }
 
 /**

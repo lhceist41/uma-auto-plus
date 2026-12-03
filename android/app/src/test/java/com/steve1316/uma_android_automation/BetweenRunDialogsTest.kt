@@ -29,6 +29,7 @@ import com.steve1316.uma_android_automation.components.DialogPurchaseCarats
 import com.steve1316.uma_android_automation.components.DialogSessionError
 import com.steve1316.uma_android_automation.components.DialogSessionVerificationError
 import com.steve1316.uma_android_automation.components.DialogUtils
+import com.steve1316.uma_android_automation.utils.FixturePng
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -642,6 +643,10 @@ class BetweenRunDialogsTest {
         @Test
         fun `recognizes quit-game wording and rejects real post-run results text`() {
             for (quitText in listOf(
+                "Confirm Application Close\nClose application?",
+                "Close application?",
+                "Confirm Application Close",
+                "Closeapplication?",
                 "Quit the game?",
                 "Confirmation\nDo you want to quit the game?",
                 "Are you sure you want to quit the game?",
@@ -652,6 +657,9 @@ class BetweenRunDialogsTest {
                 "Quit\nthe game?",
             )) {
                 assertTrue(isQuitGameDialogText(quitText), "expected quit dialog match for: $quitText")
+            }
+            for (dialog in DialogObjects.items) {
+                assertFalse(isQuitGameDialogText(dialog.title), "must not collide with registered dialog title: ${dialog.title}")
             }
             for (otherText in listOf(
                 "Results",
@@ -739,6 +747,82 @@ class BetweenRunDialogsTest {
             val guardIdx = postRunHandler.indexOf("isQuitGameDialogText(readQuitDialogText(bitmap))")
             val okClickIdx = postRunHandler.indexOf("ButtonOk.click(iu, sourceBitmap = bitmap)")
             assertTrue(guardIdx in 0 until okClickIdx, "handlePostRunResults must guard against quit dialog before clicking OK")
+        }
+
+        @Test
+        fun `real quit dialog fixture text sits inside the OCR band and classifies as QUIT_GAME_DIALOG`() {
+            val stream =
+                requireNotNull(javaClass.getResourceAsStream("/fixtures/postcareer/quit_game_dialog.png")) {
+                    "missing fixture postcareer/quit_game_dialog.png"
+                }
+            val img = stream.use { FixturePng.read(it) }
+            assertEquals(1080, img.width)
+            assertEquals(1920, img.height)
+
+            // Verify readQuitDialogText's OCR band (x: 10%-90%, y: 25%-62%) covers both the green
+            // "Confirm Application Close" header bar and the brown "Close application?" body text,
+            // while staying cleanly above the Cancel/OK buttons.
+            val readFn = body(navigator, "private fun readQuitDialogText(")
+            assertTrue(readFn.contains("(bitmap.width * 0.10).toInt()"))
+            assertTrue(readFn.contains("(bitmap.height * 0.25).toInt()"))
+            assertTrue(readFn.contains("(bitmap.width * 0.80).toInt()"))
+            assertTrue(readFn.contains("(bitmap.height * 0.37).toInt()"))
+
+            val bandX0 = (img.width * 0.10).toInt()
+            val bandX1 = bandX0 + (img.width * 0.80).toInt()
+            val bandY0 = (img.height * 0.25).toInt()
+            val bandY1 = bandY0 + (img.height * 0.37).toInt()
+
+            // Scan a wider region than the OCR band so containment assertions are genuinely falsifiable.
+            var headerMinY = img.height
+            var headerMaxY = 0
+            for (y in 400..750) {
+                var greenPx = 0
+                for (x in 50 until 1030 step 10) {
+                    val rgb = img.getRGB(x, y)
+                    val r = (rgb shr 16) and 0xFF
+                    val g = (rgb shr 8) and 0xFF
+                    val b = rgb and 0xFF
+                    if (g > 160 && g > r + 30 && g > b + 80) greenPx++
+                }
+                if (greenPx > 40) {
+                    if (y < headerMinY) headerMinY = y
+                    if (y > headerMaxY) headerMaxY = y
+                }
+            }
+            assertTrue(headerMaxY - headerMinY >= 50, "green dialog header must be detected ($headerMinY..$headerMaxY)")
+            assertTrue(headerMinY >= bandY0 && headerMaxY < bandY1, "green dialog header ($headerMinY..$headerMaxY) must sit inside OCR band ($bandY0..$bandY1)")
+
+            var bodyMinX = img.width
+            var bodyMaxX = 0
+            var bodyMinY = img.height
+            var bodyMaxY = 0
+            for (y in 680 until 1185) {
+                for (x in 40 until 1040) {
+                    val rgb = img.getRGB(x, y)
+                    val r = (rgb shr 16) and 0xFF
+                    val g = (rgb shr 8) and 0xFF
+                    val b = rgb and 0xFF
+                    if (r in 80..160 && g in 40..100 && b < 50) {
+                        if (x < bodyMinX) bodyMinX = x
+                        if (x > bodyMaxX) bodyMaxX = x
+                        if (y < bodyMinY) bodyMinY = y
+                        if (y > bodyMaxY) bodyMaxY = y
+                    }
+                }
+            }
+            assertTrue(bodyMinX in bandX0 until bodyMaxX && bodyMaxX < bandX1, "body text X ($bodyMinX..$bodyMaxX) must sit inside OCR band ($bandX0..$bandX1)")
+            assertTrue(bodyMinY in bandY0 until bodyMaxY && bodyMaxY < bandY1, "body text Y ($bodyMinY..$bodyMaxY) must sit inside OCR band ($bandY0..$bandY1)")
+
+            // Real Cancel/OK dialog wording (full OCR, body alone, and header alone) must always
+            // classify as QUIT_GAME_DIALOG and never POST_RUN_RESULTS.
+            for (ocr in listOf("Confirm Application Close\nClose application?", "Close application?", "Confirm Application Close")) {
+                assertEquals(
+                    CareerLaunchNavigator.LaunchScreenState.QUIT_GAME_DIALOG,
+                    classifyPostRunOrQuitState(hasNext = false, hasOk = true, hasCancel = true, hasOtherAdvanceButton = false) { ocr },
+                    "real quit dialog OCR '$ocr' must classify as QUIT_GAME_DIALOG",
+                )
+            }
         }
     }
 }

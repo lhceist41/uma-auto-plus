@@ -9,6 +9,7 @@ Ground truth for the pixel probes in `utils/PostCareerScreenProbes.kt`.
 | event_points_rewards_summary.png | The event-period "REWARDS" points summary: big teal "REWARDS" title, the running event logo, two full-width lime section-header bars ("Event Points obtained" and "Progress"), the points tally, and the event-story progress row. A full-screen tap-to-advance overlay with no Next/OK/Close/Confirm button. |
 | skill_evolution_cutin_now.png | The post-career "EVOLVED! <skill>" cut-in after confirming Skill Evolution: pink radiant backdrop, angled yellow "EVOLVED!" badge, tilted pink skill banner ("Entrance of the Centurial Overlord!"), and the pulsing "TAP" prompt faded out. |
 | skill_evolution_cutin_tap.png | The same post-career "EVOLVED! <skill>" cut-in captured moments later with the bottom "TAP" prompt visible. |
+| quit_game_dialog.png | The game's "Confirm Application Close" dialog ("Close application?" with Cancel and OK buttons) opened by Back on Home; used to verify OCR band coverage and ensure post-career probes ignore it. |
 
 ## Sources and color space
 
@@ -35,5 +36,13 @@ Both frames are direct 1080x1920 `adb screencap` PNG captures in true RGB taken 
 halted with five straight UNKNOWNs after confirming Skill Evolution on game 1.36.0. No channel
 conversion or editing was applied.
 
-No personally identifying information is present on these screens: no player name and no trainer
-name, only post-career game UI and characters, so no cropping or redaction was needed.
+### `quit_game_dialog.png`
+
+Direct 1080x1920 `adb screencap` PNG capture in true RGB of the Global game 1.36.0 close-app
+confirmation dialog opened by a single Back press on Home, with the top-left Team Rank badge
+blanked out. Title reads "Confirm Application Close", body reads "Close application?", with Cancel
+(left) and OK (right) buttons below the OCR band.
+
+No personally identifying information is present on these screens: the post-career event-rewards
+and skill-evolution captures carry only game UI and characters (no cropping or redaction needed),
+and `quit_game_dialog.png` has the top-left Team Rank badge blanked out.
