@@ -17,7 +17,9 @@ class TrainingSelectionProbeFixtureTest {
     private val positives =
         listOf("trainingselection" to "training_selection", "trainingselection" to "training_selection_other_training") +
             listOf("training_guts_before", "training_panel_gain_row3_bg", "training_panel_gain_single_digit", "training_panel_rainbow", "training_panel_vi_gain", "training_panel_hidden")
-                .map { "grandconcert" to it }
+                .map { "grandconcert" to it } +
+            listOf("training_all_three_colors", "training_seven_slots_preview", "training_summer_x2", "training_wit_x2")
+                .map { "grandmasters" to it }
 
     private fun image(dir: String, name: String): FixturePng {
         val stream = requireNotNull(javaClass.getResourceAsStream("/fixtures/$dir/$name.png")) { "missing fixture $dir/$name.png" }
