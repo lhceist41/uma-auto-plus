@@ -226,20 +226,26 @@ fun predictWisdomColor(slots: List<GoddessColor?>): GoddessColor? {
     return if (rightCount > leftCount) rightRow2 else leftRow2
 }
 
+private fun gmScaledCount(baseAt1080: Int, width: Int): Int {
+    val scale = width / 1080.0
+    return (baseAt1080 * scale * scale).toInt().coerceAtLeast(1)
+}
+
 /** Reads the 8 slots of the left Fragments sidebar (null for empty or unreadable slots). */
 fun readGrandmastersFragmentSlots(sampler: SparkPixelSampler, width: Int, height: Int): List<GoddessColor?> {
     if (width < 720 || height < 1280) return List(8) { null }
+    val minHits = gmScaledCount(120, width)
     return GrandmastersGeometry.SIDEBAR_SLOT_BOXES.map { box ->
         val x0 = gmScaleX(box[0], width)
         val y0 = gmScaleY(box[1], ScreenBand.MIDDLE, width, height)
         val x1 = gmScaleX(box[2], width)
         val y1 = gmScaleY(box[3], ScreenBand.MIDDLE, width, height)
         val (r, b, y) = countGoddessHsv(sampler, x0, y0, x1, y1, step = 2)
-        dominantGoddessColor(r, b, y, minCount = 120)
+        dominantGoddessColor(r, b, y, minCount = minHits)
     }
 }
 
-private fun classifyBadgeStatIcon(sampler: SparkPixelSampler, x0: Int, y0: Int, x1: Int, y1: Int): FragmentStat? {
+private fun classifyBadgeStatIcon(sampler: SparkPixelSampler, x0: Int, y0: Int, x1: Int, y1: Int, width: Int): FragmentStat? {
     val w = x1 - x0
     val h = y1 - y0
     if (w < 8 || h < 8) return null
@@ -266,7 +272,7 @@ private fun classifyBadgeStatIcon(sampler: SparkPixelSampler, x0: Int, y0: Int, 
             }
         }
     }
-    if (whiteCount < 20 || maxX - minX < 4 || maxY - minY < 4) return null
+    if (whiteCount < gmScaledCount(20, width) || maxX - minX < 4 || maxY - minY < 4) return null
     val bw = maxX - minX + 1
     val bh = maxY - minY + 1
     val sampled = FloatArray(144)
@@ -378,7 +384,7 @@ fun readGrandmastersTrainingFragments(
         val y0 = gmScaleY(by0Raw, ScreenBand.BOTTOM, width, height)
         val y1 = gmScaleY(by1Raw, ScreenBand.BOTTOM, width, height)
         val (r, b, y) = countGoddessHsv(sampler, x0, y0, x1, y1, step = 2)
-        val color = dominantGoddessColor(r, b, y, minCount = if (isSelected) 160 else 250)
+        val color = dominantGoddessColor(r, b, y, minCount = gmScaledCount(if (isSelected) 160 else 250, width))
         if (color == null) {
             out[statName] = null
         } else {
@@ -392,6 +398,7 @@ fun readGrandmastersTrainingFragments(
                         gmScaleY(1524, ScreenBand.BOTTOM, width, height),
                         gmScaleX(bx0Raw + 54, width),
                         gmScaleY(1564, ScreenBand.BOTTOM, width, height),
+                        width,
                     )
                 }
             val isDouble =
@@ -435,7 +442,7 @@ fun grandmastersWisdomReadyOnMain(sampler: SparkPixelSampler, width: Int, height
             gmScaleX(785, width),
             gmScaleY(1640, ScreenBand.BOTTOM, width, height),
         )
-    return hits >= 1000
+    return hits >= gmScaledCount(1000, width)
 }
 
 /** True when the magenta "Wisdom Ready" pill is lit above the right-side Tree button on a race-day main screen. */
@@ -449,7 +456,7 @@ fun grandmastersWisdomReadyOnRaceDay(sampler: SparkPixelSampler, width: Int, hei
             gmScaleX(1005, width),
             gmScaleY(1570, ScreenBand.BOTTOM, width, height),
         )
-    return hits >= 1000
+    return hits >= gmScaledCount(1000, width)
 }
 
 private fun isGmDialogGreen(r: Int, g: Int, b: Int): Boolean = g >= 180 && g - r >= 40 && g - b >= 120
@@ -485,7 +492,7 @@ fun readGrandmastersWisdomAcquiredColor(sampler: SparkPixelSampler, width: Int, 
             gmScaleY(1010, ScreenBand.DIALOG, width, height),
             step = 3,
         )
-    return dominantGoddessColor(r, b, y, minCount = 1200)
+    return dominantGoddessColor(r, b, y, minCount = gmScaledCount(1200, width))
 }
 
 /** True when the full-screen Insight Tree modal is open. */
@@ -519,7 +526,7 @@ fun readGrandmastersInsightTreeWisdomColor(sampler: SparkPixelSampler, width: In
             gmScaleY(700, ScreenBand.TOP, width, height),
             step = 3,
         )
-    return dominantGoddessColor(r, b, y, minCount = 500)
+    return dominantGoddessColor(r, b, y, minCount = gmScaledCount(500, width))
 }
 
 /** True when the Absorb Confirmation dialog is open over the Insight Tree. */
@@ -582,7 +589,7 @@ fun grandmastersViewResultsLocked(sampler: SparkPixelSampler, width: Int, height
             if (r >= 210 && g >= 160 && b <= 90) goldCount++
         }
     }
-    return goldCount >= 6
+    return goldCount >= gmScaledCount(6, width)
 }
 
 /**
@@ -630,8 +637,8 @@ fun grandmastersThoseWhoRanBeforeCharmedRows(sampler: SparkPixelSampler, width: 
                 if (mx > 40 && (mx - mn) * 255 / mx >= 60) saturated++
             }
         }
-        // Charmed row carries a bright oval emblem (~1050+ sampled pixels); uncharmed text-only rows read ~240.
-        if (saturated >= 500) charmed.add(idx)
+        // Charmed row carries a bright oval emblem (~1050+ sampled pixels at 1080p); uncharmed text-only rows read ~240.
+        if (saturated >= gmScaledCount(500, width)) charmed.add(idx)
     }
     return charmed
 }

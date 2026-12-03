@@ -1,5 +1,9 @@
 package com.steve1316.uma_android_automation.bot
 
+import com.steve1316.uma_android_automation.bot.campaigns.Grandmasters
+import com.steve1316.uma_android_automation.components.DialogInterface
+import com.steve1316.uma_android_automation.components.DialogSongAcquired
+import com.steve1316.uma_android_automation.components.DialogUtils
 import com.steve1316.uma_android_automation.types.GameDate
 import com.steve1316.uma_android_automation.utils.FixturePng
 import com.steve1316.uma_android_automation.utils.GrandmastersTryAgainAction
@@ -12,11 +16,13 @@ import com.steve1316.uma_android_automation.utils.grandmastersViewResultsLocked
 import com.steve1316.uma_android_automation.utils.selectThoseWhoRanBeforeOption
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import java.io.File
 
 @DisplayName("Grandmasters turn loop, special races, finale, and Try Again handling")
 class GrandmastersTurnLoopTest {
@@ -246,6 +252,75 @@ class GrandmastersTurnLoopTest {
                     raceRetriesRemaining = 0,
                     maxRetriesPerRace = 1,
                 ),
+            )
+        }
+    }
+
+    @Nested
+    @DisplayName("Infirmary brightness, special race routing, and Wisdom Acquired dialog")
+    inner class TurnSafetyGuards {
+        private fun findAssetFile(relativePath: String): File {
+            var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+            repeat(8) {
+                val candidate =
+                    listOf(
+                        File(dir, "android/app/src/main/assets/$relativePath"),
+                        File(dir, "app/src/main/assets/$relativePath"),
+                        File(dir, "src/main/assets/$relativePath"),
+                    ).firstOrNull { it.isFile }
+                if (candidate != null) return candidate
+                dir = dir?.parentFile
+            }
+            error("asset not found: $relativePath")
+        }
+
+        private fun meanLuminance(png: FixturePng, x0: Int, y0: Int, x1: Int, y1: Int): Double {
+            var sum = 0.0
+            var count = 0
+            for (y in y0 until y1) {
+                for (x in x0 until x1) {
+                    val argb = png.getRGB(x, y)
+                    val r = ((argb ushr 16) and 0xFF) / 255.0
+                    val g = ((argb ushr 8) and 0xFF) / 255.0
+                    val b = (argb and 0xFF) / 255.0
+                    sum += 0.299 * r + 0.587 * g + 0.114 * b
+                    count++
+                }
+            }
+            return sum / count
+        }
+
+        @Test
+        fun `infirmary_grandmasters template has enabled brightness so healthy main screen reads disabled`() {
+            val tmpl = findAssetFile("images/components/button/infirmary_grandmasters.png").inputStream().use { FixturePng.read(it) }
+            val main = loadFixture("grandmasters", "main_turn_predebut")
+            val tmplLum = meanLuminance(tmpl, 0, 0, tmpl.width, tmpl.height)
+            val disabledCropLum = meanLuminance(main, 90, 1734, 235, 1770)
+            assertTrue(tmplLum >= 0.65, "Enabled infirmary template luminance must be >= 0.65, got $tmplLum")
+            assertTrue(
+                disabledCropLum < tmplLum - 0.15,
+                "Disabled Infirmary crop ($disabledCropLum) must be well below template ($tmplLum) so checkDisabled() returns true",
+            )
+        }
+
+        @Test
+        fun `Wisdom Acquired dialog title never collides with Song Acquired`() {
+            assertEquals("Wisdom Acquired!", DialogUtils.matchDialogTitle("Wisdom Acquired!"))
+            assertEquals("Wisdom Acquired!", DialogUtils.matchDialogTitle("Wisdom Acquired"))
+            assertNotEquals(DialogSongAcquired.title, DialogUtils.matchDialogTitle("Wisdom Acquired!"))
+            assertEquals(DialogSongAcquired.title, DialogUtils.matchDialogTitle("Song Acquired"))
+        }
+
+        @Test
+        fun `Grandmasters overrides mandatory race prep bypass, main screen entry, and dialog handling`() {
+            // Special races (GR/WBC/SWBC) show IconRaceDayRibbon and must bypass Campaign.checkMandatoryRacePrepScreen.
+            assertEquals(Grandmasters::class.java, Grandmasters::class.java.getDeclaredMethod("checkMandatoryRacePrepScreen").declaringClass)
+            // Normal-turn Wisdom absorb must run in onMainScreenEntry (after date/energy updates), not onBeforeMainScreenUpdate.
+            assertEquals(Grandmasters::class.java, Grandmasters::class.java.getDeclaredMethod("onMainScreenEntry").declaringClass)
+            // Wisdom Acquired! dialog must be handled by Grandmasters.handleDialogs before generic fallbacks.
+            assertEquals(
+                Grandmasters::class.java,
+                Grandmasters::class.java.getDeclaredMethod("handleDialogs", DialogInterface::class.java, Map::class.java).declaringClass,
             )
         }
     }

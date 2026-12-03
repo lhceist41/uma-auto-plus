@@ -484,6 +484,15 @@ class GameDate {
                 } else {
                     MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not parse Trackblazer finale round. Defaulting to turn 73.")
                 }
+            } else if (GrandmastersScenario.matches(scenario)) {
+                if (read.exact) {
+                    when (read.day) {
+                        in 73..77 -> MessageLog.i(TAG, "[DATE] Grandmasters Phase (Turn ${read.day}).")
+                        78 -> MessageLog.i(TAG, "[DATE] Grandmasters Finale (Turn 78).")
+                    }
+                } else {
+                    MessageLog.w(TAG, "[WARN] getFinalsDay:: Could not determine Grandmasters finale turn. Defaulting to turn 73.")
+                }
             } else {
                 if (read.exact) {
                     when (read.day) {

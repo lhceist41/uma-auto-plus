@@ -3614,9 +3614,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         campaign.checkConfiguredTurnStops(dateReadFresh = raceListDateRead)
 
         // For Finale races, manually set the grade and fans.
-        if (campaign.date.bIsFinaleSeason && (campaign.date.day == 73 || campaign.date.day == 74 || campaign.date.day == 75)) {
+        if (campaign.date.bIsFinaleSeason && (campaign.date.day in 73..75 || GrandmastersScenario.matches(game.scenario))) {
             lastRaceGrade = RaceGrade.FINALE
-            lastRaceFans = if (campaign.date.day == 75) 30000 else 10000
+            lastRaceFans = if (campaign.date.day >= 75) 30000 else 10000
         }
 
         // OCR the mandatory race name so lastRaceGrade is known; without it the alarm-clock policies (G1Only / G1AndFinale) silently decline on the races where they matter most.

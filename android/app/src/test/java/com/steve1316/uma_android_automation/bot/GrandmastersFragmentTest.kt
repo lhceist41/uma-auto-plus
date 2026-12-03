@@ -134,24 +134,24 @@ class GrandmastersFragmentTest {
         @Test
         fun `detects x2 markers on both unselected and selected training facilities without false positives on Guts`() {
             val witX2 = loadFixture("grandmasters", "training_wit_x2")
-            val r145 = readGrandmastersTrainingFragments(sampler(witX2), witX2.width, witX2.height, selectedIndex = 0)
-            assertEquals(false, r145[StatName.STAMINA]?.isDouble)
-            assertEquals(false, r145[StatName.POWER]?.isDouble)
-            assertEquals(false, r145[StatName.GUTS]?.isDouble)
-            assertEquals(true, r145[StatName.WIT]?.isDouble)
-            assertEquals(GoddessColor.RED, r145[StatName.WIT]?.color)
-            assertEquals(FragmentStat.SKILL_POINTS, r145[StatName.WIT]?.stat)
+            val witReads = readGrandmastersTrainingFragments(sampler(witX2), witX2.width, witX2.height, selectedIndex = 0)
+            assertEquals(false, witReads[StatName.STAMINA]?.isDouble)
+            assertEquals(false, witReads[StatName.POWER]?.isDouble)
+            assertEquals(false, witReads[StatName.GUTS]?.isDouble)
+            assertEquals(true, witReads[StatName.WIT]?.isDouble)
+            assertEquals(GoddessColor.RED, witReads[StatName.WIT]?.color)
+            assertEquals(FragmentStat.SKILL_POINTS, witReads[StatName.WIT]?.stat)
 
             val summerX2 = loadFixture("grandmasters", "training_summer_x2")
-            val r175 = readGrandmastersTrainingFragments(sampler(summerX2), summerX2.width, summerX2.height, selectedIndex = 0)
-            assertEquals(true, r175[StatName.SPEED]?.isDouble)
-            assertEquals(GoddessColor.RED, r175[StatName.SPEED]?.color)
-            assertEquals(false, r175[StatName.STAMINA]?.isDouble)
-            assertEquals(GoddessColor.BLUE, r175[StatName.STAMINA]?.color)
-            assertEquals(FragmentStat.WIT, r175[StatName.STAMINA]?.stat)
-            assertEquals(false, r175[StatName.GUTS]?.isDouble)
-            assertEquals(true, r175[StatName.WIT]?.isDouble)
-            assertEquals(GoddessColor.RED, r175[StatName.WIT]?.color)
+            val summerReads = readGrandmastersTrainingFragments(sampler(summerX2), summerX2.width, summerX2.height, selectedIndex = 0)
+            assertEquals(true, summerReads[StatName.SPEED]?.isDouble)
+            assertEquals(GoddessColor.RED, summerReads[StatName.SPEED]?.color)
+            assertEquals(false, summerReads[StatName.STAMINA]?.isDouble)
+            assertEquals(GoddessColor.BLUE, summerReads[StatName.STAMINA]?.color)
+            assertEquals(FragmentStat.WIT, summerReads[StatName.STAMINA]?.stat)
+            assertEquals(false, summerReads[StatName.GUTS]?.isDouble)
+            assertEquals(true, summerReads[StatName.WIT]?.isDouble)
+            assertEquals(GoddessColor.RED, summerReads[StatName.WIT]?.color)
         }
 
         @Test
@@ -336,6 +336,60 @@ class GrandmastersFragmentTest {
                 )
             assertEquals(GrandmastersAbsorbDecision.HOLD, verdict.decision)
             assertTrue(verdict.logLine.contains("[GRANDMASTERS]"))
+        }
+
+        @Test
+        fun `absorbs Red on Late Dec scenario-race turns even without a goal race that turn`() {
+            for (day in listOf(24, 48, 72)) {
+                val verdict =
+                    GrandmastersAbsorbPolicy.decide(
+                        GrandmastersAbsorbInput(
+                            readyColor = GoddessColor.RED,
+                            slotsFilled = 8,
+                            day = day,
+                            energyPercent = 65,
+                            isRaceDayMain = false,
+                        ),
+                    )
+                assertEquals(GrandmastersAbsorbDecision.ABSORB, verdict.decision, "Red must absorb on turn $day before standalone special race")
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("720x1280 scaled resolution parity")
+    inner class ScaledResolution {
+        private fun scaled720(png: FixturePng): SparkPixelSampler =
+            SparkPixelSampler { x, y ->
+                val sx = (x * png.width / 720).coerceIn(0, png.width - 1)
+                val sy = (y * png.height / 1280).coerceIn(0, png.height - 1)
+                png.getRGB(sx, sy)
+            }
+
+        @Test
+        fun `fragment slots, training badges, Wisdom Ready, Wisdom Acquired, and Insight Tree work at 720x1280`() {
+            val readyMain = loadFixture("grandmasters", "main_wisdom_ready_8slots")
+            val slots720 = readGrandmastersFragmentSlots(scaled720(readyMain), 720, 1280)
+            assertEquals(GoddessColor.BLUE, predictWisdomColor(slots720), "720p slots: $slots720")
+            assertTrue(grandmastersWisdomReadyOnMain(scaled720(readyMain), 720, 1280))
+
+            val readyRace = loadFixture("grandmasters", "main_raceday_wisdom_ready")
+            assertTrue(grandmastersWisdomReadyOnRaceDay(scaled720(readyRace), 720, 1280))
+
+            val acquiredRed = loadFixture("grandmasters", "wisdom_acquired_red")
+            assertTrue(grandmastersWisdomAcquiredDialogPresent(scaled720(acquiredRed), 720, 1280))
+            assertEquals(GoddessColor.RED, readGrandmastersWisdomAcquiredColor(scaled720(acquiredRed), 720, 1280))
+
+            val yellowTree = loadFixture("grandmasters", "insight_tree_yellow_learnable")
+            assertEquals(GoddessColor.YELLOW, readGrandmastersInsightTreeWisdomColor(scaled720(yellowTree), 720, 1280))
+
+            val training = loadFixture("grandmasters", "training_all_three_colors")
+            val reads720 = readGrandmastersTrainingFragments(scaled720(training), 720, 1280, selectedIndex = 2)
+            assertEquals(GoddessColor.BLUE, reads720[StatName.SPEED]?.color)
+            assertEquals(GoddessColor.RED, reads720[StatName.STAMINA]?.color)
+            assertEquals(GoddessColor.BLUE, reads720[StatName.POWER]?.color)
+            assertEquals(GoddessColor.YELLOW, reads720[StatName.GUTS]?.color)
+            assertEquals(GoddessColor.RED, reads720[StatName.WIT]?.color)
         }
     }
 }

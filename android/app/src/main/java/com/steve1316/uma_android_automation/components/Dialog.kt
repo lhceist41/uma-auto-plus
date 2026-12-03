@@ -568,6 +568,7 @@ object DialogObjects {
             DialogUnlockRequirements,
             DialogUnmetRequirements,
             DialogViewStory,
+            DialogWisdomAcquired,
         )
 
     /** Mapping of each [DialogInterface]'s name to the interface object. */
@@ -2006,5 +2007,18 @@ object DialogTrainingItems : DialogInterface {
         listOf(
             ButtonClose,
             ButtonConfirmUse,
+        )
+}
+
+/** Career (Grandmasters) */
+object DialogWisdomAcquired : DialogInterface {
+    override val name: String = "wisdom_acquired"
+    override val title: String = "Wisdom Acquired!"
+    override val closeButton: BaseComponentInterface = ButtonClose
+    override val okButton: BaseComponentInterface = ButtonConfirm
+    override val buttons: List<BaseComponentInterface> =
+        listOf(
+            ButtonClose,
+            ButtonConfirm,
         )
 }

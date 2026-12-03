@@ -53,13 +53,16 @@ object GrandmastersAbsorbPolicy {
                         input.isRaceDayMain || input.isGmFinaleRaceDay -> GrandmastersAbsorbDecision.HOLD to "blue_yellow_hold_race_day"
                         else -> GrandmastersAbsorbDecision.ABSORB to "blue_yellow_absorb_ready"
                     }
-                GoddessColor.RED ->
+                GoddessColor.RED -> {
+                    val turnsToRace = turnsUntilNextSpecialRace(input.day)
                     when {
                         input.isRaceDayMain || input.isGmFinaleRaceDay -> GrandmastersAbsorbDecision.ABSORB to "red_absorb_on_race_day"
-                        (turnsUntilNextSpecialRace(input.day) ?: Int.MAX_VALUE) in 0..RED_RACE_HOLD_WINDOW ->
+                        turnsToRace == 0 -> GrandmastersAbsorbDecision.ABSORB to "red_absorb_on_scenario_race_turn"
+                        turnsToRace != null && turnsToRace in 1..RED_RACE_HOLD_WINDOW ->
                             GrandmastersAbsorbDecision.HOLD to "red_hold_for_scenario_race"
                         else -> GrandmastersAbsorbDecision.ABSORB to "red_absorb_outside_hold_window"
                     }
+                }
             }
         val colorLabel = input.readyColor?.let { "${it.name}(${it.displayName})" } ?: "UNKNOWN"
         val logLine =

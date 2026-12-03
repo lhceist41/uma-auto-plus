@@ -15,8 +15,8 @@ import com.steve1316.uma_android_automation.components.ButtonNext
 import com.steve1316.uma_android_automation.components.ButtonRace
 import com.steve1316.uma_android_automation.components.ButtonTryAgain
 import com.steve1316.uma_android_automation.components.DialogInterface
+import com.steve1316.uma_android_automation.components.DialogUtils
 import com.steve1316.uma_android_automation.components.IconOneFreePerDayTooltip
-import com.steve1316.uma_android_automation.utils.GoddessColor
 import com.steve1316.uma_android_automation.utils.GrandmastersGeometry
 import com.steve1316.uma_android_automation.utils.GrandmastersTryAgainAction
 import com.steve1316.uma_android_automation.utils.ScreenBand
@@ -33,7 +33,6 @@ import com.steve1316.uma_android_automation.utils.grandmastersWisdomReadyOnRaceD
 import com.steve1316.uma_android_automation.utils.predictWisdomColor
 import com.steve1316.uma_android_automation.utils.readGrandmastersFragmentSlots
 import com.steve1316.uma_android_automation.utils.readGrandmastersInsightTreeWisdomColor
-import com.steve1316.uma_android_automation.utils.readGrandmastersWisdomAcquiredColor
 
 /**
  * Grandmasters scenario ("Grandmasters: Legacies Immortal"): extends the shared [Campaign] loop
@@ -50,11 +49,37 @@ class Grandmasters(game: Game) : Campaign(game) {
     /** Turn on which a held Wisdom was already checked so the bot does not reopen the Tree repeatedly. */
     private var lastWisdomHeldDay: Int = -1
 
+    override fun checkMandatoryRacePrepScreen(): Boolean {
+        val bitmap = game.imageUtils.getSourceBitmap()
+        val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
+        // GR, WBC, and SWBC display IconRaceDayRibbon on a standalone screen with no Race List;
+        // bypass Campaign's mandatory race prep so checkCampaignSpecificConditions() runs runSpecialRace().
+        if (grandmastersSpecialRaceMainPresent(sampler, bitmap.width, bitmap.height)) {
+            return false
+        }
+        return super.checkMandatoryRacePrepScreen()
+    }
+
+    override fun handleDialogs(dialog: DialogInterface?, args: Map<String, Any>): DialogHandlerResult {
+        val resolved = dialog ?: DialogUtils.getDialog(game.imageUtils)
+        if (resolved?.name == "wisdom_acquired") {
+            MessageLog.i(TAG, "[GRANDMASTERS] Closed \"Wisdom Acquired!\" dialog; deferring absorb decision to main screen.")
+            resolved.close(game.imageUtils)
+            game.wait(1.0, skipWaitingForLoading = true)
+            return DialogHandlerResult.Handled(resolved)
+        }
+        return super.handleDialogs(resolved, args)
+    }
+
     override fun checkCampaignSpecificConditions(): Boolean {
         val bitmap = game.imageUtils.getSourceBitmap()
         val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
         if (grandmastersWisdomAcquiredDialogPresent(sampler, bitmap.width, bitmap.height)) {
-            return handleWisdomAcquiredDialog(sampler, bitmap.width, bitmap.height)
+            // Pixel-probe fallback when dialog OCR misses "Wisdom Acquired!": close so main screen runs with fresh state.
+            MessageLog.i(TAG, "[GRANDMASTERS] Closed \"Wisdom Acquired!\" dialog via pixel fallback; deferring absorb decision to main screen.")
+            tapMapped(GrandmastersGeometry.WISDOM_DIALOG_CLOSE_X, GrandmastersGeometry.WISDOM_DIALOG_BUTTON_Y, ScreenBand.DIALOG, bitmap.width, bitmap.height)
+            game.wait(1.0, skipWaitingForLoading = true)
+            return true
         }
         if (grandmastersSpecialRaceMainPresent(sampler, bitmap.width, bitmap.height)) {
             return runSpecialRace(bitmap.width, bitmap.height)
@@ -62,7 +87,7 @@ class Grandmasters(game: Game) : Campaign(game) {
         return false
     }
 
-    override fun onBeforeMainScreenUpdate() {
+    override fun onMainScreenEntry() {
         val bitmap = game.imageUtils.getSourceBitmap()
         val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
         if (!grandmastersWisdomReadyOnMain(sampler, bitmap.width, bitmap.height)) return
@@ -72,6 +97,7 @@ class Grandmasters(game: Game) : Campaign(game) {
         val slots = readGrandmastersFragmentSlots(sampler, bitmap.width, bitmap.height)
         val predicted = predictWisdomColor(slots)
         val restingTurn = trainee.energy in 0 until REST_ENERGY_THRESHOLD
+        val isRaceDay = cachedMandatoryRaceDay || cachedScheduledRaceDay
         val verdict =
             GrandmastersAbsorbPolicy.decide(
                 GrandmastersAbsorbInput(
@@ -79,16 +105,20 @@ class Grandmasters(game: Game) : Campaign(game) {
                     slotsFilled = slots.count { it != null },
                     day = day,
                     energyPercent = trainee.energy,
-                    isRaceDayMain = false,
+                    isRaceDayMain = isRaceDay,
                     isRestingOrInfirmaryTurn = restingTurn,
-                    isGmFinaleRaceDay = false,
+                    isGmFinaleRaceDay = date.bIsFinaleSeason && isRaceDay,
                 ),
             )
         MessageLog.i(TAG, verdict.logLine)
         if (verdict.decision == GrandmastersAbsorbDecision.ABSORB) {
             tapMapped(GrandmastersGeometry.TREE_BUTTON_NORMAL_X, GrandmastersGeometry.TREE_BUTTON_NORMAL_Y, ScreenBand.BOTTOM, bitmap.width, bitmap.height)
             game.wait(1.2, skipWaitingForLoading = true)
-            absorbFromOpenInsightTree()
+            if (absorbFromOpenInsightTree()) {
+                // Darley's Wisdom restores energy and mood; refresh before decideNextAction() picks Rest vs Train.
+                trainee.updateEnergy(game.imageUtils)
+                trainee.updateMood(game.imageUtils)
+            }
         } else if (day > 0) {
             lastWisdomHeldDay = day
         }
@@ -158,35 +188,6 @@ class Grandmasters(game: Game) : Campaign(game) {
         }
     }
 
-    private fun handleWisdomAcquiredDialog(sampler: SparkPixelSampler, width: Int, height: Int): Boolean {
-        val color: GoddessColor? = readGrandmastersWisdomAcquiredColor(sampler, width, height)
-        val day = if (date.dayObserved) date.day else -1
-        val restingTurn = trainee.energy in 0 until REST_ENERGY_THRESHOLD
-        val verdict =
-            GrandmastersAbsorbPolicy.decide(
-                GrandmastersAbsorbInput(
-                    readyColor = color,
-                    slotsFilled = 8,
-                    day = day,
-                    energyPercent = trainee.energy,
-                    isRaceDayMain = false,
-                    isRestingOrInfirmaryTurn = restingTurn,
-                    isGmFinaleRaceDay = false,
-                ),
-            )
-        MessageLog.i(TAG, verdict.logLine)
-        if (verdict.decision == GrandmastersAbsorbDecision.ABSORB) {
-            tapMapped(GrandmastersGeometry.WISDOM_DIALOG_CONFIRM_X, GrandmastersGeometry.WISDOM_DIALOG_BUTTON_Y, ScreenBand.DIALOG, width, height)
-            game.wait(1.2, skipWaitingForLoading = true)
-            absorbFromOpenInsightTree()
-        } else {
-            if (day > 0) lastWisdomHeldDay = day
-            tapMapped(GrandmastersGeometry.WISDOM_DIALOG_CLOSE_X, GrandmastersGeometry.WISDOM_DIALOG_BUTTON_Y, ScreenBand.DIALOG, width, height)
-            game.wait(1.0, skipWaitingForLoading = true)
-        }
-        return true
-    }
-
     private fun absorbFromOpenInsightTree(): Boolean {
         var treeSeen = false
         for (attempt in 1..3) {
@@ -219,6 +220,13 @@ class Grandmasters(game: Game) : Campaign(game) {
                 return true
             }
             game.wait(0.8, skipWaitingForLoading = true)
+        }
+        // Close the Insight Tree if Absorb Confirmation never opened so callers do not act on a modal.
+        val afterBmp = game.imageUtils.getSourceBitmap()
+        val afterSampler = SparkPixelSampler { x, y -> afterBmp.getPixel(x, y) }
+        if (grandmastersInsightTreePresent(afterSampler, afterBmp.width, afterBmp.height)) {
+            MessageLog.w(TAG, "[GRANDMASTERS] [ABSORB] Absorb confirmation timed out; closing Insight Tree.")
+            closeInsightTree(afterBmp.width, afterBmp.height)
         }
         return false
     }

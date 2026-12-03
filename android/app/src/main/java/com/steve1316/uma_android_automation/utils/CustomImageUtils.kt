@@ -27,6 +27,7 @@ import com.steve1316.uma_android_automation.components.IconEnergyBarLeftPart
 import com.steve1316.uma_android_automation.components.IconEnergyBarRightPart0
 import com.steve1316.uma_android_automation.components.IconEnergyBarRightPart1
 import com.steve1316.uma_android_automation.components.IconEventTitleSpacer
+import com.steve1316.uma_android_automation.components.IconRaceDayRibbon
 import com.steve1316.uma_android_automation.components.IconRaceListPredictionDoubleStar
 import com.steve1316.uma_android_automation.components.IconRaceListPredictionSingleStar
 import com.steve1316.uma_android_automation.components.IconStatBlockGroup
@@ -2662,6 +2663,13 @@ class CustomImageUtils(context: Context, private val game: Game) : ImageUtils(co
                     if (detectedText.lowercase().contains("ace") || detectedText.lowercase().contains("da")) {
                         // This is "Race Day", so there are 0 turns left before the mandatory race.
                         MessageLog.i(TAG, "[INFO] Detected Race Day for extra racing: $detectedText")
+                        0
+                    } else if (GrandmastersScenario.matches(game.scenario) &&
+                        !detectedText.any(Char::isDigit) &&
+                        (detectedText.lowercase().contains("goal") || IconRaceDayRibbon.check(this, sourceBitmap = sourceBitmap))
+                    ) {
+                        // Grandmasters Finale Race Day shows "GOAL" (no digits) in the turn box alongside the Race Day ribbon.
+                        MessageLog.i(TAG, "[INFO] Detected Grandmasters GOAL Race Day for extra racing: $detectedText")
                         0
                     } else {
                         val cleanedResult = detectedText.replace(Regex("[^0-9]"), "")
