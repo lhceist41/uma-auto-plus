@@ -34,3 +34,5 @@ Captured on Global at 1080x1920 during a full Grandmasters career, with trainer-
 - `insight_tree_yellow_learnable.png`: Insight Tree modal showing Byerley Turk Learnable! with enabled green Absorb button.
 - `insight_tree_blue_active.png`: Insight Tree modal showing Active! with disabled Absorb button.
 - `absorb_confirm_blue.png`: Absorb Confirmation dialog over the Insight Tree.
+- `race_details_gr.png`: Growth Race Race Details dialog with Predictions and Cancel/Race buttons (negative control for Insight Tree and Absorb Confirm probes).
+- `complete_career_confirm.png`: Career-end Finish this Career playthrough confirmation dialog (negative control for Absorb Confirm probe).

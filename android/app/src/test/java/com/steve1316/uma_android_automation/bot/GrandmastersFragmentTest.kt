@@ -253,6 +253,35 @@ class GrandmastersFragmentTest {
             val raceDayFn = requireNotNull(gmFile).readText().substringAfter("private fun maybeAbsorbWisdomOnRaceDay(").substringBefore("private fun absorbFromOpenInsightTree(")
             assertTrue(raceDayFn.contains("closeInsightTreeIfOpen("), "maybeAbsorbWisdomOnRaceDay must guard Tree Close with closeInsightTreeIfOpen")
         }
+
+        @Test
+        fun `Insight Tree and Absorb Confirm probes match only their own screens across all fixtures`() {
+            val treePositiveFixtures =
+                setOf(
+                    "insight_tree_blue_learnable.png",
+                    "insight_tree_red_learnable.png",
+                    "insight_tree_yellow_learnable.png",
+                    "insight_tree_blue_active.png",
+                )
+            val confirmPositiveFixtures = setOf("absorb_confirm_blue.png")
+            val fixtureDir = java.io.File(requireNotNull(javaClass.getResource("/fixtures/grandmasters")).toURI())
+            val fixturePngs = fixtureDir.listFiles { f -> f.isFile && f.extension == "png" }?.sortedBy { it.name }.orEmpty()
+            assertTrue(fixturePngs.size >= 34, "Expected committed grandmasters fixtures, found ${fixturePngs.size}")
+            for (file in fixturePngs) {
+                val png = file.inputStream().use { FixturePng.read(it) }
+                val s = sampler(png)
+                assertEquals(
+                    file.name in treePositiveFixtures,
+                    grandmastersInsightTreePresent(s, png.width, png.height),
+                    "Insight Tree probe mismatch on fixture ${file.name}",
+                )
+                assertEquals(
+                    file.name in confirmPositiveFixtures,
+                    grandmastersAbsorbConfirmPresent(s, png.width, png.height),
+                    "Absorb Confirm probe mismatch on fixture ${file.name}",
+                )
+            }
+        }
     }
 
     @Nested

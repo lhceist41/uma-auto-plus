@@ -495,16 +495,21 @@ fun readGrandmastersWisdomAcquiredColor(sampler: SparkPixelSampler, width: Int, 
     return dominantGoddessColor(r, b, y, minCount = gmScaledCount(1200, width))
 }
 
-/** True when the full-screen Insight Tree modal is open. */
+/** True when the full-screen Insight Tree modal is open (undimmed header, slate backdrop, Close + Absorb). */
 fun grandmastersInsightTreePresent(sampler: SparkPixelSampler, width: Int, height: Int): Boolean {
     if (width < 720 || height < 1280) return false
     val (hr, hg, hb) = gmMeanRgb(sampler, gmScaleX(120, width), gmScaleY(95, ScreenBand.TOP, width, height), width, height)
-    if (!isGmDialogGreen(hr, hg, hb)) return false
+    if (!isGmDialogGreen(hr, hg, hb) || hb > 45) return false
     val (cr, cg, cb) = gmMeanRgb(sampler, gmScaleX(200, width), gmScaleY(1770, ScreenBand.BOTTOM, width, height), width, height)
     if (!isGmDialogWhite(cr, cg, cb)) return false
     val (ar, ag, ab) = gmMeanRgb(sampler, gmScaleX(640, width), gmScaleY(1770, ScreenBand.BOTTOM, width, height), width, height)
     // Absorb button is either bright green (Learnable!) or muted dark green (empty / Active!).
-    return ag >= 110 && ag - ab >= 80 && ag - ar >= 30
+    if (!(ag >= 110 && ag - ab >= 80 && ag - ar >= 30)) return false
+    val (lr, lg, lb) = gmMeanRgb(sampler, gmScaleX(150, width), gmScaleY(500, ScreenBand.MIDDLE, width, height), width, height)
+    val leftSlate = lr in 65..125 && lg in 70..130 && lb in 90..150 && lb > lr
+    if (!leftSlate) return false
+    val (rr, rg, rb) = gmMeanRgb(sampler, gmScaleX(930, width), gmScaleY(500, ScreenBand.MIDDLE, width, height), width, height)
+    return rr in 65..125 && rg in 70..130 && rb in 90..150 && rb > rr
 }
 
 /** True when the open Insight Tree's Absorb button is enabled ("Learnable!"). */
@@ -529,7 +534,7 @@ fun readGrandmastersInsightTreeWisdomColor(sampler: SparkPixelSampler, width: In
     return dominantGoddessColor(r, b, y, minCount = gmScaledCount(500, width))
 }
 
-/** True when the Absorb Confirmation dialog is open over the Insight Tree. */
+/** True when the Absorb Confirmation dialog is open over the dimmed Insight Tree. */
 fun grandmastersAbsorbConfirmPresent(sampler: SparkPixelSampler, width: Int, height: Int): Boolean {
     if (width < 720 || height < 1280) return false
     val (hr, hg, hb) = gmMeanRgb(sampler, gmScaleX(120, width), gmScaleY(490, ScreenBand.DIALOG, width, height), width, height)
@@ -537,7 +542,14 @@ fun grandmastersAbsorbConfirmPresent(sampler: SparkPixelSampler, width: Int, hei
     val (cr, cg, cb) = gmMeanRgb(sampler, gmScaleX(200, width), gmScaleY(1376, ScreenBand.DIALOG, width, height), width, height)
     if (!isGmDialogWhite(cr, cg, cb)) return false
     val (ar, ag, ab) = gmMeanRgb(sampler, gmScaleX(640, width), gmScaleY(1376, ScreenBand.DIALOG, width, height), width, height)
-    return isGmDialogGreen(ar, ag, ab)
+    if (!isGmDialogGreen(ar, ag, ab)) return false
+    // Require the dimmed Insight Tree header and top bar behind the modal so unrelated
+    // dialogs (Try Again, Race Details, Continue Career, Complete Career) never false-positive.
+    val (tr, tg, tb) = gmMeanRgb(sampler, gmScaleX(120, width), gmScaleY(95, ScreenBand.TOP, width, height), width, height)
+    val washedTreeHeader = tg >= 195 && tg - tr >= 30 && tg - tb >= 100 && tb in 55..135
+    if (!washedTreeHeader) return false
+    val (pr, pg, pb) = gmMeanRgb(sampler, gmScaleX(540, width), gmScaleY(180, ScreenBand.TOP, width, height), width, height)
+    return pr in 185..235 && pg in 165..215 && pb in 165..215 && pr - pg in 5..30
 }
 
 /**
