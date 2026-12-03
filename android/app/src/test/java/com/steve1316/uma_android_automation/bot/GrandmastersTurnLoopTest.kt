@@ -3,6 +3,8 @@ package com.steve1316.uma_android_automation.bot
 import com.steve1316.uma_android_automation.bot.campaigns.Grandmasters
 import com.steve1316.uma_android_automation.bot.campaigns.SpecialRaceEntryGuard
 import com.steve1316.uma_android_automation.bot.campaigns.executeGrandmastersTryAgain
+import com.steve1316.uma_android_automation.components.ButtonRecreation
+import com.steve1316.uma_android_automation.components.ButtonRecreationGrandmasters
 import com.steve1316.uma_android_automation.components.DialogInterface
 import com.steve1316.uma_android_automation.components.DialogSongAcquired
 import com.steve1316.uma_android_automation.components.DialogTryAgain
@@ -597,6 +599,25 @@ class GrandmastersTurnLoopTest {
             val racingFile = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt")
             val mandatoryFn = racingFile.readText().substringAfter("private fun handleMandatoryRace(").substringBefore("private fun handleExtraRace(")
             assertTrue(mandatoryFn.contains("finaleGradeAndFans(game.scenario, campaign.date.bIsFinaleSeason, campaign.date.day)"))
+        }
+
+        @Test
+        fun `non-Grandmasters scenarios only look up ButtonRecreation once`() {
+            for (scenario in listOf("URA Finale", "Unity Cup", "Trackblazer", "Grand Concert", "")) {
+                assertEquals(listOf(ButtonRecreation), recreationButtonsForScenario(scenario), "unexpected buttons for $scenario")
+            }
+            assertEquals(
+                listOf(ButtonRecreationGrandmasters, ButtonRecreation),
+                recreationButtonsForScenario(GrandmastersScenario.KEY),
+            )
+
+            // Non-GM scenarios must not double-check or double-click ButtonRecreation through a fallback branch.
+            val campaignSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Campaign.kt").readText()
+            assertFalse(campaignSrc.contains("recreationButton.check("), "Campaign must iterate recreationButtons instead of checking recreationButton + ButtonRecreation")
+            assertFalse(campaignSrc.contains("recreationButton.click("), "Campaign must iterate recreationButtons instead of clicking recreationButton + ButtonRecreation")
+            assertTrue(campaignSrc.contains("recreationButtons.any { it.check("))
+            assertTrue(campaignSrc.contains("recreationButtons.none { it.click("))
+            assertTrue(campaignSrc.contains("recreationButtons.any { it.click("))
         }
 
         private fun findSourceFile(relativePath: String): File {

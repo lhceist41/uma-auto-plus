@@ -268,6 +268,17 @@ internal fun rotationSlotForCheck(names: List<String>, slotScenario: (Int) -> St
 internal fun infirmaryReadsEnabled(disabledRead: Boolean?): Boolean = disabledRead == false
 
 /**
+ * Recreation buttons tried in order for a given scenario. Non-Grandmasters scenarios check only
+ * [ButtonRecreation] once, preserving their exact single-template lookup path.
+ */
+internal fun recreationButtonsForScenario(scenario: String): List<ButtonInterface> =
+    if (GrandmastersScenario.matches(scenario)) {
+        listOf(ButtonRecreationGrandmasters, ButtonRecreation)
+    } else {
+        listOf(ButtonRecreation)
+    }
+
+/**
  * The other scenario a career screen proves it plays, from the scenario buttons two fresh captures show: one scenario seen on both, and
  * [configured]'s own button on neither. Null means no other known scenario is proven.
  */
@@ -2440,8 +2451,8 @@ abstract class Campaign(game: Game) : Task(game) {
                 else -> listOf(ButtonInfirmary)
             }
 
-    private val recreationButton: ButtonInterface
-        get() = if (GrandmastersScenario.matches(game.scenario)) ButtonRecreationGrandmasters else ButtonRecreation
+    private val recreationButtons: List<ButtonInterface>
+        get() = recreationButtonsForScenario(game.scenario)
 
     /**
      * Checks if the trainee has an injury and attempts to heal it.
@@ -2792,8 +2803,7 @@ abstract class Campaign(game: Game) : Task(game) {
             false
         } else if ((trainee.mood < targetMood) &&
             (
-                recreationButton.check(game.imageUtils, sourceBitmap = sourceBitmap) ||
-                    ButtonRecreation.check(game.imageUtils, sourceBitmap = sourceBitmap) ||
+                recreationButtons.any { it.check(game.imageUtils, sourceBitmap = sourceBitmap) } ||
                     ButtonRestAndRecreation.check(
                         game.imageUtils,
                         sourceBitmap = sourceBitmap,
@@ -2824,9 +2834,7 @@ abstract class Campaign(game: Game) : Task(game) {
                     } else {
                         sourceBitmap
                     }
-                if (!recreationButton.click(game.imageUtils, sourceBitmap = recreationBitmap) &&
-                    !ButtonRecreation.click(game.imageUtils, sourceBitmap = recreationBitmap)
-                ) {
+                if (recreationButtons.none { it.click(game.imageUtils, sourceBitmap = recreationBitmap) }) {
                     ButtonRestAndRecreation.click(game.imageUtils, sourceBitmap = recreationBitmap)
                 }
 
@@ -2953,7 +2961,7 @@ abstract class Campaign(game: Game) : Task(game) {
      * @return True if the Recreation date event was successfully completed, false otherwise.
      */
     open fun handleRecreationDate(recoverMoodIfCompleted: Boolean = false, allowFinalOuting: Boolean = true, doDateRecreation: Boolean = true): Boolean {
-        return if (recreationButton.click(game.imageUtils) || ButtonRecreation.click(game.imageUtils)) {
+        return if (recreationButtons.any { it.click(game.imageUtils) }) {
             // Tap OK for the possibility of a scheduled race warning popup.
             game.wait(game.dialogWaitDelay)
             ButtonOk.click(game.imageUtils, region = game.imageUtils.regionMiddle)
