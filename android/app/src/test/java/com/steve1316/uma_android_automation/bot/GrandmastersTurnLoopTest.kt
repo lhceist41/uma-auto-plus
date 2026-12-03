@@ -399,6 +399,90 @@ class GrandmastersTurnLoopTest {
             assertFalse(runSpecial.contains("markCareerForceEnded"), "clean stop on special race entry cap must keep the career intact")
         }
 
+        @Test
+        fun `special race days enforce Stop Before Finals, Stop at Date, Stop on Mandatory Race, and career observation before tapping Race`() {
+            var scenarioChecked = false
+            var careerObserved = false
+            var turnFlagsReset = false
+            var dateUpdated = false
+
+            // 1. Stop Before Finals (e.g., SWBC right after Senior Late Dec turn 72).
+            val finalsOutcome =
+                evaluateSpecialRacePreChecks(
+                    enableStopBeforeFinals = true,
+                    enableStopAtDate = false,
+                    enableStopOnMandatoryRace = false,
+                    isFinaleSeason = false,
+                    onCheckScenario = { scenarioChecked = true },
+                    onMarkCareerObserved = { careerObserved = true },
+                    onResetTurnFlags = { turnFlagsReset = true },
+                    onTryUpdateDate = { dateUpdated = true },
+                    readDateFresh = { true },
+                    onCheckFinalsStop = { fresh -> fresh && shouldStopBeforeFinals(currentDay = 72, initialTurn = 1, dateReadFresh = fresh) },
+                    onCheckStopAtDate = { false },
+                )
+            assertEquals(SpecialRacePreCheckOutcome.STOP_BEFORE_FINALS, finalsOutcome)
+            assertTrue(scenarioChecked && careerObserved && turnFlagsReset && dateUpdated)
+
+            // 2. Stop at Date (e.g., Junior Late Dec GR at turn 24).
+            val stopAtDateOutcome =
+                evaluateSpecialRacePreChecks(
+                    enableStopBeforeFinals = false,
+                    enableStopAtDate = true,
+                    enableStopOnMandatoryRace = false,
+                    isFinaleSeason = false,
+                    onCheckScenario = {},
+                    onMarkCareerObserved = {},
+                    onResetTurnFlags = {},
+                    onTryUpdateDate = {},
+                    readDateFresh = { true },
+                    onCheckFinalsStop = { false },
+                    onCheckStopAtDate = { fresh -> fresh },
+                )
+            assertEquals(SpecialRacePreCheckOutcome.STOP_AT_DATE, stopAtDateOutcome)
+
+            // 3. Stop on Mandatory Race.
+            val mandatoryStopOutcome =
+                evaluateSpecialRacePreChecks(
+                    enableStopBeforeFinals = false,
+                    enableStopAtDate = false,
+                    enableStopOnMandatoryRace = true,
+                    isFinaleSeason = false,
+                    onCheckScenario = {},
+                    onMarkCareerObserved = {},
+                    onResetTurnFlags = {},
+                    onTryUpdateDate = {},
+                    readDateFresh = { false },
+                    onCheckFinalsStop = { false },
+                    onCheckStopAtDate = { false },
+                )
+            assertEquals(SpecialRacePreCheckOutcome.STOP_ON_MANDATORY_RACE, mandatoryStopOutcome)
+
+            // 4. Proceeds when no stop setting fires.
+            val proceedOutcome =
+                evaluateSpecialRacePreChecks(
+                    enableStopBeforeFinals = false,
+                    enableStopAtDate = false,
+                    enableStopOnMandatoryRace = false,
+                    isFinaleSeason = false,
+                    onCheckScenario = {},
+                    onMarkCareerObserved = {},
+                    onResetTurnFlags = {},
+                    onTryUpdateDate = {},
+                    readDateFresh = { true },
+                    onCheckFinalsStop = { false },
+                    onCheckStopAtDate = { false },
+                )
+            assertEquals(SpecialRacePreCheckOutcome.PROCEED, proceedOutcome)
+
+            // Pin that Grandmasters.runSpecialRace invokes runSpecialRacePreChecks() before tapping Race.
+            val gmFile = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt")
+            val runSpecial = gmFile.readText().substringAfter("private fun runSpecialRace(").substringBefore("override fun handleScenarioTryAgain(")
+            val preCheckIdx = runSpecial.indexOf("runSpecialRacePreChecks()")
+            val tapIdx = runSpecial.indexOf("tapMapped(GrandmastersGeometry.SPECIAL_RACE_BUTTON_X")
+            assertTrue(preCheckIdx in 0 until tapIdx, "runSpecialRace must run stop pre-checks before tapping the special race button")
+        }
+
         private fun findSourceFile(relativePath: String): File {
             var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
             repeat(8) {

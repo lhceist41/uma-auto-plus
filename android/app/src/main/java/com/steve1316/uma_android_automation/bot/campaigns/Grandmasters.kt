@@ -253,7 +253,8 @@ class Grandmasters(game: Game) : Campaign(game) {
      * Special Race Progress / GM tutorial screen.
      */
     private fun runSpecialRace(width: Int, height: Int): Boolean {
-        MessageLog.i(TAG, "[GRANDMASTERS] Special race day (GR/WBC/SWBC) detected; entering race.")
+        MessageLog.i(TAG, "[GRANDMASTERS] Special race day (GR/WBC/SWBC) detected; running pre-race stop checks.")
+        runSpecialRacePreChecks()
         // Clear stale grade, fans, goal-race, and retry-declined flags from the prior race so a lost
         // GR/WBC/SWBC never inherits G1/goal status and buys an Alarm Clock with Carats against policy.
         racing.resetForSpecialRace()

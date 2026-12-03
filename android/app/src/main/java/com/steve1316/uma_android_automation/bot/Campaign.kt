@@ -146,6 +146,50 @@ import java.util.concurrent.TimeUnit
  */
 class CampaignBreakpointException(message: String) : Exception(message)
 
+internal enum class SpecialRacePreCheckOutcome {
+    PROCEED,
+    STOP_BEFORE_FINALS,
+    STOP_AT_DATE,
+    STOP_ON_MANDATORY_RACE,
+}
+
+/**
+ * Shared pre-flight stop gate for standalone special race days (GR/WBC/SWBC) so they honor
+ * scenario detection, career observation, Stop Before Finals, Stop at Date, and Stop on Mandatory
+ * Race before any Race button is tapped.
+ */
+internal fun evaluateSpecialRacePreChecks(
+    enableStopBeforeFinals: Boolean,
+    enableStopAtDate: Boolean,
+    enableStopOnMandatoryRace: Boolean,
+    isFinaleSeason: Boolean,
+    onCheckScenario: () -> Unit,
+    onMarkCareerObserved: () -> Unit,
+    onResetTurnFlags: () -> Unit,
+    onTryUpdateDate: () -> Unit,
+    readDateFresh: () -> Boolean,
+    onCheckFinalsStop: (Boolean) -> Boolean,
+    onCheckStopAtDate: (Boolean) -> Boolean,
+): SpecialRacePreCheckOutcome {
+    onCheckScenario()
+    onMarkCareerObserved()
+    onResetTurnFlags()
+    if ((enableStopBeforeFinals || enableStopAtDate) && !isFinaleSeason) {
+        onTryUpdateDate()
+    }
+    val dateFresh = readDateFresh()
+    if (enableStopBeforeFinals && onCheckFinalsStop(dateFresh)) {
+        return SpecialRacePreCheckOutcome.STOP_BEFORE_FINALS
+    }
+    if (enableStopAtDate && onCheckStopAtDate(dateFresh)) {
+        return SpecialRacePreCheckOutcome.STOP_AT_DATE
+    }
+    if (enableStopOnMandatoryRace) {
+        return SpecialRacePreCheckOutcome.STOP_ON_MANDATORY_RACE
+    }
+    return SpecialRacePreCheckOutcome.PROCEED
+}
+
 /** Defines an enum representing the various actions the bot can take when at the Main screen.
  */
 enum class MainScreenAction {
@@ -3957,6 +4001,52 @@ abstract class Campaign(game: Game) : Task(game) {
             StartModule.queueStopReason = game.notificationMessage
             StartModule.queueStopRequested = true
             throw InterruptedException(game.notificationMessage)
+        }
+    }
+
+    /**
+     * Runs the same scenario-detection, career-observation, date-stop, and mandatory-race-stop
+     * checks as [process]'s mandatory-race branch for scenarios with standalone special race days
+     * (Grandmasters GR/WBC/SWBC) that bypass [checkMandatoryRacePrepScreen].
+     */
+    protected fun runSpecialRacePreChecks() {
+        val outcome =
+            evaluateSpecialRacePreChecks(
+                enableStopBeforeFinals = enableStopBeforeFinals,
+                enableStopAtDate = enableStopAtDate,
+                enableStopOnMandatoryRace = racing.enableStopOnMandatoryRace,
+                isFinaleSeason = date.bIsFinaleSeason,
+                onCheckScenario = { checkRaceDayCareerScenario() },
+                onMarkCareerObserved = { careerScreenObservedThisTask = true },
+                onResetTurnFlags = {
+                    racing.fanRequirementDeferred = false
+                    bHasCheckedDateThisTurn = false
+                },
+                onTryUpdateDate = { updateDate(isOnMainScreen = false) },
+                readDateFresh = { date.lastUpdateSucceeded || date.dayObserved },
+                onCheckFinalsStop = { fresh -> checkFinalsStop(fresh) },
+                onCheckStopAtDate = { fresh -> checkStopAtDate(fresh) },
+            )
+        when (outcome) {
+            SpecialRacePreCheckOutcome.STOP_BEFORE_FINALS -> {
+                StartModule.queueStopKey = "STOP_BEFORE_FINALS"
+                StartModule.queueStopTurn = date.day.takeIf { date.lastUpdateDayExact }
+                StartModule.queueStopReason = game.notificationMessage
+                StartModule.queueStopRequested = true
+                throw InterruptedException(game.notificationMessage)
+            }
+            SpecialRacePreCheckOutcome.STOP_AT_DATE -> {
+                StartModule.queueStopKey = "STOP_AT_DATE"
+                StartModule.queueStopTurn = date.day.takeIf { date.lastUpdateDayExact }
+                StartModule.queueStopReason = game.notificationMessage
+                StartModule.queueStopRequested = true
+                throw InterruptedException(game.notificationMessage)
+            }
+            SpecialRacePreCheckOutcome.STOP_ON_MANDATORY_RACE -> {
+                racing.detectedMandatoryRaceCheck = true
+                throw CampaignBreakpointException("Mandatory race detected. Stopping bot...")
+            }
+            SpecialRacePreCheckOutcome.PROCEED -> Unit
         }
     }
 
