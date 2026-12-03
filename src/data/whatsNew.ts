@@ -22,7 +22,7 @@ export const whatsNewEntries: Record<string, WhatsNewEntry> = {
     },
     "1.9.0": {
         highlights: [
-            "The bot now reads every screen at a fixed 1080-wide size and maps its taps back to the real screen, and finds labels when the game draws text slightly smaller. Tested live on MuMu at 720x1280 and 1440x2560 at 240 DPI (two full careers at each width); other phones are not tested, and Grand Concert still needs a 1080-wide screen.",
+            "The bot now reads every screen at a fixed 1080-wide size and maps its taps back to the real screen, and finds labels when the game draws text slightly smaller. Grand Concert still needs a 1080-wide screen.",
             "Training gains are read more reliably: repeated digits, gold gains and small side gains are read whole, and a gain the bot cannot read is estimated on the low side. Spark rerolls compare two reads of the spark list first.",
             "Fewer stops after the daily reset, on slow screens between careers, and when Android says the game isn't responding.",
             "One or two turns before a goal race of 3000m or longer, the bot buys a recovery skill if the trainee owns none that suits their running style, and trains Stamina when it is too low, for trainees whose goal races it knows.",
@@ -37,17 +37,17 @@ export const whatsNewEntries: Record<string, WhatsNewEntry> = {
             "A run queue started on the Club screen no longer stops: the bot taps Home once and goes on.",
             "The Club item request reads Winner's Sash counts more reliably: a name cut off at the front reads as unknown, two different counts for one sash keep the larger, and the two sashes you hold fewest of are read again before asking.",
             "Hokko Tarumae, three newly released outfits (Narita Brian, Satono Diamond, Kitasan Black), six support cards and updated skill rankings are in. The four trainees have presets for all four scenarios (research-graded).",
-            "A race forced by a turn-start fans popup is kept for that turn, and tall 1080-wide phones find the fan and trophy goal counters at slightly smaller sizes (tests only).",
+            "A race forced by a turn-start fans popup is kept for that turn, and tall 1080-wide phones find the fan and trophy goal counters at slightly smaller sizes.",
         ],
     },
     "1.7.5": {
         highlights: [
-            "On long runs on MuMu the bot now frees its unused memory itself, because Android 12 stopped doing it. Memory left after each cleanup stayed level over 7 careers in one run in our tests.",
+            "On long runs on MuMu the bot now frees its unused memory itself, because Android 12 stopped doing it.",
             'Team Trials taps past the "NEW HIGH SCORE!" banner and closes the "Story Unlocked" dialog instead of stopping, and passes the weekly class result screen. Daily Races waits for its results and reads an empty ticket counter correctly.',
             "Grand Concert skill points are saved for an offered gold skill, which is bought as soon as it is affordable, and spent before the Finals instead of staying unspent.",
             "New, off by default: Rewards and Club in Settings. After Daily Races or Team Trials the bot can collect Missions and Presents and make a Club item request (shoes, a Winner's Sash, or the sash you hold fewest of). It never donates.",
-            "On 1080-wide phones that draw the game's text smaller, labels are now read at slightly smaller sizes (not tested live). The log warns at Start when the screen capture is smaller than the screen, and Home warns when a 1080x1920 screen is not at 240 DPI.",
-            "The story event's Event Home popup and the first-time New Scenario popup are closed, and the Trackblazer shop is waited for (not seen live yet).",
+            "On 1080-wide phones that draw the game's text smaller, labels are now read at slightly smaller sizes. The log warns at Start when the screen capture is smaller than the screen, and Home warns when a 1080x1920 screen is not at 240 DPI.",
+            "The story event's Event Home popup and the first-time New Scenario popup are closed, and the Trackblazer shop is waited for.",
         ],
     },
     "1.7.4": {
@@ -64,25 +64,25 @@ export const whatsNewEntries: Record<string, WhatsNewEntry> = {
     },
     "1.7.3": {
         highlights: [
-            "Zenno Rob Roy has presets for URA Finale, Unity Cup, Trackblazer and Grand Concert. They are research-based: no full career with her has been played yet.",
+            "Zenno Rob Roy has presets for URA Finale, Unity Cup, Trackblazer and Grand Concert (research-based).",
             "More training events are recognized: those of Daiwa Scarlet's and Vodka's newest outfits, of the [Are You Merry?] Air Groove and [Glad Tidings] Narita Brian support cards, and of Sakura Laurel's support cards. Before, the bot took the first option for them.",
             "The bot no longer takes a trainee's other outfit when the game's name banner is read with a small slip. If the only outfit you own is another one, the run still stops before Start Career and tells you which preset to pick.",
         ],
     },
     "1.7.2": {
         highlights: [
-            "Grand Concert plays on phones: on screens 1080 pixels wide and taller than 1920 the bot plays Grand Concert careers, finale included, and can reroll sparks at the end. Tested on one 1080x2316 phone; other 1080-wide phones use the same rule but are not tested.",
+            "Grand Concert plays on phones: on screens 1080 pixels wide and taller than 1920 the bot plays Grand Concert careers, finale included, and can reroll sparks at the end.",
             'The Grand Concert tutorial\'s "Are you sure?" question is answered, so the bot no longer reopens its menu over and over.',
             "The app's screens fit phones: pages, the menu and the Home log no longer hide behind the navigation bar, the last preset trainee and the Grand Concert Quick Mode option can be tapped, and the keyboard no longer covers the log search.",
             "The Alarm Clock option names are readable in dark mode, page titles and Settings buttons are no longer cut off, and the reset dialog in Settings shows its full text.",
-            "A goal that needs a G1 race, or a race of G3 or Pre-OP grade or higher, now enters only races that count for it, and close to its deadline it also enters one marked with a single star instead of ending the career. Not seen in a live career yet.",
+            "A goal that needs a G1 race, or a race of G3 or Pre-OP grade or higher, now enters only races that count for it, and close to its deadline it also enters one marked with a single star instead of ending the career.",
             "Restore TP with Items, Allow Carats for TP Restore and Auto-Reroll Sparks show in Run Queue Settings without a run queue.",
         ],
     },
     "1.7.1": {
         highlights: [
-            "Start no longer freezes on phones with Android 14 or newer (seen on Android 16).",
-            "Careers run on phones now: on screens 1080 pixels wide and taller than 1920 the bot places its taps and reads correctly (tested on one 1080x2316 phone). Grand Concert needs 1080x1920 for now and stops before Start Career without spending TP on other sizes.",
+            "Start no longer freezes on phones with Android 14 or newer.",
+            "Careers run on phones now: on screens 1080 pixels wide and taller than 1920 the bot places its taps and reads correctly. Grand Concert needs 1080x1920 for now and stops before Start Career without spending TP on other sizes.",
             "A run on a phone that stops because Android stopped delivering the bot's taps now tells you to turn UMA Auto+ off and on again in Settings > Accessibility.",
             "The opening \"Would you like to skip this scene?\" question on a fresh game install is answered, and a cinematic that ends mid-tap no longer stops the run.",
             "A \"+4\" training gain is no longer read as \"+41\".",
