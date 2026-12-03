@@ -19,7 +19,7 @@ import com.steve1316.uma_android_automation.bot.SkillEvolutionDevice
 import com.steve1316.uma_android_automation.bot.SkillEvolutionFrame
 import com.steve1316.uma_android_automation.bot.SkillEvolutionOutcome
 import com.steve1316.uma_android_automation.bot.SkillEvolutionRunner
-import com.steve1316.uma_android_automation.bot.analyzeSkillEvolutionFrame
+import com.steve1316.uma_android_automation.bot.analyzeSkillEvolutionFrameDetailed
 import com.steve1316.uma_android_automation.bot.isAllowedSkillEvolutionFollowUpTitle
 import com.steve1316.uma_android_automation.bot.isSkillEvolutionConfirmEnabled
 import com.steve1316.uma_android_automation.bot.isSkillEvolutionTitle
@@ -2636,7 +2636,9 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                                 EvolutionOcrBlock(top = b.top + listTopY, bottom = b.bottom + listTopY, left = b.left, text = b.text)
                             }
                         } ?: emptyList()
-                    val (blocks, dontEvolveRows) = analyzeSkillEvolutionFrame(sampler, bitmap.width, bitmap.height, ocrBlocks, listTopY, listBottomY)
+                    val analysis = analyzeSkillEvolutionFrameDetailed(sampler, bitmap.width, bitmap.height, ocrBlocks, listTopY, listBottomY)
+                    val blocks = analysis.blocks
+                    val dontEvolveRows = analysis.dontEvolveRows
                     val sig =
                         buildString {
                             append(confirmEnabled)
@@ -2654,6 +2656,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                         blocks = blocks,
                         dontEvolveRows = dontEvolveRows,
                         frameSignature = sig,
+                        hasClippedBlock = analysis.hasClippedBlock,
                     )
                 }
 

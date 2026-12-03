@@ -43,6 +43,14 @@ internal data class SkillEvolutionFrame(
     val blocks: List<EvolutionBlockOption>,
     val dontEvolveRows: List<DontEvolveRow>,
     val frameSignature: String = "",
+    val hasClippedBlock: Boolean = false,
+)
+
+/** Detailed output of [analyzeSkillEvolutionFrameDetailed]. */
+internal data class SkillEvolutionFrameAnalysis(
+    val blocks: List<EvolutionBlockOption>,
+    val dontEvolveRows: List<DontEvolveRow>,
+    val hasClippedBlock: Boolean,
 )
 
 internal sealed interface SkillEvolutionOutcome {
@@ -245,7 +253,21 @@ internal fun analyzeSkillEvolutionFrame(
     listTopY: Int,
     listBottomY: Int,
 ): Pair<List<EvolutionBlockOption>, List<DontEvolveRow>> {
-    if (width <= 0 || height <= 0 || listTopY >= listBottomY) return emptyList<EvolutionBlockOption>() to emptyList()
+    val result = analyzeSkillEvolutionFrameDetailed(sampler, width, height, ocrBlocks, listTopY, listBottomY)
+    return result.blocks to result.dontEvolveRows
+}
+
+internal fun analyzeSkillEvolutionFrameDetailed(
+    sampler: SparkPixelSampler,
+    width: Int,
+    height: Int,
+    ocrBlocks: List<EvolutionOcrBlock>,
+    listTopY: Int,
+    listBottomY: Int,
+): SkillEvolutionFrameAnalysis {
+    if (width <= 0 || height <= 0 || listTopY >= listBottomY) {
+        return SkillEvolutionFrameAnalysis(emptyList(), emptyList(), hasClippedBlock = false)
+    }
     val scale = width / 1080.0
     val top = listTopY.coerceIn(0, height - 1)
     val bottom = listBottomY.coerceIn(top, height - 1)
@@ -338,6 +360,7 @@ internal fun analyzeSkillEvolutionFrame(
     val leftEdgeStepX = max(1, (2 * scale).roundToInt())
     val leftEdgeStepY = max(4, (8 * scale).roundToInt())
     val blockOptions = mutableListOf<EvolutionBlockOption>()
+    var hasClippedBlock = false
     for (idx in arrowBands.indices) {
         val arrow = arrowBands[idx]
         val nextArrowTop = arrowBands.getOrNull(idx + 1)?.first ?: (bottom + 1)
@@ -352,7 +375,10 @@ internal fun analyzeSkillEvolutionFrame(
         if (crossedDontEvolve) continue
         // Skip cards clipped off the bottom of the scroll viewport so the runner scrolls them into view first.
         val isBottomClipped = firstPink.last >= bottom - bottomClipMargin && (firstPink.last - firstPink.first) < minFullCardHeight
-        if (isBottomClipped) continue
+        if (isBottomClipped) {
+            hasClippedBlock = true
+            continue
+        }
         val optionCenterY = (firstPink.first + firstPink.last) / 2
         val leftXs = mutableListOf<Int>()
         var rowY = firstPink.first
@@ -416,7 +442,11 @@ internal fun analyzeSkillEvolutionFrame(
             row.copy(blockAlreadySelected = selectedOptionAbove || selectedPinkAbove)
         }
 
-    return blockOptions to dontEvolveRows
+    return SkillEvolutionFrameAnalysis(
+        blocks = blockOptions,
+        dontEvolveRows = dontEvolveRows,
+        hasClippedBlock = hasClippedBlock,
+    )
 }
 
 /**
@@ -530,8 +560,8 @@ internal object SkillEvolutionRunner {
                     continue
                 }
 
-                // Unreadable evolution options when "Don't evolve" rows are visible: fall back immediately.
-                if (frame.blocks.isEmpty() && frame.dontEvolveRows.isNotEmpty()) {
+                // Unreadable evolution options when "Don't evolve" rows are visible (and no clipped block is waiting for scroll): fall back immediately.
+                if (frame.blocks.isEmpty() && !frame.hasClippedBlock && frame.dontEvolveRows.isNotEmpty()) {
                     switchToFallback()
                     continue
                 }

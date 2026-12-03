@@ -802,6 +802,96 @@ class SkillEvolutionTest {
             assertEquals(1, dontTaps.size, "Only block 2 should receive a Don't evolve tap: $dontTaps")
             assertTrue(abs(dontTaps[0].second - 1120.0) <= 20.0)
         }
+
+        @Test
+        fun `mid-scroll frame with only previous Don't evolve and a bottom-clipped next block scrolls instead of falling back`() {
+            var page = 0
+            var block2Evolved = false
+            var block2Dont = false
+            var dialogOpen = true
+            var scrolls = 0
+            val taps = mutableListOf<Triple<Double, Double, String>>()
+
+            val device =
+                object : SkillEvolutionDevice {
+                    private fun allChosen(): Boolean = block2Evolved || block2Dont
+
+                    override fun captureFrame(): SkillEvolutionFrame {
+                        if (!dialogOpen) return SkillEvolutionFrame(false, false, false, emptyList(), emptyList())
+                        val buf = canvas()
+                        val ocr =
+                            if (page == 0) {
+                                // Block 1's arrow/pink scrolled above listTopY; only its Don't evolve row (y=360) and
+                                // Block 2's arrow (1325..1352) + bottom-clipped pink card (1400..1555, height 156) are visible.
+                                fillRect(buf, 1080, 1920, 495, 1325, 585, 1355, green)
+                                fillRect(buf, 1080, 1920, 158, 1400, 950, 1555, pink)
+                                listOf(
+                                    EvolutionOcrBlock(340, 380, 180, "Don't evolve"),
+                                    EvolutionOcrBlock(1430, 1470, 290, "Clipped Skill"),
+                                )
+                            } else {
+                                // After scrolling, Block 2's full 245px card sits cleanly at 900..1145.
+                                fillRect(buf, 1080, 1920, 495, 825, 585, 855, green)
+                                fillRect(buf, 1080, 1920, 158, 900, 950, 1145, pink)
+                                if (block2Evolved) fillRect(buf, 1080, 1920, 72, 1002, 118, 1042, green)
+                                if (block2Dont) fillRect(buf, 1080, 1920, 72, 1210, 118, 1250, green)
+                                listOf(
+                                    EvolutionOcrBlock(940, 980, 290, "Clipped Skill"),
+                                    EvolutionOcrBlock(1210, 1250, 180, "Don't evolve"),
+                                )
+                            }
+                        val analysis = analyzeSkillEvolutionFrameDetailed(samplerOf(buf, 1080), 1080, 1920, ocr, listTopY = 260, listBottomY = 1555)
+                        val sig = "p=$page|b2=$block2Evolved/$block2Dont"
+                        return SkillEvolutionFrame(
+                            isSkillEvolutionDialog = true,
+                            isFollowUpConfirmDialog = false,
+                            confirmEnabled = allChosen(),
+                            blocks = analysis.blocks,
+                            dontEvolveRows = analysis.dontEvolveRows,
+                            frameSignature = sig,
+                            hasClippedBlock = analysis.hasClippedBlock,
+                        )
+                    }
+
+                    override fun pressOption(x: Double, y: Double, label: String): Boolean {
+                        taps += Triple(x, y, label)
+                        if (page == 1) {
+                            if (x in 59.0..132.0 && abs(y - 1022.0) <= 40.0) {
+                                block2Evolved = true
+                            } else if (abs(y - 1230.0) <= 35.0) {
+                                block2Dont = true
+                            }
+                        }
+                        return true
+                    }
+
+                    override fun tapConfirm(): Boolean {
+                        if (allChosen()) dialogOpen = false
+                        return true
+                    }
+
+                    override fun tapFollowUpConfirm(): Boolean = true
+
+                    override fun scrollDown(): Boolean {
+                        scrolls++
+                        page = 1
+                        return true
+                    }
+
+                    override fun scrollToTop(): Boolean {
+                        page = 0
+                        return true
+                    }
+
+                    override fun waitSeconds(seconds: Double) {}
+                }
+
+            val outcome = SkillEvolutionRunner.resolve(device) {}
+            assertEquals(SkillEvolutionOutcome.Confirmed, outcome, "Must scroll to reveal clipped block instead of falling back; taps=$taps")
+            assertTrue(block2Evolved && !block2Dont)
+            assertEquals(1, scrolls)
+            assertEquals(0, taps.count { it.third == "skill_evolution_dont_evolve" })
+        }
     }
 
     @Test
