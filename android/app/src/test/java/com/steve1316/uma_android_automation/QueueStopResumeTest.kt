@@ -359,5 +359,56 @@ class QueueStopResumeTest {
             assertEquals(0, run1Report.getInt("runReached"))
             assertTrue(queueReportText(run1Report).reason.contains("before run 1 of 2"), queueReportText(run1Report).reason)
         }
+
+        @Test
+        fun `post-start screens latch careerStartTapped so a later failure keeps the errored-and-continue path`() {
+            val latchBlock =
+                navigator
+                    .substringAfter("RosterLivenessPolicy.mayLatchCareerLaunch(rosterSelectionPending)")
+                    .substringBefore("} else {")
+            assertTrue(
+                latchBlock.contains("if (isPostStartCareerScreen(detectedState)) careerStartTapped = true"),
+                "the launch latch must mark careerStartTapped for post-start screens seen after an external Start Career tap",
+            )
+
+            // When Start Career happened outside this navigate() call (no handlePreRunConfirmation tap),
+            // seeing CINEMATIC_INTRO, QUICK_MODE_PROMPT, or TAP_TO_CONTINUE with the roster obligation
+            // settled marks careerStartTapped so a subsequent failure keeps the errored-and-continue path.
+            for (state in listOf(
+                CareerLaunchNavigator.LaunchScreenState.CINEMATIC_INTRO,
+                CareerLaunchNavigator.LaunchScreenState.QUICK_MODE_PROMPT,
+                CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE,
+            )) {
+                val tapped = RosterLivenessPolicy.mayLatchCareerLaunch(rosterSelectionPending = false) && isPostStartCareerScreen(state)
+                assertTrue(tapped, "$state must latch careerStartTapped")
+                val failure = preCareerNavError.copy(careerStarted = tapped)
+                assertFalse(
+                    StartModule.navigationFailedBeforeCareer(failure, careerInFlight = false),
+                    "failure after $state must keep the errored-and-continue path and not halt with the run pending",
+                )
+            }
+
+            // PRE_RUN_CONFIRMATION alone (before ButtonStartCareer is clicked) and pre-launch screens
+            // do not latch careerStartTapped, and neither do post-start states while roster selection is pending.
+            for (state in listOf(
+                CareerLaunchNavigator.LaunchScreenState.PRE_RUN_CONFIRMATION,
+                CareerLaunchNavigator.LaunchScreenState.HOME_SCREEN,
+                CareerLaunchNavigator.LaunchScreenState.POST_RUN_RESULTS,
+                CareerLaunchNavigator.LaunchScreenState.UNKNOWN,
+            )) {
+                val tapped = RosterLivenessPolicy.mayLatchCareerLaunch(rosterSelectionPending = false) && isPostStartCareerScreen(state)
+                assertFalse(tapped, "$state must not latch careerStartTapped on its own")
+                val failure = preCareerNavError.copy(careerStarted = tapped)
+                assertTrue(
+                    StartModule.navigationFailedBeforeCareer(failure, careerInFlight = false),
+                    "failure on $state before Start Career must halt with the run pending",
+                )
+            }
+            assertFalse(
+                RosterLivenessPolicy.mayLatchCareerLaunch(rosterSelectionPending = true) &&
+                    isPostStartCareerScreen(CareerLaunchNavigator.LaunchScreenState.CINEMATIC_INTRO),
+                "a pre-roster false-positive Skip pill must not latch careerStartTapped",
+            )
+        }
     }
 }

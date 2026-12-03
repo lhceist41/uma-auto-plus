@@ -263,6 +263,17 @@ internal fun exportsCareerLaunched(careerLaunchInitiated: Boolean, launchScreenS
     careerLaunchInitiated && launchScreenSeen
 
 /**
+ * True when a latched launch-zone screen proves a career is already past Start Career (e.g. a
+ * prior between-run navigator tapped Start Career and the current pass sees the opening cinematic,
+ * Quick Mode prompt, or an in-career tap-to-continue screen). PRE_RUN_CONFIRMATION alone does not
+ * qualify because its mode and deck gates have not passed yet.
+ */
+internal fun isPostStartCareerScreen(state: CareerLaunchNavigator.LaunchScreenState): Boolean =
+    state == CareerLaunchNavigator.LaunchScreenState.CINEMATIC_INTRO ||
+        state == CareerLaunchNavigator.LaunchScreenState.QUICK_MODE_PROMPT ||
+        state == CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE
+
+/**
  * Whether a launch proves its career's scenario: only one that advanced Scenario Select on the run's scenario and then latched. A launch
  * begun past Scenario Select never read the game's preselected scenario, and a resume's in-career Skip pill latches with no pick at all.
  */
@@ -1615,7 +1626,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                     careerLaunchInitiated = true
                     if (launchesNewCareer(finalizeToHomeMode, homeSeen = launchFlowEntered)) newCareerLaunched = true
                     if (detectedState != LaunchScreenState.TAP_TO_CONTINUE) careerLaunchScreenSeen = true
-                    if (detectedState != LaunchScreenState.PRE_RUN_CONFIRMATION) careerStartTapped = true
+                    if (isPostStartCareerScreen(detectedState)) careerStartTapped = true
                 }
             } else {
                 if (betweenRunRecovery.downloadingData(SystemClock.elapsedRealtime())) {
