@@ -562,6 +562,43 @@ class GrandmastersTurnLoopTest {
         }
 
         @Test
+        fun `special race pre-checks preserve prior exact turn on dateless screens without clobbering exactness`() {
+            var ocrUpdateAttempts = 0
+            var dateExact = true
+            val outcome =
+                evaluateSpecialRacePreChecks(
+                    enableStopBeforeFinals = false,
+                    enableStopAtDate = true,
+                    enableStopOnMandatoryRace = false,
+                    isFinaleSeason = false,
+                    dayAlreadyObserved = true,
+                    onCheckScenario = {},
+                    onMarkCareerObserved = {},
+                    onResetTurnFlags = {},
+                    onTryUpdateDate = {
+                        ocrUpdateAttempts++
+                        dateExact = false
+                    },
+                    readDateFresh = { specialRaceDateIsFresh(lastUpdateSucceeded = false, dayObserved = true, lastUpdateDayExact = dateExact) },
+                    onCheckFinalsStop = { false },
+                    onCheckStopAtDate = { fresh -> fresh },
+                )
+            assertEquals(0, ocrUpdateAttempts, "dateless special race screen must not re-OCR when day was already observed")
+            assertTrue(dateExact, "prior exact turn flag must stay intact so queueStopTurn and log text keep the exact turn")
+            assertEquals(SpecialRacePreCheckOutcome.STOP_AT_DATE, outcome)
+
+            // An unobserved or inexact prior date never passes as fresh.
+            assertFalse(specialRaceDateIsFresh(lastUpdateSucceeded = false, dayObserved = true, lastUpdateDayExact = false))
+            assertFalse(specialRaceDateIsFresh(lastUpdateSucceeded = false, dayObserved = false, lastUpdateDayExact = true))
+            assertTrue(specialRaceDateIsFresh(lastUpdateSucceeded = true, dayObserved = false, lastUpdateDayExact = false))
+
+            val campaignFile = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Campaign.kt")
+            val preCheckBody = campaignFile.readText().substringAfter("protected fun runSpecialRacePreChecks()").substringBefore("private fun produceGoalSnapshotIfDue(")
+            assertTrue(preCheckBody.contains("dayAlreadyObserved = date.dayObserved"))
+            assertTrue(preCheckBody.contains("specialRaceDateIsFresh(date.lastUpdateSucceeded, date.dayObserved, date.lastUpdateDayExact)"))
+        }
+
+        @Test
         fun `Campaign handleTryAgainDialog invokes handleScenarioTryAgain before disableRaceRetries abort`() {
             var fallbackCalled = false
             val handled =

@@ -160,6 +160,16 @@ internal enum class SpecialRacePreCheckOutcome {
 }
 
 /**
+ * Special race screens (GR/WBC/SWBC) have no date banner, so a fresh date either came from a
+ * live update or from an exact prior-turn observation; an inexact/unobserved date stays stale.
+ */
+internal fun specialRaceDateIsFresh(
+    lastUpdateSucceeded: Boolean,
+    dayObserved: Boolean,
+    lastUpdateDayExact: Boolean,
+): Boolean = lastUpdateSucceeded || (dayObserved && lastUpdateDayExact)
+
+/**
  * Shared pre-flight stop gate for standalone special race days (GR/WBC/SWBC) so they honor
  * scenario detection, career observation, Stop Before Finals, Stop at Date, and Stop on Mandatory
  * Race before any Race button is tapped.
@@ -169,6 +179,7 @@ internal fun evaluateSpecialRacePreChecks(
     enableStopAtDate: Boolean,
     enableStopOnMandatoryRace: Boolean,
     isFinaleSeason: Boolean,
+    dayAlreadyObserved: Boolean = false,
     onCheckScenario: () -> Unit,
     onMarkCareerObserved: () -> Unit,
     onResetTurnFlags: () -> Unit,
@@ -180,7 +191,7 @@ internal fun evaluateSpecialRacePreChecks(
     onCheckScenario()
     onMarkCareerObserved()
     onResetTurnFlags()
-    if ((enableStopBeforeFinals || enableStopAtDate) && !isFinaleSeason) {
+    if ((enableStopBeforeFinals || enableStopAtDate) && !isFinaleSeason && !dayAlreadyObserved) {
         onTryUpdateDate()
     }
     val dateFresh = readDateFresh()
@@ -4031,13 +4042,19 @@ abstract class Campaign(game: Game) : Task(game) {
                 enableStopAtDate = enableStopAtDate,
                 enableStopOnMandatoryRace = racing.enableStopOnMandatoryRace,
                 isFinaleSeason = date.bIsFinaleSeason,
+                dayAlreadyObserved = date.dayObserved,
                 onCheckScenario = { checkRaceDayCareerScenario() },
                 onMarkCareerObserved = { careerScreenObservedThisTask = true },
                 onResetTurnFlags = {
                     bHasCheckedDateThisTurn = false
                 },
-                onTryUpdateDate = { updateDate(isOnMainScreen = false) },
-                readDateFresh = { date.lastUpdateSucceeded || date.dayObserved },
+                onTryUpdateDate = {
+                    val priorExact = date.lastUpdateDayExact
+                    if (!updateDate(isOnMainScreen = false)) {
+                        date.lastUpdateDayExact = priorExact
+                    }
+                },
+                readDateFresh = { specialRaceDateIsFresh(date.lastUpdateSucceeded, date.dayObserved, date.lastUpdateDayExact) },
                 onCheckFinalsStop = { fresh -> checkFinalsStop(fresh) },
                 onCheckStopAtDate = { fresh -> checkStopAtDate(fresh) },
             )
