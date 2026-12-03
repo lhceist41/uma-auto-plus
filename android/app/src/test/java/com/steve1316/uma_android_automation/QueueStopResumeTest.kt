@@ -502,5 +502,69 @@ class QueueStopResumeTest {
                 "Game.start must catch overlay-Stop InterruptedException via runGuardedLaunchNavigation",
             )
         }
+
+        @Test
+        fun `Stop at loop top after successful navigation with delay 0 keeps the resume record`() {
+            // delayBetweenRunsSeconds = 0 skips the between-run wait; Stop caught at the loop top of run 2
+            // must preserve the saved resume record instead of letting keepsResumeRecordAfterStop clear it.
+            assertTrue(
+                StartModule.loopTopStopKeepsResumeRecord(
+                    enableRunQueue = true,
+                    isMiscQueue = false,
+                    runIndex = 2,
+                    careerAlreadyInSlot = true,
+                    stopByPlayer = true,
+                ),
+            )
+            assertTrue(
+                StartModule.loopTopStopKeepsResumeRecord(
+                    enableRunQueue = true,
+                    isMiscQueue = false,
+                    runIndex = 2,
+                    careerAlreadyInSlot = false,
+                    stopByPlayer = true,
+                ),
+            )
+            // Cold-start navigation just launched run 1 into the slot before Stop hit loop top.
+            assertTrue(
+                StartModule.loopTopStopKeepsResumeRecord(
+                    enableRunQueue = true,
+                    isMiscQueue = false,
+                    runIndex = 1,
+                    careerAlreadyInSlot = true,
+                    stopByPlayer = true,
+                ),
+            )
+            // Run 1 with no career started yet (or misc queue / non-queue) has no resume record to preserve.
+            assertFalse(
+                StartModule.loopTopStopKeepsResumeRecord(
+                    enableRunQueue = true,
+                    isMiscQueue = false,
+                    runIndex = 1,
+                    careerAlreadyInSlot = false,
+                    stopByPlayer = true,
+                ),
+            )
+            assertFalse(
+                StartModule.loopTopStopKeepsResumeRecord(
+                    enableRunQueue = true,
+                    isMiscQueue = true,
+                    runIndex = 2,
+                    careerAlreadyInSlot = true,
+                    stopByPlayer = true,
+                ),
+            )
+
+            // Verify keepsResumeRecordAfterStop keeps the record once loop top marks stopLeftCareer or launchStoppedByPlayer.
+            assertTrue(StartModule.keepsResumeRecordAfterStop(queueStopRequested = true, botStopReason = null, lastCareerFinished = false, stopLeftCareer = true, launchStopped = false))
+            assertTrue(StartModule.keepsResumeRecordAfterStop(queueStopRequested = true, botStopReason = null, lastCareerFinished = false, stopLeftCareer = false, launchStopped = true))
+
+            // Pin that the loop-top break in StartModule calls loopTopStopKeepsResumeRecord before exiting.
+            val loopTop = start.substringAfter("for (i in startFromRun..totalRuns) {").substringBefore("queueSkipRequested = false")
+            assertTrue(
+                loopTop.contains("loopTopStopKeepsResumeRecord("),
+                "loop-top stop break must preserve the resume record after successful navigation",
+            )
+        }
     }
 }

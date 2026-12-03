@@ -633,6 +633,19 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         fun navigationStoppedByPlayer(stopRequested: Boolean, botRunning: Boolean, botStopReason: String?, runPostedException: Boolean): Boolean =
             botStopReason == null && (stopRequested || isOverlayStop(botRunning, botStopReason, runPostedException))
 
+        /**
+         * True when a player Stop caught at the queue loop top (for example with delayBetweenRunsSeconds == 0
+         * or right after cold-start navigation succeeded) must preserve the saved resume record instead of
+         * letting the post-loop cleanup clear it.
+         */
+        fun loopTopStopKeepsResumeRecord(
+            enableRunQueue: Boolean,
+            isMiscQueue: Boolean,
+            runIndex: Int,
+            careerAlreadyInSlot: Boolean,
+            stopByPlayer: Boolean,
+        ): Boolean = enableRunQueue && !isMiscQueue && stopByPlayer && (runIndex > 1 || careerAlreadyInSlot)
+
         /** A Stop landing inside launch navigation comes back as an error; report the player's own Stop as MANUALLY_STOPPED. */
         fun resultForStoppedRun(result: TaskResult, botStopReason: String?): TaskResult =
             if (botStopReason == null && result is TaskResult.Error) {
@@ -2866,6 +2879,21 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 for (i in startFromRun..totalRuns) {
                     // Check stop flag before starting each run.
                     if (queueStopRequested || !BotService.isRunning) {
+                        val loopScenario = SettingsHelper.getStringSetting("general", "scenario")
+                        val loopIsMiscQueue = loopScenario == "Daily Races" || loopScenario == "Team Trials"
+                        val playerStop = navigationStoppedByPlayer(queueStopRequested, BotService.isRunning, queueStopReason, lastRunPostedException)
+                        val careerAlreadyInSlot = nextRunCareerLaunched || nextRunCareerInFlight || resumeReEntersCareer || previousRunLeftCareer
+                        if (loopTopStopKeepsResumeRecord(enableRunQueue, loopIsMiscQueue, i, careerAlreadyInSlot, playerStop)) {
+                            queueStopRequested = true
+                            if (careerAlreadyInSlot) {
+                                if (i == 1) {
+                                    saveQueueState(context, active = true, currentRun = i, totalRuns = totalRuns, phase = PHASE_CAREER, completedRuns = completedRuns)
+                                }
+                                stopLeftCareer = true
+                            } else {
+                                launchStoppedByPlayer = true
+                            }
+                        }
                         MessageLog.i(TAG, "[QUEUE] Queue stop requested before run $i. Exiting queue.")
                         break
                     }
