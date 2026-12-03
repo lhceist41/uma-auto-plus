@@ -4033,7 +4033,6 @@ abstract class Campaign(game: Game) : Task(game) {
                 onCheckScenario = { checkRaceDayCareerScenario() },
                 onMarkCareerObserved = { careerScreenObservedThisTask = true },
                 onResetTurnFlags = {
-                    racing.fanRequirementDeferred = false
                     bHasCheckedDateThisTurn = false
                 },
                 onTryUpdateDate = { updateDate(isOnMainScreen = false) },
