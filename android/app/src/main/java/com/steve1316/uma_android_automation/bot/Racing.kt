@@ -807,6 +807,21 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             return raceSurface == expected
         }
 
+        /**
+         * Selects fan-emergency race candidates: always requires [aptitudeMatches] (surface and distance B+),
+         * prefers races matching [surfacePreference] when any exist so a Dirt trainee is not sent onto Turf
+         * while a Dirt race is available, and falls back to other aptitude-qualified races only if none match.
+         */
+        internal fun selectFanEmergencyCandidates(
+            races: List<RaceData>,
+            surfacePreference: String,
+            aptitudeMatches: (RaceData) -> Boolean,
+        ): List<RaceData> {
+            val qualified = races.filter(aptitudeMatches)
+            val surfaceMatched = qualified.filter { matchesPreferredSurface(surfacePreference, it.trackSurface) }
+            return surfaceMatched.ifEmpty { qualified }
+        }
+
         /** True when [nextSmartRaceTurn] (absolute career turn) matches [currentTurn]. */
         internal fun isSmartRaceDay(nextSmartRaceTurn: Int?, currentTurn: Int): Boolean =
             nextSmartRaceTurn != null && nextSmartRaceTurn == currentTurn
@@ -3048,7 +3063,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             races.filter { race ->
                 val isRequirementActive = fanRequirementForcesRace || hasTrophyRequirement
                 val meetsFansThreshold = bypassMinFans || isRequirementActive || race.fans >= minFansThreshold
-                val meetsTrackSurfacePreference = isRequirementActive || matchesPreferredSurface(preferredTrackSurfaceString, race.trackSurface)
+                val meetsTrackSurfacePreference = matchesPreferredSurface(preferredTrackSurfaceString, race.trackSurface)
                 val meetsGradePreference = isRequirementActive || preferredGrades.isEmpty() || preferredGrades.contains(race.grade.name)
                 val meetsTrackDistancePreference = isRequirementActive || preferredDistances.isEmpty() || preferredDistances.contains(race.trackDistance.name)
 
@@ -4463,9 +4478,15 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         // aptitude-perfect OP dirt race, force-ending the career). Fans are the point in an
         // emergency — admit anything the trainee is competent in (terrain and distance aptitude B+)
         // and let tier-aware scoring rank the rest.
+        val emergencyCandidates =
+            if (bFanEmergencyActive) {
+                selectFanEmergencyCandidates(racesForSelection, preferredTrackSurfaceString) { checkRaceAptitudeMatch(it) }
+            } else {
+                emptyList()
+            }
         val filteredPlannedRaces =
             if (bFanEmergencyActive) {
-                plannedRaces.filter { checkRaceAptitudeMatch(it) }
+                emergencyCandidates.filter { race -> userPlannedRaces.any { it.raceName == race.name } }
             } else if (hasTrophyRequirement) {
                 if (hasG1OnlyRequirement) {
                     MessageLog.i(TAG, "[RACE] Trophy requirement active. Bypassing min fan threshold for G1 races.")
@@ -4478,7 +4499,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             }
         val filteredRegularRaces =
             if (bFanEmergencyActive) {
-                regularRaces.filter { checkRaceAptitudeMatch(it) }
+                emergencyCandidates.filter { race -> userPlannedRaces.none { it.raceName == race.name } }
             } else if (hasTrophyRequirement) {
                 filterRacesByCriteria(regularRaces, bypassMinFans = true)
             } else {

@@ -683,6 +683,65 @@ class RacingRaceSelectionTest {
         assertTrue(cmpGradeIdx > normGradeIdx, "grade normalization must happen before comparing race.grade.name")
         assertTrue(cmpDistIdx > normDistIdx, "distance normalization must happen before comparing race.trackDistance.name")
         assertTrue(body.contains("matchesPreferredSurface(preferredTrackSurfaceString, race.trackSurface)"), "surface check must use matchesPreferredSurface")
+        assertFalse(
+            body.contains("isRequirementActive || matchesPreferredSurface("),
+            "fan or trophy requirements must not bypass preferredTerrain in filterRacesByCriteria",
+        )
+    }
+
+    @Test
+    @DisplayName("Fan emergency prefers preferredTerrain over off-surface races and never admits Turf E-G for a Dirt trainee")
+    fun fanEmergencyHonorsPreferredSurfaceBeforeFallback() {
+        val turfRace =
+            Racing.RaceData(
+                name = "Asahi Hai Futurity Stakes",
+                grade = RaceGrade.G1,
+                fans = 7000,
+                nameFormatted = "Asahi Hai Futurity Stakes",
+                trackSurface = TrackSurface.TURF,
+                trackDistance = TrackDistance.MILE,
+                turnNumber = 23,
+            )
+        val dirtRace =
+            Racing.RaceData(
+                name = "Cattleya Stakes",
+                grade = RaceGrade.OP,
+                fans = 1600,
+                nameFormatted = "Cattleya Stakes",
+                trackSurface = TrackSurface.DIRT,
+                trackDistance = TrackDistance.MILE,
+                turnNumber = 22,
+            )
+
+        // Dual-surface trainee (both Turf and Dirt B+) with preferredTerrain = "Dirt": keeps Dirt when available.
+        val preferred = Racing.selectFanEmergencyCandidates(listOf(turfRace, dirtRace), "Dirt") { true }
+        assertEquals(listOf(dirtRace), preferred)
+
+        // Dual-surface trainee when only Turf is on screen: falls back to aptitude-qualified Turf to survive the fan goal.
+        val fallback = Racing.selectFanEmergencyCandidates(listOf(turfRace), "Dirt") { true }
+        assertEquals(listOf(turfRace), fallback)
+
+        // Pure Dirt trainee (Turf E-G fails aptitudeMatches): never enters Turf even when no Dirt race is on screen.
+        val pureDirt = Racing.selectFanEmergencyCandidates(listOf(turfRace), "Dirt") { it.trackSurface == TrackSurface.DIRT }
+        assertEquals(emptyList<Racing.RaceData>(), pureDirt)
+
+        // Pin that processSmartRacing routes bFanEmergencyActive through selectFanEmergencyCandidates.
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var racingSource: String? = null
+        repeat(8) {
+            val f = listOf(
+                File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+            ).firstOrNull { it.isFile }
+            if (f != null && racingSource == null) racingSource = f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        val smartBody = requireNotNull(racingSource).substringAfter("private fun processSmartRacing(").substringBefore("private fun processStandardRacing(")
+        assertTrue(
+            smartBody.contains("selectFanEmergencyCandidates("),
+            "processSmartRacing must honor preferredTerrain during bFanEmergencyActive",
+        )
     }
 
     @Test
