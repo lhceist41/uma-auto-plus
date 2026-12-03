@@ -261,6 +261,14 @@ class GameDateTest {
             assertFalse(GameDate.isFinaleString(""))
             assertFalse(GameDate.isFinaleString("", "Trackblazer"))
         }
+
+        @Test
+        fun `detects Grandmasters GM Underway when scenario is Grandmasters`() {
+            assertTrue(GameDate.isFinaleString("GM Underway", "Grandmasters"))
+            assertTrue(GameDate.isFinaleString("gm underway", "Grand Masters"))
+            assertFalse(GameDate.isFinaleString("GM Underway", "URA Finale"))
+            assertFalse(GameDate.isFinaleString("GM Underway"))
+        }
     }
 
     // =========================================================================

@@ -10,6 +10,11 @@ import com.steve1316.uma_android_automation.components.IconTrainingEventHorsesho
 import com.steve1316.uma_android_automation.types.Mood
 import com.steve1316.uma_android_automation.types.NegativeStatus
 import com.steve1316.uma_android_automation.types.PositiveStatus
+import com.steve1316.uma_android_automation.utils.GRANDMASTERS_GODDESS_CHOICE_NAMES
+import com.steve1316.uma_android_automation.utils.SparkPixelSampler
+import com.steve1316.uma_android_automation.utils.grandmastersThoseWhoRanBeforeCharmedRows
+import com.steve1316.uma_android_automation.utils.grandmastersThoseWhoRanBeforeScreenPresent
+import com.steve1316.uma_android_automation.utils.selectThoseWhoRanBeforeOption
 import net.ricecode.similarity.JaroWinklerStrategy
 import net.ricecode.similarity.StringSimilarityServiceImpl
 import org.json.JSONObject
@@ -696,6 +701,12 @@ class TrainingEvent(private val game: Game, private val campaign: Campaign) {
      * This method performs OCR to identify the event and its associated rewards. It then evaluates the options based on user preferences and character specific overrides to select the best possible
      * outcome.
      */
+    private fun isGrandmastersGoddessChoiceEvent(eventTitle: String): Boolean {
+        if (eventTitle.lowercase().contains("those who ran before")) return true
+        val bitmap = game.imageUtils.getSourceBitmap()
+        return grandmastersThoseWhoRanBeforeScreenPresent(SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }, bitmap.width, bitmap.height)
+    }
+
     fun handleTrainingEvent() {
         MessageLog.v(TAG, "\n********************")
         MessageLog.v(TAG, "[TRAINING_EVENT] Starting Training Event process on ${campaign.date}.")
@@ -821,6 +832,24 @@ class TrainingEvent(private val game: Game, private val campaign: Campaign) {
             // Its own scan for the same reason: this event's option count varies from zero to five and the OCR pass lets the panel settle.
             val teamNameOptionLocations: ArrayList<Point> = IconTrainingEventHorseshoe.findAll(game.imageUtils)
             optionSelected = selectUnityCupTeamNameEvent(teamNameOptionLocations)
+            specialEventHandled = true
+        } else if (GrandmastersScenario.matches(game.scenario) && trainingOptionLocations.size == 3 && isGrandmastersGoddessChoiceEvent(eventTitle)) {
+            val bitmap = game.imageUtils.getSourceBitmap()
+            val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
+            val charmedRows = grandmastersThoseWhoRanBeforeCharmedRows(sampler, bitmap.width, bitmap.height)
+            val scenarioOverride = checkScenarioEventOverride(game.scenario, "Those Who Ran Before")
+            optionSelected =
+                if (scenarioOverride != null && scenarioOverride in 0 until trainingOptionLocations.size) {
+                    scenarioOverride
+                } else {
+                    selectThoseWhoRanBeforeOption(charmedRows)
+                }
+            val label = GRANDMASTERS_GODDESS_CHOICE_NAMES.getOrElse(optionSelected) { "Option ${optionSelected + 1}" }
+            MessageLog.i(
+                TAG,
+                "[GRANDMASTERS] \"Those Who Ran Before\" goddess choice event: charmedRows=$charmedRows, " +
+                    "selecting option ${optionSelected + 1} ($label).",
+            )
             specialEventHandled = true
         } else if (specialEventResult != null) {
             val (selectedOptionIndex, _) = specialEventResult

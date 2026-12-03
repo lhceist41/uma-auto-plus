@@ -51,6 +51,8 @@ import com.steve1316.uma_android_automation.components.LabelRivalRacer
 import com.steve1316.uma_android_automation.components.LabelThereAreNoRacesToCompeteIn
 import com.steve1316.uma_android_automation.types.Aptitude
 import com.steve1316.uma_android_automation.types.BoundingBox
+import com.steve1316.uma_android_automation.utils.SparkPixelSampler
+import com.steve1316.uma_android_automation.utils.grandmastersViewResultsLocked
 import com.steve1316.uma_android_automation.types.DateYear
 import com.steve1316.uma_android_automation.types.GameDate
 import com.steve1316.uma_android_automation.types.PredictionTier
@@ -124,7 +126,7 @@ enum class GoalCriteriaTier(val label: ComponentInterface, val description: Stri
 class Racing(private val game: Game, private val campaign: Campaign) {
     /** Races button for the active scenario; Grand Concert restyles it so the stock template misses. Resolved per access because the scenario is live game state. */
     private val racesButton: ButtonInterface
-        get() = if (GrandConcertScenario.matches(game.scenario)) ButtonRacesGrandConcert else ButtonRaces
+        get() = if (GrandConcertScenario.matches(game.scenario) || GrandmastersScenario.matches(game.scenario)) ButtonRacesGrandConcert else ButtonRaces
 
     /** Whether to enable farming fans through extra races. */
     private val enableFarmingFans = SettingsHelper.getBooleanSetting("racing", "enableFarmingFans")
@@ -2283,6 +2285,11 @@ class Racing(private val game: Game, private val campaign: Campaign) {
      * @return Whether the skip button is disabled, or null if the button could not be found.
      */
     private fun isSkipLocked(sourceBitmap: Bitmap): Boolean? {
+        if (GrandmastersScenario.matches(game.scenario) &&
+            grandmastersViewResultsLocked(SparkPixelSampler { x, y -> sourceBitmap.getPixel(x, y) }, sourceBitmap.width, sourceBitmap.height)
+        ) {
+            return true
+        }
         val bIsLocked: Boolean? = ButtonViewResults.checkDisabled(game.imageUtils, sourceBitmap)
         if (bIsLocked != true) {
             return bIsLocked

@@ -37,6 +37,7 @@ import com.steve1316.uma_android_automation.components.ButtonHomeFansInfo
 import com.steve1316.uma_android_automation.components.ButtonHomeFullStats
 import com.steve1316.uma_android_automation.components.ButtonInfirmary
 import com.steve1316.uma_android_automation.components.ButtonInfirmaryGrandConcert
+import com.steve1316.uma_android_automation.components.ButtonInfirmaryGrandmasters
 import com.steve1316.uma_android_automation.components.ButtonInheritance
 import com.steve1316.uma_android_automation.components.ButtonNext
 import com.steve1316.uma_android_automation.components.ButtonNextRaceEnd
@@ -49,6 +50,7 @@ import com.steve1316.uma_android_automation.components.ButtonRaceStrategyFront
 import com.steve1316.uma_android_automation.components.ButtonRaceStrategyLate
 import com.steve1316.uma_android_automation.components.ButtonRaceStrategyPace
 import com.steve1316.uma_android_automation.components.ButtonRecreation
+import com.steve1316.uma_android_automation.components.ButtonRecreationGrandmasters
 import com.steve1316.uma_android_automation.components.ButtonRest
 import com.steve1316.uma_android_automation.components.ButtonRestAndRecreation
 import com.steve1316.uma_android_automation.components.ButtonInterface
@@ -1856,7 +1858,11 @@ abstract class Campaign(game: Game) : Task(game) {
      * @param args Additional arguments from dialog handling.
      * @return The result of the dialog handling operation.
      */
+    /** Scenario hook for custom Try Again behavior (e.g., non-fatal scenario races). Return null to use shared handling. */
+    open fun handleScenarioTryAgain(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult? = null
+
     private fun handleTryAgainDialog(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult {
+        handleScenarioTryAgain(dialog, args)?.let { return it }
         // All branches need a slight delay to allow the dialog to close since the runRaceWithRetries() loop handles dialogs at the start of each iteration.
         // Can cause problem where we handle one branch then immediately handle dialogs again and handle a second branch for the same dialog instance.
         if (racing.disableRaceRetries) {
@@ -2377,7 +2383,15 @@ abstract class Campaign(game: Game) : Task(game) {
      * while its summer camp shows the standard-size one, so the stock template stays as the fallback. Resolved per access because the scenario is live game state.
      */
     private val infirmaryButtons: List<ButtonInterface>
-        get() = if (GrandConcertScenario.matches(game.scenario)) listOf(ButtonInfirmaryGrandConcert, ButtonInfirmary) else listOf(ButtonInfirmary)
+        get() =
+            when {
+                GrandConcertScenario.matches(game.scenario) -> listOf(ButtonInfirmaryGrandConcert, ButtonInfirmary)
+                GrandmastersScenario.matches(game.scenario) -> listOf(ButtonInfirmaryGrandmasters, ButtonInfirmary)
+                else -> listOf(ButtonInfirmary)
+            }
+
+    private val recreationButton: ButtonInterface
+        get() = if (GrandmastersScenario.matches(game.scenario)) ButtonRecreationGrandmasters else ButtonRecreation
 
     /**
      * Checks if the trainee has an injury and attempts to heal it.
@@ -2728,7 +2742,8 @@ abstract class Campaign(game: Game) : Task(game) {
             false
         } else if ((trainee.mood < targetMood) &&
             (
-                ButtonRecreation.check(game.imageUtils, sourceBitmap = sourceBitmap) ||
+                recreationButton.check(game.imageUtils, sourceBitmap = sourceBitmap) ||
+                    ButtonRecreation.check(game.imageUtils, sourceBitmap = sourceBitmap) ||
                     ButtonRestAndRecreation.check(
                         game.imageUtils,
                         sourceBitmap = sourceBitmap,
@@ -2759,7 +2774,9 @@ abstract class Campaign(game: Game) : Task(game) {
                     } else {
                         sourceBitmap
                     }
-                if (!ButtonRecreation.click(game.imageUtils, sourceBitmap = recreationBitmap)) {
+                if (!recreationButton.click(game.imageUtils, sourceBitmap = recreationBitmap) &&
+                    !ButtonRecreation.click(game.imageUtils, sourceBitmap = recreationBitmap)
+                ) {
                     ButtonRestAndRecreation.click(game.imageUtils, sourceBitmap = recreationBitmap)
                 }
 
@@ -2886,7 +2903,7 @@ abstract class Campaign(game: Game) : Task(game) {
      * @return True if the Recreation date event was successfully completed, false otherwise.
      */
     open fun handleRecreationDate(recoverMoodIfCompleted: Boolean = false, allowFinalOuting: Boolean = true, doDateRecreation: Boolean = true): Boolean {
-        return if (ButtonRecreation.click(game.imageUtils)) {
+        return if (recreationButton.click(game.imageUtils) || ButtonRecreation.click(game.imageUtils)) {
             // Tap OK for the possibility of a scheduled race warning popup.
             game.wait(game.dialogWaitDelay)
             ButtonOk.click(game.imageUtils, region = game.imageUtils.regionMiddle)

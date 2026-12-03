@@ -18,6 +18,7 @@ import com.steve1316.uma_android_automation.MainActivity
 import com.steve1316.uma_android_automation.StartModule
 import com.steve1316.uma_android_automation.bot.Game
 import com.steve1316.uma_android_automation.bot.GrandConcertScenario
+import com.steve1316.uma_android_automation.bot.GrandmastersScenario
 import com.steve1316.uma_android_automation.bot.SKILL_POINTS_UNREADABLE
 import com.steve1316.uma_android_automation.bot.parseSkillPointsText
 import com.steve1316.uma_android_automation.components.ButtonRaceListFullStats
@@ -2625,7 +2626,7 @@ class CustomImageUtils(context: Context, private val game: Game) : ImageUtils(co
             // panels URA lacks); the URA region (-246,-100) instead lands on GC's "Concert in N" banner
             // and read the label, not a number. Share the Unity Cup region, which frames the digits.
             val (offsetX, offsetY, width, height) =
-                if (game.scenario == "Unity Cup" || GrandConcertScenario.matches(game.scenario)) {
+                if (game.scenario == "Unity Cup" || GrandConcertScenario.matches(game.scenario) || GrandmastersScenario.matches(game.scenario)) {
                     listOf(-260, -137, relWidth(100), relHeight(80))
                 } else {
                     listOf(-246, -100, relWidth(140), relHeight(95))
@@ -2726,7 +2727,7 @@ class CustomImageUtils(context: Context, private val game: Game) : ImageUtils(co
         // panel, turn box, and goal), so the URA offset (-268) window ends mid-date and OCR read only
         // "Classic". The Unity Cup -40 offset already spans the full date, so Grand Concert shares it.
         val offsetX =
-            if (game.scenario == "Unity Cup" || GrandConcertScenario.matches(game.scenario)) {
+            if (game.scenario == "Unity Cup" || GrandConcertScenario.matches(game.scenario) || GrandmastersScenario.matches(game.scenario)) {
                 -40
             } else {
                 -268

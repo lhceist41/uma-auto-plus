@@ -3,6 +3,7 @@ package com.steve1316.uma_android_automation.types
 import com.steve1316.automation_library.utils.MessageLog
 import com.steve1316.automation_library.utils.TextUtils
 import com.steve1316.uma_android_automation.MainActivity
+import com.steve1316.uma_android_automation.bot.GrandmastersScenario
 import com.steve1316.uma_android_automation.components.LabelEnergy
 import com.steve1316.uma_android_automation.types.DateMonth
 import com.steve1316.uma_android_automation.types.DatePhase
@@ -317,8 +318,17 @@ class GameDate {
          */
         fun isFinaleString(dayString: String, scenario: String? = null): Boolean {
             val lower = dayString.lowercase()
-            return lower.contains("finale") || (scenario == "Trackblazer" && lower.contains("climax races underway"))
+            return lower.contains("finale") ||
+                (scenario == "Trackblazer" && lower.contains("climax races underway")) ||
+                (GrandmastersScenario.matches(scenario) && (lower.contains("gm underway") || lower.contains("grandmasters")))
         }
+
+        /** Maps the remaining-turns counter on the 5-turn Grandmasters finale phase (5..1, or 0 on race day) to turn 73..78. */
+        internal fun parseGrandmastersFinaleDay(turnsRemaining: Int?): Int? =
+            when (turnsRemaining) {
+                in 0..5 -> 78 - turnsRemaining!!
+                else -> null
+            }
 
         /** Result of reading a Finale screen's round; [exact] is false when the round could not be read and defaulted to turn 73. */
         internal data class FinalsDayRead(val day: Int?, val exact: Boolean, val dayString: String?)
@@ -337,12 +347,17 @@ class GameDate {
             scenario: String?,
             readTrackblazerText: () -> String?,
             readGoalText: () -> String,
+            readTurnsRemaining: () -> Int = { -1 },
         ): FinalsDayRead {
             if (dayString == null) return FinalsDayRead(null, false, null)
             if (!isFinaleString(dayString, scenario)) return FinalsDayRead(null, false, dayString)
             if (scenario == "Trackblazer") {
                 val detectedText = readTrackblazerText() ?: return FinalsDayRead(73, false, dayString)
                 val exactDay = parseTrackblazerFinaleDayOrNull(detectedText)
+                return if (exactDay != null) FinalsDayRead(exactDay, true, dayString) else FinalsDayRead(73, false, dayString)
+            }
+            if (GrandmastersScenario.matches(scenario)) {
+                val exactDay = parseGrandmastersFinaleDay(readTurnsRemaining())
                 return if (exactDay != null) FinalsDayRead(exactDay, true, dayString) else FinalsDayRead(73, false, dayString)
             }
             val exactDay = parseFinaleGoalDay(readGoalText())
@@ -456,6 +471,7 @@ class GameDate {
                         }
                     },
                     readGoalText = { imageUtils.getGoalText() },
+                    readTurnsRemaining = { imageUtils.determineTurnsRemainingBeforeNextGoal() },
                 )
             if (read.day == null) return read
             if (scenario == "Trackblazer") {
