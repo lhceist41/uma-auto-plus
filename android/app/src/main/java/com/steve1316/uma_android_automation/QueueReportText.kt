@@ -525,6 +525,7 @@ internal val STUCK_SCREEN_LABELS: Map<String, String> =
         "POST_RUN_RESULTS" to "a post-career results screen",
         "SKILL_EVOLUTION_DIALOG" to "the Skill Evolution dialog",
         "SKILL_EVOLUTION_CUT_IN" to "the Skill Evolution animation",
+        "QUIT_GAME_DIALOG" to "the quit game dialog",
         "SPARKS_SCREEN" to "the Sparks screen",
         "CONFIRM_REROLL_DIALOG" to "the Confirm Reroll dialog",
         "SPARKS_REROLLED_RESULT" to "the Sparks Rerolled screen",

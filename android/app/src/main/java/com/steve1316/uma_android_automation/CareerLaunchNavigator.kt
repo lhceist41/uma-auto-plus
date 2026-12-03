@@ -336,6 +336,45 @@ internal fun postEvolutionCutInStep(stillCutIn: Boolean): PostEvolutionCutInStep
     if (stillCutIn) PostEvolutionCutInStep.TAP else PostEvolutionCutInStep.SKIP_ALREADY_GONE
 
 /**
+ * Matches OCR text from the game's "quit the game?" confirmation dialog (typically titled
+ * "Confirmation" or "Quit Game" with body asking to quit/exit/close the game or app).
+ */
+internal fun isQuitGameDialogText(text: String?): Boolean {
+    if (text.isNullOrBlank()) return false
+    val clean = text.lowercase().replace(Regex("[^a-z\\s]"), " ").replace(Regex("\\s+"), " ").trim()
+    if (clean.isEmpty()) return false
+    if (Regex("\\b(quit|exit|close)\\b(?:\\s+\\w+){0,3}\\s+\\b(game|app|application)\\b").containsMatchIn(clean)) {
+        return true
+    }
+    val compact = clean.replace(" ", "")
+    return compact.contains("quitthegame") || compact.contains("quitgame") || compact.contains("exitthegame") || compact.contains("exitgame")
+}
+
+/**
+ * Classifies the generic advance-button branch in [CareerLaunchNavigator.detectScreenState],
+ * ensuring the game's "quit the game?" confirmation dialog is never classified as POST_RUN_RESULTS.
+ * OCR ([readQuitDialogText]) is only evaluated when OK or Cancel is visible.
+ */
+internal fun classifyPostRunOrQuitState(
+    hasNext: Boolean,
+    hasOk: Boolean,
+    hasCancel: Boolean,
+    hasOtherAdvanceButton: Boolean,
+    readQuitDialogText: () -> String?,
+): CareerLaunchNavigator.LaunchScreenState? {
+    if (hasOk || hasCancel) {
+        if (isQuitGameDialogText(readQuitDialogText())) {
+            return CareerLaunchNavigator.LaunchScreenState.QUIT_GAME_DIALOG
+        }
+    }
+    return if (hasNext || hasOk || hasOtherAdvanceButton) {
+        CareerLaunchNavigator.LaunchScreenState.POST_RUN_RESULTS
+    } else {
+        null
+    }
+}
+
+/**
  * Result of a navigation attempt between runs.
  *
  * @property success Whether navigation completed successfully.
@@ -658,6 +697,9 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
 
         /** Post-career "EVOLVED! <skill>" full-screen cut-in shown after confirming Skill Evolution. */
         SKILL_EVOLUTION_CUT_IN,
+
+        /** The game's "quit the game?" confirmation dialog (Cancel / OK); dismissed with Cancel, never OK. */
+        QUIT_GAME_DIALOG,
 
         /** Career-end SPARKS screen: the generated spark set with "Reroll Sparks" + Confirm. */
         SPARKS_SCREEN,
@@ -2068,13 +2110,21 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             else -> Unit
         }
 
+        // The game's "quit the game?" confirmation dialog (Cancel / OK) must never fall through
+        // to POST_RUN_RESULTS, whose handler clicks OK and closes the game.
+        val hasOk = ButtonOk.check(iu, sourceBitmap = bitmap)
+        val hasCancel = ButtonCancel.check(iu, sourceBitmap = bitmap)
+        if (classifyPostRunOrQuitState(hasNext = false, hasOk = hasOk, hasCancel = hasCancel, hasOtherAdvanceButton = false) { readQuitDialogText(bitmap) } == LaunchScreenState.QUIT_GAME_DIALOG) {
+            return LaunchScreenState.QUIT_GAME_DIALOG
+        }
+
         // POST_RUN_RESULTS - generic post-run / between-screens dialog with Next, OK, Confirm,
         // or Close (wide or compact-pill style) as the primary advance button. This is the most
         // common state during between-run navigation (10-20 iterations per career), so we check it early.
         // Consolidated into a single short-circuit `||` chain so a Next match avoids running
         // the other three template scans. Order within the chain is most-common-first.
         if (ButtonNext.check(iu, sourceBitmap = bitmap) ||
-            ButtonOk.check(iu, sourceBitmap = bitmap) ||
+            hasOk ||
             ButtonConfirm.check(iu, sourceBitmap = bitmap) ||
             ButtonClose.check(iu, sourceBitmap = bitmap) ||
             ButtonCloseDialog.check(iu, sourceBitmap = bitmap)
@@ -2379,6 +2429,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             LaunchScreenState.SPARKS_KEEP_CONFIRMATION -> handleSparksKeepConfirmation()
             LaunchScreenState.SKILL_EVOLUTION_DIALOG -> handleSkillEvolutionDialog()
             LaunchScreenState.SKILL_EVOLUTION_CUT_IN -> handleSkillEvolutionCutIn()
+            LaunchScreenState.QUIT_GAME_DIALOG -> handleQuitGameDialog()
             LaunchScreenState.POST_RUN_RESULTS -> handlePostRunResults()
             LaunchScreenState.VETERAN_UMAMUSUME_MAX -> handleVeteranUmamusumeMax()
             LaunchScreenState.CAREER_COMPLETE_DIALOG -> handleCareerCompleteDialog()
@@ -2667,6 +2718,44 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             "nav_skill_evolution_cutin_tap",
         )
         waitSafe(1.5)
+        return TransitionResult.Continue
+    }
+
+    /** Reads the header and body region of a centered confirmation dialog for quit-game text. */
+    private fun readQuitDialogText(bitmap: Bitmap): String? =
+        try {
+            iu.performOCROnRegion(
+                bitmap,
+                (bitmap.width * 0.10).toInt(),
+                (bitmap.height * 0.25).toInt(),
+                (bitmap.width * 0.80).toInt().coerceAtLeast(1),
+                (bitmap.height * 0.37).toInt().coerceAtLeast(1),
+                useThreshold = false,
+                useGrayscale = true,
+                scale = 1.5,
+                ocrEngine = "mlkit",
+                debugName = "nav_quit_dialog_ocr",
+            )
+        } catch (e: InterruptedException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+
+    /**
+     * QUIT_GAME_DIALOG: the game's "quit the game?" confirmation dialog (Cancel / OK).
+     * Always dismisses with Cancel and never taps OK. If Cancel misses on one capture (e.g. a
+     * transient flicker or the dialog already closed), re-detects through the bounded stuck-state
+     * loop rather than failing on the first miss.
+     */
+    private fun handleQuitGameDialog(): TransitionResult {
+        MessageLog.w(TAG, "[NAV] Quit Game dialog detected; dismissing with Cancel (never OK).")
+        if (ButtonCancel.click(iu)) {
+            waitSafe(1.5)
+        } else {
+            MessageLog.w(TAG, "[NAV] Quit Game dialog Cancel button missed; re-detecting (refusing to tap OK).")
+            waitSafe(1.0)
+        }
         return TransitionResult.Continue
     }
 
@@ -5189,6 +5278,12 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         // click must not happen on a BLOCK verdict or, in Adaptive mode, without a usable one.
         if (ButtonCompleteCareer.check(iu, sourceBitmap = bitmap)) {
             finalizeBlockFailure("POST_RUN_RESULTS -> COMPLETE_CAREER_CONFIRMATION", opensDialog = true)?.let { return it }
+        }
+
+        // Defense in depth: if the "quit the game?" dialog appeared between detection and this
+        // capture, dismiss it with Cancel rather than clicking OK and closing the game.
+        if (ButtonOk.check(iu, sourceBitmap = bitmap) && isQuitGameDialogText(readQuitDialogText(bitmap))) {
+            return handleQuitGameDialog()
         }
 
         var clickedButton = ""

@@ -635,4 +635,110 @@ class BetweenRunDialogsTest {
             assertTrue(loop.indexOf(progress) < loop.indexOf("iterationsWithoutProgress++"))
         }
     }
+
+    @Nested
+    @DisplayName("the game's quit confirmation dialog")
+    inner class QuitGameDialog {
+        @Test
+        fun `recognizes quit-game wording and rejects real post-run results text`() {
+            for (quitText in listOf(
+                "Quit the game?",
+                "Confirmation\nDo you want to quit the game?",
+                "Are you sure you want to quit the game?",
+                "Quit Game\nAre you sure?",
+                "Exit the game?",
+                "Close the game?",
+                "Quit the app?",
+                "Quit\nthe game?",
+            )) {
+                assertTrue(isQuitGameDialogText(quitText), "expected quit dialog match for: $quitText")
+            }
+            for (otherText in listOf(
+                "Results",
+                "Rewards Collected",
+                "Career Complete",
+                "Goal Complete",
+                "Bond Level Up",
+                "Mission Complete",
+                "Close this notice",
+                "",
+                null,
+            )) {
+                assertFalse(isQuitGameDialogText(otherText), "must not match non-quit text: $otherText")
+            }
+        }
+
+        @Test
+        fun `quit dialog never classifies as POST_RUN_RESULTS while real post-run results still do`() {
+            val quitText = "Confirmation\nDo you want to quit the game?"
+            // Standard Cancel + OK quit dialog.
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.QUIT_GAME_DIALOG,
+                classifyPostRunOrQuitState(hasNext = false, hasOk = true, hasCancel = true, hasOtherAdvanceButton = false) { quitText },
+            )
+            // Even if Cancel flickers or dimmed Next matches behind the modal, OK + quit text is QUIT_GAME_DIALOG.
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.QUIT_GAME_DIALOG,
+                classifyPostRunOrQuitState(hasNext = false, hasOk = true, hasCancel = false, hasOtherAdvanceButton = false) { quitText },
+            )
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.QUIT_GAME_DIALOG,
+                classifyPostRunOrQuitState(hasNext = true, hasOk = true, hasCancel = true, hasOtherAdvanceButton = false) { quitText },
+            )
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.QUIT_GAME_DIALOG,
+                classifyPostRunOrQuitState(hasNext = false, hasOk = false, hasCancel = true, hasOtherAdvanceButton = false) { quitText },
+            )
+
+            // Real post-run results screens still classify as POST_RUN_RESULTS.
+            var ocrCalls = 0
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.POST_RUN_RESULTS,
+                classifyPostRunOrQuitState(hasNext = true, hasOk = false, hasCancel = false, hasOtherAdvanceButton = false) {
+                    ocrCalls++
+                    "Results"
+                },
+            )
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.POST_RUN_RESULTS,
+                classifyPostRunOrQuitState(hasNext = false, hasOk = false, hasCancel = false, hasOtherAdvanceButton = true) {
+                    ocrCalls++
+                    "Confirm"
+                },
+            )
+            assertEquals(0, ocrCalls, "Next/Confirm/Close screens without OK or Cancel must skip quit-dialog OCR")
+
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.POST_RUN_RESULTS,
+                classifyPostRunOrQuitState(hasNext = false, hasOk = true, hasCancel = false, hasOtherAdvanceButton = false) { "Bond Level Up" },
+            )
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.POST_RUN_RESULTS,
+                classifyPostRunOrQuitState(hasNext = false, hasOk = true, hasCancel = true, hasOtherAdvanceButton = false) { "Mission Complete" },
+            )
+            // A non-quit dialog showing only Cancel (no Next/OK/Confirm/Close) falls through to later detectors.
+            assertNull(
+                classifyPostRunOrQuitState(hasNext = false, hasOk = false, hasCancel = true, hasOtherAdvanceButton = false) { "Restore TP?" },
+            )
+        }
+
+        @Test
+        fun `navigator dismisses QUIT_GAME_DIALOG with Cancel, never OK, and guards handlePostRunResults`() {
+            val detect = body(navigator, "private fun detectScreenState(")
+            assertTrue(detect.contains("classifyPostRunOrQuitState("), "detectScreenState must classify via classifyPostRunOrQuitState")
+            val quitIdx = detect.indexOf("return LaunchScreenState.QUIT_GAME_DIALOG")
+            val postRunIdx = detect.indexOf("return LaunchScreenState.POST_RUN_RESULTS")
+            assertTrue(quitIdx in 0 until postRunIdx, "QUIT_GAME_DIALOG must be detected before POST_RUN_RESULTS")
+            assertTrue(navigator.contains("LaunchScreenState.QUIT_GAME_DIALOG -> handleQuitGameDialog()"))
+
+            val quitHandler = body(navigator, "private fun handleQuitGameDialog(")
+            assertTrue(quitHandler.contains("ButtonCancel.click(iu)"), "QUIT_GAME_DIALOG must dismiss with Cancel")
+            assertFalse(quitHandler.contains("ButtonOk"), "QUIT_GAME_DIALOG must never touch ButtonOk")
+
+            val postRunHandler = body(navigator, "private fun handlePostRunResults(")
+            val guardIdx = postRunHandler.indexOf("isQuitGameDialogText(readQuitDialogText(bitmap))")
+            val okClickIdx = postRunHandler.indexOf("ButtonOk.click(iu, sourceBitmap = bitmap)")
+            assertTrue(guardIdx in 0 until okClickIdx, "handlePostRunResults must guard against quit dialog before clicking OK")
+        }
+    }
 }
