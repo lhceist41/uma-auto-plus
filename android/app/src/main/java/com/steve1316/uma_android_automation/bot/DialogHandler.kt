@@ -348,7 +348,7 @@ open class DialogHandler(val game: Game) {
                 //   - "Never"        -> always cancel.
                 //   - "GoalRaces"    -> spend only to retry a lost goal race.
                 //   - "G1Only"       -> spend only if last race was G1.
-                //   - "G1AndFinale"  -> spend for G1 or Twinkle Star Climax finale (RaceGrade.FINALE).
+                //   - "G1AndFinale"  -> spend for G1, Twinkle Star Climax finale, or Grandmasters finale (RaceGrade.FINALE).
                 //   - "Always"       -> always spend.
                 // Falls back to "Never" for unknown policies or if race grade is somehow unavailable
                 // (e.g., misc tasks where this dialog shouldn't fire anyway).

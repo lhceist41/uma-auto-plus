@@ -508,7 +508,8 @@ export const defaultSettings: Settings = {
         disableRaceRetries: false,
         enableFreeRaceRetry: false,
         // Offered for 10 carats when a retry has no free retry or held Alarm Clock left. "G1AndFinale" also covers
-        // Twinkle Star Climax finale races (turns 73-75 in Trackblazer). "Never" cancels and never spends carats.
+        // Twinkle Star Climax finale races (turns 73-75 in Trackblazer) and the Grandmasters finale race (turn 78).
+        // "Never" cancels and never spends carats.
         alarmClockPolicy: "Never",
         enableCompleteCareerOnFailure: false,
         enableStopOnMandatoryRaces: false,

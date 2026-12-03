@@ -276,6 +276,20 @@ describe("Complete Career on Failure", () => {
     })
 })
 
+describe("Alarm Clock Carat Policy", () => {
+    const page = fs.readFileSync(path.join(PAGES_DIR, "RacingSettings", "index.tsx"), "utf8")
+    const g1AndFinaleOption = page.match(/\{\s*value:\s*"G1AndFinale",\s*label:\s*"([^"]+)"\s*\}/)?.[1] ?? ""
+    const descriptionBlock =
+        page.match(/searchId="alarm-clock-policy"[\s\S]*?<Text style=\{styles\.inputDescription\}>([\s\S]*?)<CustomCheckbox/)?.[1] ?? ""
+
+    it("names both Twinkle Star Climax and Grandmasters finale in the G1AndFinale label and description", () => {
+        expect(g1AndFinaleOption).toMatch(/Grandmasters/i)
+        expect(g1AndFinaleOption).toMatch(/Climax/i)
+        expect(descriptionBlock).toMatch(/Grandmasters finale/i)
+        expect(descriptionBlock).toMatch(/Twinkle Star Climax finale/i)
+    })
+})
+
 describe("search result section names", () => {
     const header = fs.readFileSync(path.join(__dirname, "..", "..", "components", "PageHeader", "index.tsx"), "utf8")
     const start = header.indexOf("const pageNameMapping")
