@@ -976,4 +976,41 @@ class RacingRaceSelectionTest {
         // Only selectMandatoryRace itself should contain bare `return true`.
         assertEquals(1, Regex("\\breturn true\\b").findAll(block).count())
     }
+
+    @Test
+    @DisplayName("standard racing preferred-terrain scroll does not scroll past a matched goal-grade page or unreadable rows")
+    fun standardRacingSurfaceScrollRespectsGoalGradeAndUnreadableRows() {
+        // Matched goal-grade row on screen: never scroll past it looking for Dirt.
+        assertFalse(
+            Racing.shouldScrollStandardRacingForSurface(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                hasMatchedGoalGrade = true,
+            ),
+        )
+        // OCR miss (empty lookup): fail open and do not scroll away from page 1.
+        assertFalse(
+            Racing.shouldScrollStandardRacingForSurface(
+                rowSurfaces = listOf(emptySet(), setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                hasMatchedGoalGrade = false,
+            ),
+        )
+        // Known off-surface page with no matched goal grade: scroll to look for Dirt.
+        assertTrue(
+            Racing.shouldScrollStandardRacingForSurface(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                hasMatchedGoalGrade = false,
+            ),
+        )
+        // Preferred surface already visible: no scroll needed.
+        assertFalse(
+            Racing.shouldScrollStandardRacingForSurface(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
+                surfacePreference = "Dirt",
+                hasMatchedGoalGrade = false,
+            ),
+        )
+    }
 }
