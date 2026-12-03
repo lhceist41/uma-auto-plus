@@ -417,7 +417,7 @@ class SparkChooserModelTest {
                 dir = dir?.parentFile
             }
             val families = org.json.JSONObject(requireNotNull(asset) { "missing veteran_factor_domain.json" }.readText()).getJSONObject("families")
-            val names = linkedSetOf("10000000% OUTPUT!")
+            val names = linkedSetOf("1000% Output!", "10000000% OUTPUT!")
             for (family in families.keys()) {
                 val arr = families.getJSONArray(family)
                 for (i in 0 until arr.length()) names.add(arr.getString(i))

@@ -6,7 +6,7 @@
     "skillsSchemaVersion": 1,
     "racesSchemaVersion": 1
   },
-  "fingerprint": "52bfae24a2c76684f2cf6e1bb95db463b5499a608d0057f522c95fb6fefc6e19",
+  "fingerprint": "0cc4922ce37e44fcf2ecdfe6527b6303e90374703b2f69eae5fed0172f07c2f4",
   "knownProvenance": {
     "generator": "scripts/data-scraper",
     "recordedSourceVersion": null,
@@ -57,7 +57,7 @@
     {
       "family": "skills",
       "path": "src/data/skills.json",
-      "sha256": "689b3754b69dbd893d0e4a8c8215484a910d63b5a93451d32b4ed216cf6217f4",
+      "sha256": "56ebcb2e32147cc6d0c85be3c8804397a49f1052f8c05f01e9b3c3d604eed641",
       "recordCount": 884,
       "provenance": {
         "origin": "data-scraper",
@@ -83,7 +83,7 @@
     },
     {
       "path": "src/data/compiled/skills.json",
-      "sha256": "677e36fe752cee6c96805408dc67e835badde98cfde809d598d4f4d62031484f",
+      "sha256": "ee05dceba920c254f679ef429433e2fb7d2d4d87ab6ab88e14ddbb91f47598b8",
       "recordCount": 884
     }
   ],

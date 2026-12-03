@@ -604,28 +604,31 @@ class VeteranFactorDomainTest {
 
         @Test
         fun `renamed Twin Turbo skill resolves under both old and new titles including noisy reads`() {
-            val oldRead = domain.resolve("1000% Output!", SparkRowKind.UNIQUE)
-            assertEquals("1000% Output!", oldRead.canonicalName)
-            assertEquals(FactorAcceptancePath.STRONG, oldRead.path)
-            assertEquals("unique", oldRead.sourceFamily)
-
             val newRead = domain.resolve("10000000% OUTPUT!", SparkRowKind.UNIQUE)
-            assertEquals("1000% Output!", newRead.canonicalName)
-            assertEquals(FactorAcceptancePath.DISPLAY_ALIAS, newRead.path)
-            assertEquals(1.0, newRead.bestScore)
+            assertEquals("10000000% OUTPUT!", newRead.canonicalName)
+            assertEquals(FactorAcceptancePath.STRONG, newRead.path)
             assertEquals("unique", newRead.sourceFamily)
 
-            // Two OCR slips on the renamed title would reject against "1000% Output!" without the alias.
+            val oldRead = domain.resolve("1000% Output!", SparkRowKind.UNIQUE)
+            assertEquals("10000000% OUTPUT!", oldRead.canonicalName)
+            assertEquals(FactorAcceptancePath.DISPLAY_ALIAS, oldRead.path)
+            assertEquals(1.0, oldRead.bestScore)
+            assertEquals("unique", oldRead.sourceFamily)
+
+            // Noisy reads on either the current or legacy title still converge on the canonical name.
+            val noisyOldRead = domain.resolve("l000% 0utput!", SparkRowKind.UNIQUE)
+            assertEquals("10000000% OUTPUT!", noisyOldRead.canonicalName)
+            assertEquals(FactorAcceptancePath.DISPLAY_ALIAS, noisyOldRead.path)
+
             val noisyNewRead = domain.resolve("l0000000% 0UTPUT!", SparkRowKind.UNIQUE)
-            assertEquals("1000% Output!", noisyNewRead.canonicalName)
-            assertEquals(FactorAcceptancePath.DISPLAY_ALIAS, noisyNewRead.path)
+            assertEquals("10000000% OUTPUT!", noisyNewRead.canonicalName)
 
             // A read halfway between old and new titles must not fail on self-competition.
             val midRead = domain.resolve("100000% OUTPUT!", SparkRowKind.UNIQUE)
-            assertEquals("1000% Output!", midRead.canonicalName)
+            assertEquals("10000000% OUTPUT!", midRead.canonicalName)
 
-            // Once future data ships with the renamed title, both titles still resolve to the new canonical.
-            val futureJson =
+            // Against a legacy domain holding the old title, both titles still resolve cleanly.
+            val legacyJson =
                 """
                 {
                   "schemaVersion": 1,
@@ -634,18 +637,18 @@ class VeteranFactorDomainTest {
                   "families": {
                     "stat": ["Speed"],
                     "aptitude": ["Mile"],
-                    "unique": ["10000000% OUTPUT!", "Turbo BLAST!"],
+                    "unique": ["1000% Output!", "Turbo BLAST!"],
                     "skill": ["Mad Dash"],
                     "race": ["Yasuda Kinen"],
                     "scenario": ["Trackblazer"]
                   }
                 }
                 """.trimIndent()
-            val futureDomain = VeteranFactorDomain.parse(futureJson) ?: error("future domain should parse")
-            assertEquals("10000000% OUTPUT!", futureDomain.resolve("10000000% OUTPUT!", SparkRowKind.UNIQUE).canonicalName)
-            val legacyOnFuture = futureDomain.resolve("1000% Output!", SparkRowKind.UNIQUE)
-            assertEquals("10000000% OUTPUT!", legacyOnFuture.canonicalName)
-            assertEquals(FactorAcceptancePath.DISPLAY_ALIAS, legacyOnFuture.path)
+            val legacyDomain = VeteranFactorDomain.parse(legacyJson) ?: error("legacy domain should parse")
+            assertEquals("1000% Output!", legacyDomain.resolve("1000% Output!", SparkRowKind.UNIQUE).canonicalName)
+            val renamedOnLegacy = legacyDomain.resolve("10000000% OUTPUT!", SparkRowKind.UNIQUE)
+            assertEquals("1000% Output!", renamedOnLegacy.canonicalName)
+            assertEquals(FactorAcceptancePath.DISPLAY_ALIAS, renamedOnLegacy.path)
         }
     }
 

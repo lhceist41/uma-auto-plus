@@ -139,6 +139,14 @@ describe("createRaceSourceFromDocuments", () => {
         expect(fromDocs.raceByKey("Marine Cup", 32)).toBeUndefined()
     })
 
+    it("loads the renamed Twin Turbo skill consistently from raw and compiled data", () => {
+        const fromText = loadMasterDataFromDir(COMPILED_DIR)
+        expect(fromText.skillById(106601111)?.name).toBe("10000000% OUTPUT!")
+        const rawSkills = JSON.parse(readFileSync(join(process.cwd(), "src/data/skills.json"), "utf8"))
+        expect(rawSkills["10000000% OUTPUT!"]?.id).toBe(106601111)
+        expect(rawSkills["1000% Output!"]).toBeUndefined()
+    })
+
     it("rejects a tampered races document", () => {
         const tampered = JSON.parse(read("races.json"))
         tampered.races[0].fans = tampered.races[0].fans + 1
