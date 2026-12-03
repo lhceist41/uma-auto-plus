@@ -5,6 +5,7 @@ import com.steve1316.uma_android_automation.bot.campaigns.SpecialRaceEntryGuard
 import com.steve1316.uma_android_automation.bot.campaigns.executeGrandmastersTryAgain
 import com.steve1316.uma_android_automation.components.DialogInterface
 import com.steve1316.uma_android_automation.components.DialogSongAcquired
+import com.steve1316.uma_android_automation.components.DialogTryAgain
 import com.steve1316.uma_android_automation.components.DialogUtils
 import com.steve1316.uma_android_automation.types.GameDate
 import com.steve1316.uma_android_automation.types.RaceGrade
@@ -556,6 +557,46 @@ class GrandmastersTurnLoopTest {
             val preCheckIdx = runSpecial.indexOf("runSpecialRacePreChecks()")
             val tapIdx = runSpecial.indexOf("tapMapped(GrandmastersGeometry.SPECIAL_RACE_BUTTON_X")
             assertTrue(preCheckIdx in 0 until tapIdx, "runSpecialRace must run stop pre-checks before tapping the special race button")
+        }
+
+        @Test
+        fun `Campaign handleTryAgainDialog invokes handleScenarioTryAgain before disableRaceRetries abort`() {
+            var fallbackCalled = false
+            val handled =
+                dispatchTryAgainWithScenarioHook(DialogHandlerResult.Handled(DialogTryAgain)) {
+                    fallbackCalled = true
+                    throw IllegalStateException("Standard mandatory-race abort must not run when scenario hook handles Try Again")
+                }
+            assertEquals(DialogHandlerResult.Handled(DialogTryAgain), handled)
+            assertFalse(fallbackCalled)
+
+            val deferred =
+                dispatchTryAgainWithScenarioHook(null) {
+                    fallbackCalled = true
+                    DialogHandlerResult.Handled(DialogTryAgain)
+                }
+            assertEquals(DialogHandlerResult.Handled(DialogTryAgain), deferred)
+            assertTrue(fallbackCalled)
+
+            val campaignFile = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Campaign.kt")
+            val handleTryAgain = campaignFile.readText().substringAfter("private fun handleTryAgainDialog(").substringBefore("open fun onAfterTurnStartUpdates(")
+            val hookIdx = handleTryAgain.indexOf("handleScenarioTryAgain(dialog, args)")
+            val disableIdx = handleTryAgain.indexOf("if (racing.disableRaceRetries)")
+            assertTrue(hookIdx in 0 until disableIdx, "Campaign.handleTryAgainDialog must run handleScenarioTryAgain before disableRaceRetries")
+        }
+
+        @Test
+        fun `Racing finaleGradeAndFans marks Grandmasters finale race as FINALE with 30000 fans`() {
+            assertEquals(RaceGrade.FINALE to 30000, Racing.finaleGradeAndFans(GrandmastersScenario.KEY, isFinaleSeason = true, day = 78))
+            assertEquals(RaceGrade.FINALE to 30000, Racing.finaleGradeAndFans(GrandmastersScenario.KEY, isFinaleSeason = true, day = 77))
+            assertNull(Racing.finaleGradeAndFans(GrandmastersScenario.KEY, isFinaleSeason = false, day = 72))
+            assertEquals(RaceGrade.FINALE to 10000, Racing.finaleGradeAndFans("Trackblazer", isFinaleSeason = true, day = 73))
+            assertEquals(RaceGrade.FINALE to 30000, Racing.finaleGradeAndFans("Trackblazer", isFinaleSeason = true, day = 75))
+            assertNull(Racing.finaleGradeAndFans("URA Finale", isFinaleSeason = true, day = 78))
+
+            val racingFile = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt")
+            val mandatoryFn = racingFile.readText().substringAfter("private fun handleMandatoryRace(").substringBefore("private fun handleExtraRace(")
+            assertTrue(mandatoryFn.contains("finaleGradeAndFans(game.scenario, campaign.date.bIsFinaleSeason, campaign.date.day)"))
         }
 
         private fun findSourceFile(relativePath: String): File {

@@ -560,6 +560,20 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             state.pendingRaceLine = null
         }
 
+        /**
+         * Returns the manual FINALE grade and fan count for finale races that skip Race List OCR:
+         * turns 73-75 in standard/Trackblazer finales, and the Grandmasters finale race (turn 78,
+         * or any finale-phase mandatory race in Grandmasters).
+         */
+        internal fun finaleGradeAndFans(scenario: String, isFinaleSeason: Boolean, day: Int): Pair<RaceGrade, Int>? {
+            if (!isFinaleSeason) return null
+            if (day in 73..75 || GrandmastersScenario.matches(scenario)) {
+                val fans = if (day >= 75 || GrandmastersScenario.matches(scenario)) 30000 else 10000
+                return RaceGrade.FINALE to fans
+            }
+            return null
+        }
+
         /** Grade ranking for Trackblazer candidate selection (lower = preferred). */
         private val trackblazerGradePriority: Map<RaceGrade, Int> =
             mapOf(RaceGrade.G1 to 1, RaceGrade.G2 to 2, RaceGrade.G3 to 3, RaceGrade.OP to 4, RaceGrade.PRE_OP to 5)
@@ -3678,9 +3692,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         campaign.checkConfiguredTurnStops(dateReadFresh = raceListDateRead)
 
         // For Finale races, manually set the grade and fans.
-        if (campaign.date.bIsFinaleSeason && (campaign.date.day in 73..75 || GrandmastersScenario.matches(game.scenario))) {
-            lastRaceGrade = RaceGrade.FINALE
-            lastRaceFans = if (campaign.date.day >= 75) 30000 else 10000
+        finaleGradeAndFans(game.scenario, campaign.date.bIsFinaleSeason, campaign.date.day)?.let { (grade, fans) ->
+            lastRaceGrade = grade
+            lastRaceFans = fans
         }
 
         // OCR the mandatory race name so lastRaceGrade is known; without it the alarm-clock policies (G1Only / G1AndFinale) silently decline on the races where they matter most.

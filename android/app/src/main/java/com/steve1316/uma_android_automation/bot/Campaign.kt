@@ -146,6 +146,12 @@ import java.util.concurrent.TimeUnit
  */
 class CampaignBreakpointException(message: String) : Exception(message)
 
+/** Runs [fallback] only when a scenario Try Again hook returns null. */
+internal fun dispatchTryAgainWithScenarioHook(
+    scenarioHookResult: DialogHandlerResult?,
+    fallback: () -> DialogHandlerResult,
+): DialogHandlerResult = scenarioHookResult ?: fallback()
+
 internal enum class SpecialRacePreCheckOutcome {
     PROCEED,
     STOP_BEFORE_FINALS,
@@ -1905,52 +1911,52 @@ abstract class Campaign(game: Game) : Task(game) {
     /** Scenario hook for custom Try Again behavior (e.g., non-fatal scenario races). Return null to use shared handling. */
     open fun handleScenarioTryAgain(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult? = null
 
-    private fun handleTryAgainDialog(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult {
-        handleScenarioTryAgain(dialog, args)?.let { return it }
-        // All branches need a slight delay to allow the dialog to close since the runRaceWithRetries() loop handles dialogs at the start of each iteration.
-        // Can cause problem where we handle one branch then immediately handle dialogs again and handle a second branch for the same dialog instance.
-        if (racing.disableRaceRetries) {
-            if (racing.enableFreeRaceRetry && IconOneFreePerDayTooltip.check(game.imageUtils)) {
-                MessageLog.i(TAG, "[RACE] Failed mandatory race. Using daily free race retry...")
-                racing.raceRetries--
-                dialog.ok(game.imageUtils)
-                game.wait(0.5)
-                return DialogHandlerResult.Handled(dialog)
-            }
-            if (racing.enableCompleteCareerOnFailure) {
-                MessageLog.i(TAG, "[RACE] Failed a mandatory race and no retries remaining. Completing career...")
+    private fun handleTryAgainDialog(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult =
+        dispatchTryAgainWithScenarioHook(handleScenarioTryAgain(dialog, args)) {
+            // All branches need a slight delay to allow the dialog to close since the runRaceWithRetries() loop handles dialogs at the start of each iteration.
+            // Can cause problem where we handle one branch then immediately handle dialogs again and handle a second branch for the same dialog instance.
+            if (racing.disableRaceRetries) {
+                if (racing.enableFreeRaceRetry && IconOneFreePerDayTooltip.check(game.imageUtils)) {
+                    MessageLog.i(TAG, "[RACE] Failed mandatory race. Using daily free race retry...")
+                    racing.raceRetries--
+                    dialog.ok(game.imageUtils)
+                    game.wait(0.5)
+                    return@dispatchTryAgainWithScenarioHook DialogHandlerResult.Handled(dialog)
+                }
+                if (racing.enableCompleteCareerOnFailure) {
+                    MessageLog.i(TAG, "[RACE] Failed a mandatory race and no retries remaining. Completing career...")
+                    markCareerForceEnded("MANDATORY_RACE_LOST")
+                    // Manually set retries to -1 to break the race retry loop.
+                    racing.raceRetries = -1
+                    dialog.close(game.imageUtils)
+                    game.wait(0.5)
+                    return@dispatchTryAgainWithScenarioHook DialogHandlerResult.Handled(dialog)
+                }
+                MessageLog.v(TAG, "\n[END] Stopping the bot due to failing a mandatory race.")
+                MessageLog.v(TAG, "********************")
+                game.notificationMessage = "Stopping the bot due to failing a mandatory race."
                 markCareerForceEnded("MANDATORY_RACE_LOST")
-                // Manually set retries to -1 to break the race retry loop.
-                racing.raceRetries = -1
+                if (DiscordUtils.enableDiscordNotifications) {
+                    DiscordUtils.queue.add("```diff\n- ${MessageLog.getSystemTimeString()} Stopping the bot due to failing a mandatory race.\n```")
+                }
+                throw IllegalStateException()
+            }
+
+            // The game offers Try Again on a goal race only when the goal failed.
+            val lostGoalRace = racing.bRunningGoalRace
+            if (shouldRetryRace(dialog, args, lostGoalRace)) {
+                // Retry was initiated by the hook.
+            } else {
+                val policy = SettingsHelper.getStringSetting("racing", "alarmClockPolicy", "Never")
+                val raceLimit = Racing.raceRetryLimit(lostGoalRace, racing.retriesThisRace, racing.raceRetries, racing.maxRetriesPerRace)
+                MessageLog.i(TAG, Racing.raceRetryDeclinedText(racing.bAlarmClockPolicySkippedThisRace, racing.retriesThisRace, raceLimit, racing.raceRetries, policy))
+                if (Racing.declinedRetryFailsGoal(racing.bRunningGoalRace, date.bIsFinaleSeason)) markCareerForceEnded("MANDATORY_RACE_LOST")
                 dialog.close(game.imageUtils)
-                game.wait(0.5)
-                return DialogHandlerResult.Handled(dialog)
             }
-            MessageLog.v(TAG, "\n[END] Stopping the bot due to failing a mandatory race.")
-            MessageLog.v(TAG, "********************")
-            game.notificationMessage = "Stopping the bot due to failing a mandatory race."
-            markCareerForceEnded("MANDATORY_RACE_LOST")
-            if (DiscordUtils.enableDiscordNotifications) {
-                DiscordUtils.queue.add("```diff\n- ${MessageLog.getSystemTimeString()} Stopping the bot due to failing a mandatory race.\n```")
-            }
-            throw IllegalStateException()
-        }
 
-        // The game offers Try Again on a goal race only when the goal failed.
-        val lostGoalRace = racing.bRunningGoalRace
-        if (shouldRetryRace(dialog, args, lostGoalRace)) {
-            // Retry was initiated by the hook.
-        } else {
-            val policy = SettingsHelper.getStringSetting("racing", "alarmClockPolicy", "Never")
-            val raceLimit = Racing.raceRetryLimit(lostGoalRace, racing.retriesThisRace, racing.raceRetries, racing.maxRetriesPerRace)
-            MessageLog.i(TAG, Racing.raceRetryDeclinedText(racing.bAlarmClockPolicySkippedThisRace, racing.retriesThisRace, raceLimit, racing.raceRetries, policy))
-            if (Racing.declinedRetryFailsGoal(racing.bRunningGoalRace, date.bIsFinaleSeason)) markCareerForceEnded("MANDATORY_RACE_LOST")
-            dialog.close(game.imageUtils)
+            game.wait(0.5)
+            DialogHandlerResult.Handled(dialog)
         }
-
-        game.wait(0.5)
-        return DialogHandlerResult.Handled(dialog)
-    }
 
     /**
      * Executes logic after the parallel turn-start updates (stat, mood, energy, etc.) have completed.
