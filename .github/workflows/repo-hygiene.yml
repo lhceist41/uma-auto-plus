@@ -19,7 +19,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       # The check reads `git ls-files` only. It needs no dependencies, no Android
       # SDK, and no build, so it stays fast and cannot be broken by an unrelated
