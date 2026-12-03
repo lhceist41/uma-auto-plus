@@ -171,6 +171,10 @@ class QueueStopResumeTest {
         fun `only a launch that had not re-entered a career counts`() {
             assertTrue(StartModule.stopEndedRunLaunch(launchError, careerInFlight = false))
             assertFalse(StartModule.stopEndedRunLaunch(launchError, careerInFlight = true), "a resumed career is in the slot")
+            assertFalse(
+                StartModule.stopEndedRunLaunch(launchError.copy(careerStarted = true), careerInFlight = false),
+                "a player Stop after Start Career leaves that career in the slot",
+            )
             assertFalse(StartModule.stopEndedRunLaunch(TaskResult.Success(TaskResultCode.TASK_RESULT_MANUALLY_STOPPED, "stopped"), careerInFlight = false), "a stop inside the career")
             assertFalse(StartModule.stopEndedRunLaunch(TaskResult.Error(TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION, "boom"), careerInFlight = false))
         }

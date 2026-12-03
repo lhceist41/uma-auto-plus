@@ -611,9 +611,12 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         fun keepsResumeRecordAfterStop(queueStopRequested: Boolean, botStopReason: String?, lastCareerFinished: Boolean, stopLeftCareer: Boolean, launchStopped: Boolean = false): Boolean =
             queueStopRequested && !lastCareerFinished && (botStopReason != null || stopLeftCareer || launchStopped)
 
-        /** The player's stop ended a run inside its own launch navigation, which had not re-entered a career, so no career of this run is known to be in the slot. */
+        /** The player's stop ended a run inside its own launch navigation, which had neither re-entered nor started a career, so no career of this run is known to be in the slot. */
         fun stopEndedRunLaunch(rawResult: TaskResult, careerInFlight: Boolean): Boolean =
-            !careerInFlight && rawResult is TaskResult.Error && rawResult.code == TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED
+            !careerInFlight &&
+                rawResult is TaskResult.Error &&
+                rawResult.code == TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED &&
+                !rawResult.careerStarted
 
         /**
          * Launch navigation inside a queued run failed before any career started (neither an already
