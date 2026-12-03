@@ -1,5 +1,6 @@
 package com.steve1316.uma_android_automation.bot
 
+import com.steve1316.uma_android_automation.bot.campaigns.closeInsightTreeIfOpen
 import com.steve1316.uma_android_automation.types.StatName
 import com.steve1316.uma_android_automation.utils.FixturePng
 import com.steve1316.uma_android_automation.utils.FragmentStat
@@ -223,6 +224,34 @@ class GrandmastersFragmentTest {
             val confirm = loadFixture("grandmasters", "absorb_confirm_blue")
             assertTrue(grandmastersAbsorbConfirmPresent(sampler(confirm), confirm.width, confirm.height))
             assertFalse(grandmastersAbsorbConfirmPresent(sampler(blueTree), blueTree.width, blueTree.height))
+        }
+
+        @Test
+        fun `GM finale race day frame never receives a blind Insight Tree Close tap when Tree did not open`() {
+            val finaleMain = loadFixture("grandmasters", "main_gm_finale_race_day")
+            val finaleSampler = sampler(finaleMain)
+            assertNull(readGrandmastersInsightTreeWisdomColor(finaleSampler, finaleMain.width, finaleMain.height))
+            var closeTaps = 0
+            assertFalse(
+                closeInsightTreeIfOpen(finaleSampler, finaleMain.width, finaleMain.height) { closeTaps++ },
+                "Must not tap Close on GM finale race day main screen when Insight Tree is not open",
+            )
+            assertEquals(0, closeTaps)
+
+            val blueTree = loadFixture("grandmasters", "insight_tree_blue_learnable")
+            assertTrue(closeInsightTreeIfOpen(sampler(blueTree), blueTree.width, blueTree.height) { closeTaps++ })
+            assertEquals(1, closeTaps)
+
+            // Pin that Grandmasters.maybeAbsorbWisdomOnRaceDay uses closeInsightTreeIfOpen rather than an unguarded closeInsightTree.
+            var dir: java.io.File? = java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile
+            var gmFile: java.io.File? = null
+            repeat(8) {
+                val c = java.io.File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt")
+                if (c.isFile && gmFile == null) gmFile = c
+                dir = dir?.parentFile
+            }
+            val raceDayFn = requireNotNull(gmFile).readText().substringAfter("private fun maybeAbsorbWisdomOnRaceDay(").substringBefore("private fun absorbFromOpenInsightTree(")
+            assertTrue(raceDayFn.contains("closeInsightTreeIfOpen("), "maybeAbsorbWisdomOnRaceDay must guard Tree Close with closeInsightTreeIfOpen")
         }
     }
 

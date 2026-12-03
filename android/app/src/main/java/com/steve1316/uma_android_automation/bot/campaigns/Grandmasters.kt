@@ -169,7 +169,9 @@ class Grandmasters(game: Game) : Campaign(game) {
             if (verdict.decision == GrandmastersAbsorbDecision.ABSORB) {
                 absorbFromOpenInsightTree()
             } else {
-                closeInsightTree(treeBmp.width, treeBmp.height)
+                closeInsightTreeIfOpen(treeSampler, treeBmp.width, treeBmp.height) {
+                    closeInsightTree(treeBmp.width, treeBmp.height)
+                }
             }
             return
         }
@@ -406,6 +408,18 @@ internal class SpecialRaceEntryGuard(val maxFailures: Int = Grandmasters.MAX_SPE
     fun recordSuccess() {
         consecutiveFailures = 0
     }
+}
+
+/** Taps Insight Tree Close only when the Insight Tree modal is actually open on screen. */
+internal fun closeInsightTreeIfOpen(
+    sampler: SparkPixelSampler,
+    width: Int,
+    height: Int,
+    tapClose: () -> Unit,
+): Boolean {
+    if (!grandmastersInsightTreePresent(sampler, width, height)) return false
+    tapClose()
+    return true
 }
 
 /**
