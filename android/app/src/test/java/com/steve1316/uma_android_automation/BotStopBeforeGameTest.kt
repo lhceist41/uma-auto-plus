@@ -88,7 +88,7 @@ class BotStopBeforeGameTest {
     fun `the single run's catch builds its result from the bot stop reason`() {
         val src = startModule()
         val run = src.substring(src.indexOf("private fun runSingleGame("), src.indexOf("botThread.start()"))
-        assertTrue(run.contains("taskResult = resultForRunException(e, queueStopReason)"), run)
+        assertTrue(run.contains("taskResult = resultForRunException(e, queueStopReason,"), run)
     }
 
     @Test

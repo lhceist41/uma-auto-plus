@@ -297,6 +297,19 @@ class RunRetryAndResumeTest {
         fun `a saved queue can be resumed for a day`() {
             assertTrue(startModule.contains("private const val QUEUE_STATE_STALE_MS: Long = 24 * 60 * 60 * 1000L"))
         }
+
+        @Test
+        fun `every mid-career error returned by Task propagates game careerStartedInRun`() {
+            val taskSource = source("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Task.kt")
+            val errorCalls = Regex("TaskResult\\.Error\\([\\s\\S]*?\\)").findAll(taskSource).map { it.value }.toList()
+            assertEquals(4, errorCalls.size, "Task.kt should have 4 TaskResult.Error sites (timeout, persistent dialog, connection lost, watchdog/safety-net)")
+            errorCalls.forEach { call ->
+                assertTrue(
+                    call.contains("careerStarted = game.careerStartedInRun"),
+                    "Task.kt error result must carry careerStarted = game.careerStartedInRun so retries keep careerInFlight accurate:\n$call",
+                )
+            }
+        }
     }
 
     private fun source(relative: String): String {

@@ -221,7 +221,7 @@ abstract class Task(game: Game) : DialogHandler(game) {
             TaskResult.Error(
                 TaskResultCode.TASK_RESULT_TIMED_OUT,
                 "The task timed out after $maxRuntimeMinutes minutes.",
-                careerStarted = true,
+                careerStarted = game.careerStartedInRun,
             )
 
         val timeoutMs = (maxRuntimeMinutes * (60 * 1000)).toLong()
@@ -262,6 +262,7 @@ abstract class Task(game: Game) : DialogHandler(game) {
                         TaskResult.Error(
                             TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION,
                             "Persistent unhandled dialog after $consecutiveUnhandledDialogs recoveries: ${e.message}",
+                            careerStarted = game.careerStartedInRun,
                         )
                     break
                 }
@@ -337,11 +338,13 @@ abstract class Task(game: Game) : DialogHandler(game) {
                 TaskResult.Error(
                     TaskResultCode.TASK_RESULT_CONNECTION_ERROR,
                     game.connectionLostReason ?: e.message ?: "The game lost its connection to the server.",
+                    careerStarted = game.careerStartedInRun,
                 )
             else ->
                 TaskResult.Error(
                     TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION,
                     watchdogReason ?: e.message ?: "Bot was interrupted by an internal watchdog or safety-net, not by the user.",
+                    careerStarted = game.careerStartedInRun,
                 )
         }
     }

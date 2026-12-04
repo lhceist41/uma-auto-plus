@@ -1948,6 +1948,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         val pickedScenario = nextRunPickedScenario.also { nextRunPickedScenario = "" }
         val runScenario = selection?.scenario ?: SettingsHelper.getStringSetting("general", "scenario")
         val scenarioPicked = nextRunScenarioPicked.also { nextRunScenarioPicked = false } && pickedScenarioMatchesRun(pickedScenario, runScenario)
+        var runCareerStarted = careerInFlight || careerLaunched
 
         val botThread =
             Thread {
@@ -1958,6 +1959,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     try {
                         taskResult = entryPoint.start()
                     } finally {
+                        if (entryPoint.careerStartedInRun) runCareerStarted = true
                         try {
                             entryPoint.memoryLog.gameEnd()
                         } finally {
@@ -1965,9 +1967,10 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         }
                     }
                 } catch (e: Exception) {
+                    if (entryPoint?.careerStartedInRun == true) runCareerStarted = true
                     EventBus.getDefault().postSticky(ExceptionEvent(e))
                     lastRunPostedException = isCrash(e)
-                    taskResult = resultForRunException(e, queueStopReason, entryPoint?.careerStartedInRun ?: (careerInFlight || careerLaunched))
+                    taskResult = resultForRunException(e, queueStopReason, runCareerStarted)
                 }
             }
 
@@ -1987,6 +1990,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         return taskResult ?: TaskResult.Error(
             TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION,
             "Game did not return a result.",
+            careerStarted = runCareerStarted,
         )
     }
 
