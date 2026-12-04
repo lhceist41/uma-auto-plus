@@ -652,7 +652,13 @@ class BetweenRunDialogsTest {
                 "Are you sure you want to quit the game?",
                 "Quit Game\nAre you sure?",
                 "Exit the game?",
+                "Exit this game?",
+                "Exitthisgame?",
                 "Close the game?",
+                "Close this application?",
+                "Closethisapplication?",
+                "Quit this game?",
+                "Close this app?",
                 "Quit the app?",
                 "Quit\nthe game?",
             )) {

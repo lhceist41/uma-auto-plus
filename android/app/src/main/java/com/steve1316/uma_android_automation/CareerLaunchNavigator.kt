@@ -391,16 +391,20 @@ internal fun isQuitGameDialogText(text: String?): Boolean {
     if (text.isNullOrBlank()) return false
     val clean = text.lowercase().replace(Regex("[^a-z\\s]"), " ").replace(Regex("\\s+"), " ").trim()
     if (clean.isEmpty()) return false
-    if (Regex("\\b(quit|exit|close)\\s+(?:the\\s+)?(game|app|application)\\b").containsMatchIn(clean) ||
+    if (Regex("\\b(quit|exit|close)\\s+(?:(?:the|this)\\s+)?(game|app|application)\\b").containsMatchIn(clean) ||
         Regex("\\bapplication\\s+close\\b").containsMatchIn(clean)
     ) {
         return true
     }
     val compact = clean.replace(" ", "")
     return compact.contains("quitthegame") ||
+        compact.contains("quitthisgame") ||
         compact.contains("quitgame") ||
         compact.contains("exitthegame") ||
+        compact.contains("exitthisgame") ||
         compact.contains("exitgame") ||
+        compact.contains("closethisapplication") ||
+        compact.contains("closethisapp") ||
         compact.contains("closeapplication") ||
         compact.contains("applicationclose")
 }
