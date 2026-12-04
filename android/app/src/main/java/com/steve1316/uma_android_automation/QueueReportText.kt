@@ -471,6 +471,11 @@ internal val REPORT_REASON_KEYS =
         "PURCHASE_PROMPT" to KeyText("the game opened a Carat purchase or age check, which the bot never touches.", "Close it in the game"),
         "STOP_BEFORE_FINALS" to KeyText("you enabled Stop before Finals, and the career reached the finals.", null),
         "STOP_AT_DATE" to KeyText("you enabled Stop at Date, and the career reached the configured stop date.", null),
+        "GRANDMASTERS_SPECIAL_RACE_STUCK" to
+            KeyText(
+                "it could not enter the Grandmasters special race after several tries. The career is kept.",
+                "Enter or finish the Grandmasters special race in the game",
+            ),
     )
 
 private val DECK_TEXT get() = KeyText("the support deck for the next career could not be set up.", "Set up the deck in the game (or change Required Support Deck)")

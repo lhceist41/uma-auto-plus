@@ -2659,6 +2659,41 @@
                 "reason": "The bot stopped the run: you enabled Stop at Date, and the career reached the configured stop date.",
                 "nextAction": "Press Start in UMA Auto+."
             }
+        },
+        {
+            "name": "bot stop: stuck entering Grandmasters special race, queue kept",
+            "report": {
+                "kind": "STOPPED_BY_BOT",
+                "queueEnabled": true,
+                "totalRuns": 4,
+                "completedRuns": 1,
+                "resumable": true,
+                "reasonKey": "GRANDMASTERS_SPECIAL_RACE_STUCK"
+            },
+            "text": {
+                "title": "Queue paused",
+                "reason": "The bot stopped the queue with 1 of 4 runs done: it could not enter the Grandmasters special race after several tries. The career is kept.",
+                "nextAction": "Enter or finish the Grandmasters special race in the game, then press Start in UMA Auto+ within 24 hours, with Run Queue on and the same number of runs, to continue the queue."
+            }
+        },
+        {
+            "name": "single run: stuck entering Grandmasters special race",
+            "report": {
+                "kind": "SINGLE_RUN_ENDED",
+                "totalRuns": 1,
+                "reasonKey": "GRANDMASTERS_SPECIAL_RACE_STUCK",
+                "runs": [
+                    {
+                        "run": 1,
+                        "resultCode": "TASK_RESULT_MANUALLY_STOPPED"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Run stopped",
+                "reason": "The bot stopped the run: it could not enter the Grandmasters special race after several tries. The career is kept.",
+                "nextAction": "Enter or finish the Grandmasters special race in the game, then press Start in UMA Auto+."
+            }
         }
     ]
 }
