@@ -160,8 +160,14 @@ describe("README search visibility and five-scenario copy", () => {
             expect(alt).not.toBe("main screen")
         }
         const gifAlt = imgs[0].match(/\balt="([^"]+)"/)?.[1] ?? ""
-        for (const scenario of ["URA Finale", "Unity Cup", "Trackblazer", "Grand Concert", "Grandmasters"]) {
+        for (const scenario of ["URA Finale", "Unity Cup", "Trackblazer", "Grand Concert"]) {
             expect(gifAlt).toContain(scenario)
+        }
+        expect(gifAlt).not.toContain("Grandmasters")
+        expect(readme).not.toMatch(/All five scenarios[^.\n]*run on these screens/i)
+        const requirements = readme.slice(readme.indexOf("# Requirements"), readme.indexOf("# Instructions"))
+        for (const scenario of ["URA Finale", "Unity Cup", "Trackblazer", "Grand Concert", "Grandmasters"]) {
+            expect(requirements).toContain(scenario)
         }
     })
 
