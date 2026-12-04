@@ -91,6 +91,38 @@ class RunRetryAndResumeTest {
         }
 
         @Test
+        fun `retry after a pre-start failure does not assume a career is in flight`() {
+            // Fresh run failed before any career started (e.g. crash or connection error during pre-start navigation).
+            assertFalse(
+                StartModule.retryCareerInFlight(runReEntersCareer = false, firstAttemptCareerStarted = false),
+                "retry after a pre-start failure must keep careerInFlight=false",
+            )
+            // First attempt started a career before failing -> retry re-enters it.
+            assertTrue(StartModule.retryCareerInFlight(runReEntersCareer = false, firstAttemptCareerStarted = true))
+            // Resumed in-flight run -> retry still re-enters it.
+            assertTrue(StartModule.retryCareerInFlight(runReEntersCareer = true, firstAttemptCareerStarted = false))
+            assertTrue(StartModule.retryCareerInFlight(runReEntersCareer = true, firstAttemptCareerStarted = true))
+
+            // resultForRunException propagates careerStarted so StartModule distinguishes pre-start vs in-career exceptions.
+            val preStartErr = StartModule.resultForRunException(RuntimeException("boom"), botStopReason = null, careerStarted = false) as com.steve1316.uma_android_automation.bot.TaskResult.Error
+            val inCareerErr = StartModule.resultForRunException(RuntimeException("boom"), botStopReason = null, careerStarted = true) as com.steve1316.uma_android_automation.bot.TaskResult.Error
+            assertFalse(preStartErr.careerStarted)
+            assertTrue(inCareerErr.careerStarted)
+
+            // When a retry after a pre-start failure later hits NAVIGATION_FAILED before starting a career,
+            // both navigationFailedBeforeCareer and stopEndedRunLaunch keep the run pending.
+            val retryNavFail =
+                com.steve1316.uma_android_automation.bot.TaskResult.Error(
+                    TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED,
+                    "stuck on home",
+                    careerStarted = false,
+                )
+            val inFlightOnRetry = StartModule.retryCareerInFlight(runReEntersCareer = false, firstAttemptCareerStarted = preStartErr.careerStarted)
+            assertTrue(StartModule.navigationFailedBeforeCareer(retryNavFail, inFlightOnRetry))
+            assertTrue(StartModule.stopEndedRunLaunch(retryNavFail, inFlightOnRetry))
+        }
+
+        @Test
         fun `after a run the queue still launches the next one or finishes as before`() {
             for (code in TaskResultCode.entries) {
                 assertEquals(PostCareerAction.LAUNCH_NEXT, StartModule.decidePostCareerAction(code, 2, 5, true, false, true), code.name)

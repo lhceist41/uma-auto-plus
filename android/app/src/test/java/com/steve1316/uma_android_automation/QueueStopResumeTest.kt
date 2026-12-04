@@ -184,7 +184,7 @@ class QueueStopResumeTest {
         @Test
         fun `the record points Start at that run's launch, never at a career in flight`() {
             val stop = body(start, "TaskResultCode.TASK_RESULT_MANUALLY_STOPPED -> {")
-            val own = stop.indexOf("if (enableRunQueue && stopEndedRunLaunch(result, runReEntersCareer || retried)) {")
+            val own = stop.indexOf("if (enableRunQueue && stopEndedRunLaunch(result, runCareerInFlight)) {")
             assertTrue(own >= 0)
             val ownBranch = stop.substring(own, stop.indexOf("stopLeftCareer = runScenario", own))
             val save = ownBranch.indexOf("saveQueueState(context, active = true, currentRun = i - 1, totalRuns = totalRuns, phase = PHASE_LAUNCHING, completedRuns = completedRuns)")
@@ -316,7 +316,7 @@ class QueueStopResumeTest {
             )
             val loop = start.substringAfter("for (i in startFromRun..totalRuns) {").substringBefore("ledger.completedRuns = completedRuns")
             val recordIdx = loop.indexOf("val runCareerEndSeq = recordRun(ledger, i, runStartedAt, careerEndSeqBeforeRun, effectiveResult.code, retried)")
-            val guardIdx = loop.indexOf("if (enableRunQueue && unplayable == null && navigationFailedBeforeCareer(effectiveResult, runReEntersCareer || retried)) {")
+            val guardIdx = loop.indexOf("if (enableRunQueue && unplayable == null && navigationFailedBeforeCareer(effectiveResult, runCareerInFlight)) {")
             val evalIdx = loop.indexOf("when (effectiveResult.code) {")
             assertTrue(recordIdx in 0 until guardIdx && guardIdx < evalIdx, "pre-career navigation halt must sit after recordRun/gate cleanup and before error evaluation")
 

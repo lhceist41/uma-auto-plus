@@ -154,11 +154,11 @@ class ResumeTrainingSelectionTest {
             assertTrue(startModule.indexOf("previousRunLeftCareer = !careerFinished\n") in careerFinished until startModule.indexOf("navigateWithDeadline(nextReuse,"))
             assertEquals(4, count(startModule, "previousRunLeftCareer = "), "its false start, the clear on reading, the per-run update and a between-run Resume only")
             assertTrue(startModule.contains("if (navResult.careerResumed) previousRunLeftCareer = true"))
-            assertTrue(startModule.contains("nextRunCareerInFlight = true\n                        result = runSingleGame()"))
+            assertTrue(startModule.contains("nextRunCareerInFlight = runCareerInFlight\n                        result = runSingleGame()"))
             assertEquals(1, count(startModule, "var result = runSingleGame()"))
             val run = body(startModule, "private fun runSingleGame(")
             assertTrue(run.contains("val careerInFlight = nextRunCareerInFlight.also { nextRunCareerInFlight = false }"), "consumed by one run only")
-            assertTrue(run.contains("val entryPoint = Game(context, selection, careerInFlight, careerLaunched, scenarioPicked)"))
+            assertTrue(run.contains("entryPoint = Game(context, selection, careerInFlight, careerLaunched, scenarioPicked)"))
             assertEquals(5, count(startModule, "nextRunCareerInFlight"), "declaration, the two marks and the consume (read and clear)")
         }
 

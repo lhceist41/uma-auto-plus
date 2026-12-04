@@ -97,7 +97,7 @@ class RotationSlotReapplyTest {
         fun `a same-run retry re-checks the slot before it builds its new Game`() {
             assertTrue(
                 startModule.contains(
-                    "if (enableRunQueue && rotation.enabled) reapplyLiveRotationSlot(i)\n                        nextRunCareerInFlight = true\n                        result = runSingleGame()",
+                    "if (enableRunQueue && rotation.enabled) reapplyLiveRotationSlot(i)\n                        nextRunCareerInFlight = runCareerInFlight\n                        result = runSingleGame()",
                 ),
             )
         }

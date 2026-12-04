@@ -112,6 +112,11 @@ class Game(
     var careerLaunched: Boolean = careerLaunched
         private set
 
+    /** True once this run has confirmed a career is in the slot (entered in-flight, launched before or during this run, or attached on the training/end screen). */
+    @Volatile
+    internal var careerStartedInRun: Boolean = careerInFlight || careerLaunched
+        private set
+
     /** False when no navigation of this run picked its career's scenario (a resume, or a launch begun past Scenario Select); its scenario is checked at its first career screen. */
     var careerScenarioPicked: Boolean = careerScenarioPicked
         private set
@@ -1255,6 +1260,7 @@ class Game(
         // confirmation or an in-career list is cancelled or backed out of first (ResumeSettle.kt).
         if (!isMiscTask) settleResumedCareer(::readResumeScreen, ::pressResumeSettle, { wait(1.0) }, ::isOnTrainingMenu)
         val onTrainingSelection = !isMiscTask && isOnTrainingSelection()
+        if (onTrainingSelection) careerStartedInRun = true
         if (onTrainingSelection && backOutOfTrainingSelection(::isOnTrainingSelection, { ButtonBack.click(imageUtils) }, { wait(1.0) }, ::isOnTrainingMenu)) {
             MessageLog.i(TAG, "[INFO] Bot started on the Training selection screen. Pressed Back to return to the training menu.")
         }
@@ -1292,7 +1298,10 @@ class Game(
                             }
                         },
                         readNavCareerStarted = { navigator.careerStartTapped || navigator.careerResumed },
-                        close = { navigator.close() },
+                        close = {
+                            if (navigator.careerStartTapped || navigator.careerResumed) careerStartedInRun = true
+                            navigator.close()
+                        },
                     )
                 if (interruptedError != null) return interruptedError
                 val navResult = maybeNavResult!!
@@ -1343,6 +1352,7 @@ class Game(
         }
         // CAREER ATTACHMENT: the first point proving a real career exists, and the ONLY place a spark reroll transaction is created. Arming earlier lets the cold-start navigation's pass through Home destroy it. Misc tasks never arm.
         if (!isMiscTask) {
+            careerStartedInRun = true
             val queueRun =
                 if (SettingsHelper.getBooleanSetting("runQueue", "enableRunQueue", true)) {
                     SettingsHelper.getIntSetting("queueState", "currentRun", 0)

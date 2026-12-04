@@ -674,13 +674,21 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          * InterruptedException, also while `Game` is being built: it reads as that stop, with its reason, the way [Task] ends one inside its loop.
          * A lost connection, such as `Game.start`'s first loading wait running out, reads as the connection error [Task] reports for it.
          */
-        fun resultForRunException(exception: Exception, botStopReason: String?): TaskResult =
+        fun resultForRunException(exception: Exception, botStopReason: String?, careerStarted: Boolean = false): TaskResult =
             when {
                 exception is InterruptedException && botStopReason != null -> TaskResult.Success(TaskResultCode.TASK_RESULT_MANUALLY_STOPPED, botStopReason)
                 exception is ConnectionLostException ->
-                    TaskResult.Error(TaskResultCode.TASK_RESULT_CONNECTION_ERROR, exception.message ?: "The game lost its connection to the server.")
-                else -> TaskResult.Error(TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION, "Unhandled exception: ${exception.message}")
+                    TaskResult.Error(TaskResultCode.TASK_RESULT_CONNECTION_ERROR, exception.message ?: "The game lost its connection to the server.", careerStarted = careerStarted)
+                else -> TaskResult.Error(TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION, "Unhandled exception: ${exception.message}", careerStarted = careerStarted)
             }
+
+        /**
+         * True when a same-run retry must assume a career is already in the game's slot.
+         * Only a run that re-entered an existing career or whose first attempt actually started a
+         * career leaves one in flight; a pre-start failure does not.
+         */
+        fun retryCareerInFlight(runReEntersCareer: Boolean, firstAttemptCareerStarted: Boolean): Boolean =
+            runReEntersCareer || firstAttemptCareerStarted
 
         /** Judged from the run's own result: an earlier errored or skipped run is not counted as completed. */
         fun finishesLastCareer(runIndex: Int, totalRuns: Int, resultCode: TaskResultCode): Boolean =
@@ -1943,8 +1951,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
 
         val botThread =
             Thread {
+                var entryPoint: Game? = null
                 try {
-                    val entryPoint = Game(context, selection, careerInFlight, careerLaunched, scenarioPicked)
+                    entryPoint = Game(context, selection, careerInFlight, careerLaunched, scenarioPicked)
                     entryPoint.memoryLog.gameStart()
                     try {
                         taskResult = entryPoint.start()
@@ -1958,7 +1967,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 } catch (e: Exception) {
                     EventBus.getDefault().postSticky(ExceptionEvent(e))
                     lastRunPostedException = isCrash(e)
-                    taskResult = resultForRunException(e, queueStopReason)
+                    taskResult = resultForRunException(e, queueStopReason, entryPoint?.careerStartedInRun ?: (careerInFlight || careerLaunched))
                 }
             }
 
@@ -2955,6 +2964,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     nextRunCareerInFlight = runReEntersCareer
                     previousRunLeftCareer = false
                     var result = runSingleGame()
+                    val firstAttemptCareerStarted = (result as? TaskResult.Error)?.careerStarted == true
                     val runScenario = SettingsHelper.getStringSetting("general", "scenario")
                     val retried =
                         decideRunRetry(
@@ -2970,9 +2980,12 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             loadingStalled = gameLoadingStalled,
                             retriesLeft = runRetriesLeft,
                         )
+                    var runCareerInFlight = runReEntersCareer
                     if (retried) {
                         runRetriesLeft--
-                        MessageLog.w(TAG, "[QUEUE] Run $i ended with ${result.code} while its career was in progress. Playing run $i once more ($runRetriesLeft retries left this Start).")
+                        runCareerInFlight = retryCareerInFlight(runReEntersCareer, firstAttemptCareerStarted)
+                        val stage = if (runCareerInFlight) "while its career was in progress" else "before a career started"
+                        MessageLog.w(TAG, "[QUEUE] Run $i ended with ${result.code} $stage. Playing run $i once more ($runRetriesLeft retries left this Start).")
                         SparkRerollGate.invalidate("run result ${result.code.name}, run $i retried")
                         CareerFinalizeGate.beginCareer(
                             nonce = java.util.UUID.randomUUID().toString().substring(0, 8),
@@ -2981,7 +2994,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         )
                         sendQueueProgressEvent(i, totalRuns, "retrying")
                         if (enableRunQueue && rotation.enabled) reapplyLiveRotationSlot(i)
-                        nextRunCareerInFlight = true
+                        nextRunCareerInFlight = runCareerInFlight
                         result = runSingleGame()
                     }
 
@@ -3038,7 +3051,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         SparkRerollGate.invalidate("run result ${effectiveResult.code.name}")
                     }
 
-                    if (enableRunQueue && unplayable == null && navigationFailedBeforeCareer(effectiveResult, runReEntersCareer || retried)) {
+                    if (enableRunQueue && unplayable == null && navigationFailedBeforeCareer(effectiveResult, runCareerInFlight)) {
                         val navError = effectiveResult as TaskResult.Error
                         MessageLog.e(TAG, "[QUEUE] Run $i could not reach the training menu before starting a career: ${navError.message}. Halting queue with run $i still pending.")
                         queueHaltReason = "run $i could not reach the training menu before starting a career: ${navError.message}"
@@ -3079,7 +3092,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             // queue; the reason makes the log honest about which one it actually was.
                             if (!queueSkipRequested) {
                                 MessageLog.i(TAG, "[QUEUE] ${queueStopReason?.trimEnd('.') ?: "User stopped the bot"}. Exiting queue.")
-                                if (enableRunQueue && stopEndedRunLaunch(result, runReEntersCareer || retried)) {
+                                if (enableRunQueue && stopEndedRunLaunch(result, runCareerInFlight)) {
                                     // Re-entering would run a fresh launch as a career in flight, so Start launches this run again instead.
                                     runLaunchStopped = i > 1
                                     if (runLaunchStopped) {

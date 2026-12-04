@@ -221,6 +221,7 @@ abstract class Task(game: Game) : DialogHandler(game) {
             TaskResult.Error(
                 TaskResultCode.TASK_RESULT_TIMED_OUT,
                 "The task timed out after $maxRuntimeMinutes minutes.",
+                careerStarted = true,
             )
 
         val timeoutMs = (maxRuntimeMinutes * (60 * 1000)).toLong()
