@@ -233,6 +233,9 @@ class Game(
                 navResultCareerResumed ||
                 navCareerStarted
 
+        /** Matches StartModule/Task stop-evidence settle window for overlay Stop interrupts landing ahead of BotService teardown. */
+        private const val LAUNCH_STOP_SETTLE_MS = 1_500L
+
         /**
          * True when an [InterruptedException] during launch navigation came from a player Stop
          * (overlay Stop drops [botRunning], app Stop raises [queueStopRequested]) rather than a
@@ -245,10 +248,33 @@ class Game(
         ): Boolean = (!botRunning || queueStopRequested) && queueStopReason == null
 
         /**
+         * Polls briefly until an overlay Stop's BotService teardown becomes visible after an
+         * interrupt that landed ahead of it. Returns immediately if a bot-initiated stop reason
+         * is already present.
+         */
+        private fun awaitLaunchStopEvidence() {
+            Thread.interrupted()
+            val deadline = System.currentTimeMillis() + LAUNCH_STOP_SETTLE_MS
+            while (System.currentTimeMillis() < deadline &&
+                BotService.isRunning &&
+                !StartModule.queueStopRequested &&
+                StartModule.queueStopReason == null
+            ) {
+                try {
+                    Thread.sleep(50)
+                } catch (_: InterruptedException) {
+                    // A second interrupt changes nothing about the flags being polled.
+                }
+            }
+        }
+
+        /**
          * Runs the in-run launch navigation and converts a player-Stop [InterruptedException]
          * into a [TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED] result carrying the exact
          * [careerStartedBeforeNavFailure] evidence, so a player Stop before Start Career rewinds
          * the queue like a graceful Stop instead of leaving PHASE_CAREER with no career started.
+         * When stop flags have not yet flipped (overlay Stop interrupts the bot thread before
+         * BotService tears down), [awaitStopEvidence] settles before deciding whether to rethrow.
          * Non-stop interrupts (such as a stall-watchdog interrupt) are rethrown so the queue keeps
          * its normal retry path when a career is already in flight.
          */
@@ -257,6 +283,7 @@ class Game(
             careerLaunched: Boolean,
             onTrainingSelection: Boolean,
             isPlayerStop: () -> Boolean,
+            awaitStopEvidence: () -> Unit = {},
             navigate: () -> T,
             readNavCareerStarted: () -> Boolean,
             close: () -> Unit,
@@ -264,7 +291,10 @@ class Game(
             try {
                 navigate() to null
             } catch (e: InterruptedException) {
-                if (!isPlayerStop()) throw e
+                if (!isPlayerStop()) {
+                    awaitStopEvidence()
+                    if (!isPlayerStop()) throw e
+                }
                 val started =
                     careerStartedBeforeNavFailure(
                         careerInFlight = careerInFlight,
@@ -1233,6 +1263,7 @@ class Game(
                         careerLaunched = careerLaunched,
                         onTrainingSelection = onTrainingSelection,
                         isPlayerStop = { isPlayerStopInterrupt(BotService.isRunning, StartModule.queueStopRequested, StartModule.queueStopReason) },
+                        awaitStopEvidence = { awaitLaunchStopEvidence() },
                         navigate = {
                             navigator.navigate(
                                 reuseSetup,

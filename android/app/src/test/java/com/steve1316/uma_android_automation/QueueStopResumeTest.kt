@@ -569,15 +569,41 @@ class QueueStopResumeTest {
                 "watchdog interrupt with a career in flight must be retried as the same run",
             )
 
+            // Overlay Stop interrupts the bot thread before BotService tears down on another thread:
+            // once awaitStopEvidence settles and botRunning drops to false, the interrupt is classified
+            // as a player Stop rather than rethrown as an unhandled watchdog error.
+            var delayedBotRunning = true
+            var settleCalls = 0
+            val (_, delayedOverlayError) =
+                Game.runGuardedLaunchNavigation(
+                    careerInFlight = false,
+                    careerLaunched = false,
+                    onTrainingSelection = false,
+                    isPlayerStop = { Game.isPlayerStopInterrupt(botRunning = delayedBotRunning, queueStopRequested = false, queueStopReason = null) },
+                    awaitStopEvidence = {
+                        settleCalls++
+                        delayedBotRunning = false
+                    },
+                    navigate = { throw InterruptedException("overlay stop before BotService teardown") },
+                    readNavCareerStarted = { false },
+                    close = {},
+                )
+            assertEquals(1, settleCalls, "must settle stop evidence when initial check sees BotService still running")
+            val delayedError = requireNotNull(delayedOverlayError)
+            assertEquals(TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED, delayedError.code)
+            assertFalse(delayedError.careerStarted)
+            assertTrue(StartModule.stopEndedRunLaunch(delayedError, careerInFlight = false))
+
             // A bot-initiated stop carrying its own queueStopReason is also rethrown so resultForRunException preserves its reason.
             assertFalse(Game.isPlayerStopInterrupt(botRunning = true, queueStopRequested = true, queueStopReason = "Scenario mismatch"))
 
-            // Pin that Game.start routes navigator.navigate through runGuardedLaunchNavigation with isPlayerStopInterrupt.
+            // Pin that Game.start routes navigator.navigate through runGuardedLaunchNavigation with isPlayerStopInterrupt and awaitLaunchStopEvidence.
             val startBody = body(game, "fun start(): TaskResult {")
             assertTrue(
                 startBody.contains("runGuardedLaunchNavigation(") &&
-                    startBody.contains("isPlayerStopInterrupt(BotService.isRunning, StartModule.queueStopRequested, StartModule.queueStopReason)"),
-                "Game.start must gate interrupted launch navigation on isPlayerStopInterrupt",
+                    startBody.contains("isPlayerStopInterrupt(BotService.isRunning, StartModule.queueStopRequested, StartModule.queueStopReason)") &&
+                    startBody.contains("awaitStopEvidence = { awaitLaunchStopEvidence() }"),
+                "Game.start must gate interrupted launch navigation on isPlayerStopInterrupt with stop-evidence settle",
             )
         }
 
