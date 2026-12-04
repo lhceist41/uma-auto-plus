@@ -11,6 +11,7 @@ import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
@@ -499,6 +500,7 @@ class QueueStopResumeTest {
                     careerInFlight = false,
                     careerLaunched = false,
                     onTrainingSelection = false,
+                    isPlayerStop = { Game.isPlayerStopInterrupt(botRunning = false, queueStopRequested = false, queueStopReason = null) },
                     navigate = { throw InterruptedException("overlay stop before Start Career") },
                     readNavCareerStarted = { false },
                     close = { closed = true },
@@ -513,13 +515,14 @@ class QueueStopResumeTest {
                 "overlay Stop before Start Career must rewind the queue instead of leaving PHASE_CAREER",
             )
 
-            // If Start Career was already tapped before the interrupt, stopEndedRunLaunch keeps PHASE_CAREER.
+            // If Start Career was already tapped before a player Stop, stopEndedRunLaunch keeps PHASE_CAREER.
             val (_, interruptedAfter) =
                 Game.runGuardedLaunchNavigation(
                     careerInFlight = false,
                     careerLaunched = false,
                     onTrainingSelection = false,
-                    navigate = { throw InterruptedException("overlay stop after Start Career") },
+                    isPlayerStop = { Game.isPlayerStopInterrupt(botRunning = true, queueStopRequested = true, queueStopReason = null) },
+                    navigate = { throw InterruptedException("app stop after Start Career") },
                     readNavCareerStarted = { true },
                     close = {},
                 )
@@ -527,14 +530,54 @@ class QueueStopResumeTest {
             assertTrue(afterError.careerStarted)
             assertFalse(
                 StartModule.stopEndedRunLaunch(afterError, careerInFlight = false),
-                "overlay Stop after Start Career must keep PHASE_CAREER so the next Start resumes it",
+                "player Stop after Start Career must keep PHASE_CAREER so the next Start resumes it",
             )
 
-            // Pin that Game.start routes navigator.navigate through runGuardedLaunchNavigation.
+            // A stall-watchdog interrupt while BotService is still running and no Stop was requested must be
+            // rethrown (after closing the navigator) so StartModule turns it into UNHANDLED_EXCEPTION and
+            // retries the same run with its career in flight.
+            var watchdogClosed = false
+            val watchdogInterrupt =
+                assertThrows(InterruptedException::class.java) {
+                    Game.runGuardedLaunchNavigation(
+                        careerInFlight = true,
+                        careerLaunched = true,
+                        onTrainingSelection = false,
+                        isPlayerStop = { Game.isPlayerStopInterrupt(botRunning = true, queueStopRequested = false, queueStopReason = null) },
+                        navigate = { throw InterruptedException("watchdog interrupt during wedged launch") },
+                        readNavCareerStarted = { true },
+                        close = { watchdogClosed = true },
+                    )
+                }
+            assertTrue(watchdogClosed, "navigator must still close when rethrowing a watchdog interrupt")
+            val runResult = StartModule.resultForRunException(watchdogInterrupt, botStopReason = null)
+            assertEquals(TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION, runResult.code)
+            assertTrue(
+                StartModule.decideRunRetry(
+                    resultCode = runResult.code,
+                    enableRunQueue = true,
+                    miscMode = false,
+                    diagnostic = false,
+                    queueStopRequested = false,
+                    skipRequested = false,
+                    botRunning = true,
+                    gameRecoveryFailed = false,
+                    accessibilityHalt = false,
+                    loadingStalled = false,
+                    retriesLeft = 2,
+                ),
+                "watchdog interrupt with a career in flight must be retried as the same run",
+            )
+
+            // A bot-initiated stop carrying its own queueStopReason is also rethrown so resultForRunException preserves its reason.
+            assertFalse(Game.isPlayerStopInterrupt(botRunning = true, queueStopRequested = true, queueStopReason = "Scenario mismatch"))
+
+            // Pin that Game.start routes navigator.navigate through runGuardedLaunchNavigation with isPlayerStopInterrupt.
             val startBody = body(game, "fun start(): TaskResult {")
             assertTrue(
-                startBody.contains("runGuardedLaunchNavigation("),
-                "Game.start must catch overlay-Stop InterruptedException via runGuardedLaunchNavigation",
+                startBody.contains("runGuardedLaunchNavigation(") &&
+                    startBody.contains("isPlayerStopInterrupt(BotService.isRunning, StartModule.queueStopRequested, StartModule.queueStopReason)"),
+                "Game.start must gate interrupted launch navigation on isPlayerStopInterrupt",
             )
         }
 

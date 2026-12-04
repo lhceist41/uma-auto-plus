@@ -234,22 +234,37 @@ class Game(
                 navCareerStarted
 
         /**
-         * Runs the in-run launch navigation and converts an overlay-Stop [InterruptedException]
+         * True when an [InterruptedException] during launch navigation came from a player Stop
+         * (overlay Stop drops [botRunning], app Stop raises [queueStopRequested]) rather than a
+         * stall-watchdog interrupt or a bot-initiated stop with its own reason.
+         */
+        internal fun isPlayerStopInterrupt(
+            botRunning: Boolean,
+            queueStopRequested: Boolean,
+            queueStopReason: String?,
+        ): Boolean = (!botRunning || queueStopRequested) && queueStopReason == null
+
+        /**
+         * Runs the in-run launch navigation and converts a player-Stop [InterruptedException]
          * into a [TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED] result carrying the exact
-         * [careerStartedBeforeNavFailure] evidence, so an interrupt before Start Career rewinds
+         * [careerStartedBeforeNavFailure] evidence, so a player Stop before Start Career rewinds
          * the queue like a graceful Stop instead of leaving PHASE_CAREER with no career started.
+         * Non-stop interrupts (such as a stall-watchdog interrupt) are rethrown so the queue keeps
+         * its normal retry path when a career is already in flight.
          */
         internal fun <T> runGuardedLaunchNavigation(
             careerInFlight: Boolean,
             careerLaunched: Boolean,
             onTrainingSelection: Boolean,
+            isPlayerStop: () -> Boolean,
             navigate: () -> T,
             readNavCareerStarted: () -> Boolean,
             close: () -> Unit,
         ): Pair<T?, TaskResult.Error?> =
             try {
                 navigate() to null
-            } catch (_: InterruptedException) {
+            } catch (e: InterruptedException) {
+                if (!isPlayerStop()) throw e
                 val started =
                     careerStartedBeforeNavFailure(
                         careerInFlight = careerInFlight,
@@ -1217,6 +1232,7 @@ class Game(
                         careerInFlight = careerInFlight,
                         careerLaunched = careerLaunched,
                         onTrainingSelection = onTrainingSelection,
+                        isPlayerStop = { isPlayerStopInterrupt(BotService.isRunning, StartModule.queueStopRequested, StartModule.queueStopReason) },
                         navigate = {
                             navigator.navigate(
                                 reuseSetup,
