@@ -978,30 +978,53 @@ class RacingRaceSelectionTest {
     }
 
     @Test
-    @DisplayName("standard racing preferred-terrain scroll does not scroll past a matched goal-grade page or unreadable rows")
+    @DisplayName("standard racing preferred-terrain scroll keeps searching past off-surface goal rows and does not scroll past preferred or unreadable rows")
     fun standardRacingSurfaceScrollRespectsGoalGradeAndUnreadableRows() {
-        // Matched goal-grade row on screen: never scroll past it looking for Dirt.
-        assertFalse(
-            Racing.shouldScrollStandardRacingForSurface(
-                rowSurfaces = listOf(setOf(TrackSurface.TURF)),
-                surfacePreference = "Dirt",
-                hasMatchedGoalGrade = true,
-            ),
-        )
-        // OCR miss (empty lookup): fail open and do not scroll away from page 1.
-        assertFalse(
-            Racing.shouldScrollStandardRacingForSurface(
-                rowSurfaces = listOf(emptySet(), setOf(TrackSurface.TURF)),
-                surfacePreference = "Dirt",
-                hasMatchedGoalGrade = false,
-            ),
-        )
-        // Known off-surface page with no matched goal grade: scroll to look for Dirt.
+        // Unusable (< B aptitude) off-surface goal-grade row MUST NOT stop the search: a Dirt G1
+        // further down must still be reachable for a Turf E-G dirt specialist.
         assertTrue(
             Racing.shouldScrollStandardRacingForSurface(
                 rowSurfaces = listOf(setOf(TrackSurface.TURF)),
                 surfacePreference = "Dirt",
-                hasMatchedGoalGrade = false,
+                rowMeetsGoalGrade = listOf(true),
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { false },
+            ),
+            "Turf G1 with < B Turf aptitude must not stop Dirt G1 search",
+        )
+        // A non-goal Dirt OP next to an unusable Turf G1 must also keep scrolling for a Dirt G1.
+        assertTrue(
+            Racing.shouldScrollStandardRacingForSurface(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
+                surfacePreference = "Dirt",
+                rowMeetsGoalGrade = listOf(true, false),
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { TrackSurface.DIRT in it },
+            ),
+            "non-goal Dirt OP must not satisfy a G1 goal page",
+        )
+        // A visible Dirt G1 satisfies both goal grade and preferred surface: stop immediately.
+        assertFalse(
+            Racing.shouldScrollStandardRacingForSurface(
+                rowSurfaces = listOf(setOf(TrackSurface.DIRT)),
+                surfacePreference = "Dirt",
+                rowMeetsGoalGrade = listOf(true),
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { false },
+            ),
+        )
+        // OCR miss (empty lookup) when no goal grade is required: fail open and do not scroll away.
+        assertFalse(
+            Racing.shouldScrollStandardRacingForSurface(
+                rowSurfaces = listOf(emptySet(), setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+            ),
+        )
+        // Known off-surface page with no goal grade: scroll to look for Dirt.
+        assertTrue(
+            Racing.shouldScrollStandardRacingForSurface(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
             ),
         )
         // Preferred surface already visible: no scroll needed.
@@ -1009,9 +1032,118 @@ class RacingRaceSelectionTest {
             Racing.shouldScrollStandardRacingForSurface(
                 rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
                 surfacePreference = "Dirt",
-                hasMatchedGoalGrade = false,
             ),
         )
+    }
+
+    @Test
+    @DisplayName("surface page search returns to best B+ off-surface page when scrolling down lands on an empty or unusable page")
+    fun standardRacingSurfacePageSearchReturnsToBestFallbackPage() {
+        data class FakePage(val id: Int, val surfaces: List<Set<TrackSurface>>, val goalFlags: List<Boolean> = emptyList())
+
+        // Case 1 (no goal grade): page 0 has B+ Turf, page 1 has no enterable rows -> must scroll back up to page 0.
+        val pagesEmptyBottom = listOf(FakePage(0, listOf(setOf(TrackSurface.TURF))), FakePage(1, emptyList()))
+        var idx = 0
+        var scrollUps = 0
+        val res1 =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = pagesEmptyBottom[0],
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Dirt",
+                        allowOffSurfaceFallback = { TrackSurface.TURF in it || TrackSurface.DIRT in it },
+                    )
+                },
+                scrollDown = {
+                    if (idx + 1 < pagesEmptyBottom.size) pagesEmptyBottom[++idx] else pagesEmptyBottom[idx]
+                },
+                scrollUp = {
+                    scrollUps++
+                    if (idx > 0) pagesEmptyBottom[--idx] else pagesEmptyBottom[idx]
+                },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(0, res1.page.id, "Must return to page 0 with B+ off-surface race instead of stopping on empty page 1")
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, res1.tier)
+        assertEquals(1, scrollUps)
+
+        // Case 2 (goal grade, Dirt specialist with Turf < B): page 0 has Turf G1, page 1 has Dirt G1 -> finds page 1.
+        val pagesDirtG1Below =
+            listOf(
+                FakePage(0, listOf(setOf(TrackSurface.TURF)), listOf(true)),
+                FakePage(1, listOf(setOf(TrackSurface.DIRT)), listOf(true)),
+            )
+        idx = 0
+        val res2 =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = pagesDirtG1Below[0],
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Dirt",
+                        rowMeetsGoalGrade = p.goalFlags,
+                        requireGoalGrade = true,
+                        allowOffSurfaceFallback = { TrackSurface.DIRT in it },
+                    )
+                },
+                scrollDown = {
+                    if (idx + 1 < pagesDirtG1Below.size) pagesDirtG1Below[++idx] else pagesDirtG1Below[idx]
+                },
+                scrollUp = {
+                    if (idx > 0) pagesDirtG1Below[--idx] else pagesDirtG1Below[idx]
+                },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(1, res2.page.id, "Dirt specialist must scroll past unusable Turf G1 to find Dirt G1 on page 1")
+        assertEquals(Racing.StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN, res2.tier)
+
+        // Case 3 (goal grade, dual-surface trainee): page 0 has Turf G1 (B+), page 1 has only Dirt OP -> returns to page 0.
+        val pagesOnlyTurfG1 =
+            listOf(
+                FakePage(0, listOf(setOf(TrackSurface.TURF)), listOf(true)),
+                FakePage(1, listOf(setOf(TrackSurface.DIRT)), listOf(false)),
+            )
+        idx = 0
+        val res3 =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = pagesOnlyTurfG1[0],
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Dirt",
+                        rowMeetsGoalGrade = p.goalFlags,
+                        requireGoalGrade = true,
+                        allowOffSurfaceFallback = { true },
+                    )
+                },
+                scrollDown = {
+                    if (idx + 1 < pagesOnlyTurfG1.size) pagesOnlyTurfG1[++idx] else pagesOnlyTurfG1[idx]
+                },
+                scrollUp = {
+                    if (idx > 0) pagesOnlyTurfG1[--idx] else pagesOnlyTurfG1[idx]
+                },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(0, res3.page.id, "Dual-surface trainee must return to page 0 Turf G1 when no Dirt G1 sits further down")
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, res3.tier)
+
+        // Pin that processStandardRacing wires searchStandardRacingPagesForSurface with scrollDown=false recovery.
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var racingSource: String? = null
+        repeat(8) {
+            val f = listOf(
+                File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+            ).firstOrNull { it.isFile }
+            if (f != null && racingSource == null) racingSource = f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        val standardBody = requireNotNull(racingSource).substringAfter("private fun processStandardRacing(").substringBefore("private fun processGrandConcertForcedFanRace(")
+        assertTrue(standardBody.contains("searchStandardRacingPagesForSurface("), "processStandardRacing must use searchStandardRacingPagesForSurface")
+        assertTrue(standardBody.contains("scrollRaceListAndRedetectAnchors(scrollDown = false"), "processStandardRacing must scroll back up to recover best fallback page")
+        assertTrue(standardBody.contains("rowMeetsGoalGrade = goalFlagsOf(rowRaces)"), "processStandardRacing must pass rowMeetsGoalGrade during surface search")
     }
 
     @Test

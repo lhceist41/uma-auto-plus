@@ -341,6 +341,18 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
     internal enum class LookupTier { NONE, EXACT, FUZZY }
 
+    /** Ranked surface usability of a standard-racing list page for [searchStandardRacingPagesForSurface]. */
+    internal enum class StandardRacingSurfaceTier {
+        NONE,
+        FALLBACK_B_PLUS,
+        PREFERRED_OR_UNKNOWN,
+    }
+
+    internal data class SurfaceSearchResult<T>(
+        val page: T,
+        val tier: StandardRacingSurfaceTier,
+    )
+
     /** One suitable Trackblazer race row with the lookup provenance ([lookupTier] / [matchCount]) captured at its own lookup, since [lastLookupTier] is overwritten by later rows. */
     internal data class TrackblazerCandidate(
         val point: Point,
@@ -815,18 +827,110 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         }
 
         /**
+         * Classifies a standard-racing page against [surfacePreference].
+         * When [requireGoalGrade] is true, only rows matching [rowMeetsGoalGrade] qualify so a non-goal
+         * preferred-surface row or an off-surface goal row with aptitude below B cannot satisfy the page.
+         */
+        internal fun classifyStandardRacingSurfacePage(
+            rowSurfaces: List<Set<TrackSurface>>,
+            surfacePreference: String,
+            rowMeetsGoalGrade: List<Boolean> = emptyList(),
+            requireGoalGrade: Boolean = false,
+            allowOffSurfaceFallback: (Set<TrackSurface>) -> Boolean = { true },
+        ): StandardRacingSurfaceTier {
+            if (rowSurfaces.isEmpty()) return StandardRacingSurfaceTier.NONE
+            val pool =
+                if (requireGoalGrade) {
+                    if (rowMeetsGoalGrade.size != rowSurfaces.size) return StandardRacingSurfaceTier.NONE
+                    rowSurfaces.indices.filter { rowMeetsGoalGrade[it] }
+                } else {
+                    rowSurfaces.indices.toList()
+                }
+            if (pool.isEmpty()) return StandardRacingSurfaceTier.NONE
+            if (!isRestrictiveSurfacePreference(surfacePreference)) return StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN
+            val hasPreferredOrUnknown =
+                pool.any { idx ->
+                    val surfaces = rowSurfaces[idx]
+                    surfaces.isEmpty() || surfaces.any { matchesPreferredSurface(surfacePreference, it) }
+                }
+            if (hasPreferredOrUnknown) return StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN
+            val hasBPlusFallback = pool.any { idx -> allowOffSurfaceFallback(rowSurfaces[idx]) }
+            return if (hasBPlusFallback) StandardRacingSurfaceTier.FALLBACK_B_PLUS else StandardRacingSurfaceTier.NONE
+        }
+
+        /**
          * True when standard racing should scroll past the current page looking for [surfacePreference].
-         * Does not scroll away from a matched goal-grade page or from an unreadable (empty-surface) page.
+         * Does not scroll away from an unreadable (empty-surface) row or from a page that already has
+         * a preferred-surface race (meeting the goal grade when [requireGoalGrade] is true). A visible
+         * off-surface goal row (whether below B aptitude or B+ fallback) still allows searching down
+         * for a preferred-surface goal race; [searchStandardRacingPagesForSurface] returns to the best
+         * B+ fallback page if none is found.
          */
         internal fun shouldScrollStandardRacingForSurface(
             rowSurfaces: List<Set<TrackSurface>>,
             surfacePreference: String,
-            hasMatchedGoalGrade: Boolean,
+            rowMeetsGoalGrade: List<Boolean> = emptyList(),
+            requireGoalGrade: Boolean = false,
+            allowOffSurfaceFallback: (Set<TrackSurface>) -> Boolean = { true },
         ): Boolean {
-            if (hasMatchedGoalGrade || !isRestrictiveSurfacePreference(surfacePreference) || rowSurfaces.isEmpty()) return false
-            return rowSurfaces.none { surfaces ->
-                surfaces.isEmpty() || surfaces.any { matchesPreferredSurface(surfacePreference, it) }
+            if (!isRestrictiveSurfacePreference(surfacePreference) || rowSurfaces.isEmpty()) return false
+            return classifyStandardRacingSurfacePage(
+                rowSurfaces = rowSurfaces,
+                surfacePreference = surfacePreference,
+                rowMeetsGoalGrade = rowMeetsGoalGrade,
+                requireGoalGrade = requireGoalGrade,
+                allowOffSurfaceFallback = allowOffSurfaceFallback,
+            ) != StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN
+        }
+
+        /**
+         * Searches pages of the standard race list for a preferred-surface race starting at [initialPage].
+         * If scrolling down finds no preferred-surface page and moves past a higher-tier fallback page
+         * (such as a B+ off-surface race), scrolls back up until that best tier is restored so a usable
+         * page is never abandoned for an empty or unusable page.
+         */
+        internal fun <T> searchStandardRacingPagesForSurface(
+            initialPage: T,
+            maxScrollAttempts: Int = 5,
+            evaluateTier: (T) -> StandardRacingSurfaceTier,
+            scrollDown: (T) -> T?,
+            scrollUp: (T) -> T?,
+            samePage: (T, T) -> Boolean,
+        ): SurfaceSearchResult<T> {
+            var currentPage = initialPage
+            var currentTier = evaluateTier(currentPage)
+            if (currentTier == StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN) {
+                return SurfaceSearchResult(currentPage, currentTier)
             }
+            var bestTier = currentTier
+            var bestStep = 0
+            var scrollsDown = 0
+            for (attempt in 1..maxScrollAttempts) {
+                val nextPage = scrollDown(currentPage)
+                if (nextPage == null || samePage(nextPage, currentPage)) break
+                currentPage = nextPage
+                scrollsDown++
+                currentTier = evaluateTier(currentPage)
+                if (currentTier.ordinal > bestTier.ordinal) {
+                    bestTier = currentTier
+                    bestStep = scrollsDown
+                }
+                if (currentTier == StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN) {
+                    return SurfaceSearchResult(currentPage, currentTier)
+                }
+            }
+            if (bestTier.ordinal > currentTier.ordinal && scrollsDown > bestStep) {
+                // Allow one extra upward swipe to absorb slight swipe-offset drift on real lists.
+                val maxUpAttempts = (scrollsDown - bestStep) + 1
+                for (upAttempt in 1..maxUpAttempts) {
+                    val prevPage = scrollUp(currentPage)
+                    if (prevPage == null || samePage(prevPage, currentPage)) break
+                    currentPage = prevPage
+                    currentTier = evaluateTier(currentPage)
+                    if (currentTier.ordinal >= bestTier.ordinal) break
+                }
+            }
+            return SurfaceSearchResult(currentPage, currentTier)
         }
 
         /**
@@ -4785,7 +4889,6 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         }
 
         // A graded goal looks past the first page when the race DB lists a race of its grade this turn: the race list shows only about two rows at a time.
-        var foundGoalGrade = false
         if (minimumGrade != null && hasGoalGradeRacesAtTurn(campaign.date.day, minimumGrade)) {
             val label = goalGradeLabel(minimumGrade)
 
@@ -4795,7 +4898,6 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             val maxScrollAttempts = 5
             for (scrollAttempt in 1..maxScrollAttempts) {
                 if (enterable(anchors).any { isGoalGradeRow(it) }) {
-                    foundGoalGrade = true
                     break
                 }
                 MessageLog.i(TAG, "[RACE] No enterable $label on this page of the race list. Scrolling down (attempt $scrollAttempt/$maxScrollAttempts)...")
@@ -4805,9 +4907,6 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                     break
                 }
                 anchors = newAnchors
-            }
-            if (!foundGoalGrade && enterable(anchors).any { isGoalGradeRow(it) }) {
-                foundGoalGrade = true
             }
         }
 
@@ -4822,23 +4921,53 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         fun surfacesOf(rowRaces: List<List<RaceData>>): List<Set<TrackSurface>> =
             rowRaces.map { races -> races.map { it.trackSurface }.toSet() }
 
+        fun goalFlagsOf(rowRaces: List<List<RaceData>>): List<Boolean> =
+            if (minimumGrade != null) {
+                rowRaces.map { races -> races.any { countsForGoalGrade(it.grade, minimumGrade) } }
+            } else {
+                emptyList()
+            }
+
+        val allowOffSurfaceFallback: (Set<TrackSurface>) -> Boolean = { surfaces ->
+            surfaces.any { campaign.trainee.checkTrackSurfaceAptitude(it) >= Aptitude.B }
+        }
+
         if (restrictiveSurface) {
             campaign.updateDate(isOnMainScreen = false)
-            cachedRowRaces = readRowRaces(enterable(anchors))
-            if (shouldScrollStandardRacingForSurface(surfacesOf(cachedRowRaces), preferredTrackSurfaceString, foundGoalGrade)) {
-                val maxScrollAttempts = 5
-                for (scrollAttempt in 1..maxScrollAttempts) {
-                    MessageLog.i(TAG, "[RACE] No enterable $preferredTrackSurfaceString race on this page. Scrolling down (attempt $scrollAttempt/$maxScrollAttempts)...")
-                    val newAnchors = scrollRaceListAndRedetectAnchors(scrollDown = true, includeSingles = true)
-                    if (newAnchors == null || newAnchors.map { it.location } == anchors.map { it.location }) {
-                        MessageLog.i(TAG, "[RACE] The race list did not move. Stopping the $preferredTrackSurfaceString search.")
-                        break
-                    }
-                    anchors = newAnchors
-                    cachedRowRaces = readRowRaces(enterable(anchors))
-                    if (!shouldScrollStandardRacingForSurface(surfacesOf(cachedRowRaces), preferredTrackSurfaceString, foundGoalGrade)) break
-                }
-            }
+            val initialPage = anchors to readRowRaces(enterable(anchors))
+            var downAttempt = 0
+            var upAttempt = 0
+            val searchResult =
+                searchStandardRacingPagesForSurface(
+                    initialPage = initialPage,
+                    maxScrollAttempts = 5,
+                    evaluateTier = { (_, rowRaces) ->
+                        classifyStandardRacingSurfacePage(
+                            rowSurfaces = surfacesOf(rowRaces),
+                            surfacePreference = preferredTrackSurfaceString,
+                            rowMeetsGoalGrade = goalFlagsOf(rowRaces),
+                            requireGoalGrade = minimumGrade != null,
+                            allowOffSurfaceFallback = allowOffSurfaceFallback,
+                        )
+                    },
+                    scrollDown = { _ ->
+                        downAttempt++
+                        MessageLog.i(TAG, "[RACE] No enterable $preferredTrackSurfaceString race on this page. Scrolling down (attempt $downAttempt/5)...")
+                        val newAnchors = scrollRaceListAndRedetectAnchors(scrollDown = true, includeSingles = true)
+                        newAnchors?.let { it to readRowRaces(enterable(it)) }
+                    },
+                    scrollUp = { _ ->
+                        upAttempt++
+                        MessageLog.i(TAG, "[RACE] No $preferredTrackSurfaceString race found further down. Scrolling back up to best B+ fallback page (attempt $upAttempt)...")
+                        val prevAnchors = scrollRaceListAndRedetectAnchors(scrollDown = false, includeSingles = true)
+                        prevAnchors?.let { it to readRowRaces(enterable(it)) }
+                    },
+                    samePage = { a, b ->
+                        a.first.map { it.location } == b.first.map { it.location } && a.second == b.second
+                    },
+                )
+            anchors = searchResult.page.first
+            cachedRowRaces = searchResult.page.second
         }
 
         val rawUsableAnchors = enterable(anchors)
@@ -4847,16 +4976,14 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             if (restrictiveSurface && rawUsableAnchors.isNotEmpty()) {
                 val rowRaces = cachedRowRaces ?: readRowRaces(rawUsableAnchors)
                 val rowSurfaces = surfacesOf(rowRaces)
-                val rowMeetsGoalGrade =
-                    if (minimumGrade != null) {
-                        rowRaces.map { races -> races.any { countsForGoalGrade(it.grade, minimumGrade) } }
-                    } else {
-                        emptyList()
-                    }
+                val rowMeetsGoalGrade = goalFlagsOf(rowRaces)
                 val keptIndices =
-                    selectStandardRacingSurfaceIndices(rowSurfaces, preferredTrackSurfaceString, rowMeetsGoalGrade) { surfaces ->
-                        surfaces.any { campaign.trainee.checkTrackSurfaceAptitude(it) >= Aptitude.B }
-                    }
+                    selectStandardRacingSurfaceIndices(
+                        rowSurfaces,
+                        preferredTrackSurfaceString,
+                        rowMeetsGoalGrade,
+                        allowOffSurfaceFallback,
+                    )
                 if (keptIndices.size < rawUsableAnchors.size) {
                     MessageLog.i(
                         TAG,

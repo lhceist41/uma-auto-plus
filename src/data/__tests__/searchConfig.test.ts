@@ -295,11 +295,12 @@ describe("Preferred Terrain", () => {
     const entry = searchConfig.find((item) => item.id === "preferred-terrain")!
     const block = page.match(/id="preferred-terrain"[\s\S]*?<View style=\{\{ flexDirection: "row" \}\}>/)?.[0] ?? ""
 
-    it("explains that preferred terrain wins first and B+ off-surface races serve as fallback", () => {
+    it("explains that preferred terrain wins first, B+ off-surface serves as fallback in standard racing, and Racing Plan filters strictly", () => {
         for (const text of [block, entry.description]) {
-            expect(text).toMatch(/chosen first/i)
+            expect(text).toMatch(/choose matching races first/i)
             expect(text).toMatch(/B\+/i)
-            expect(text).toMatch(/fallback/i)
+            expect(text).toMatch(/fall back/i)
+            expect(text).toMatch(/Racing Plan filters strictly/i)
         }
     })
 })

@@ -523,13 +523,13 @@ const RacingPlanSettings = () => {
                     condition={enableRacingPlan}
                     parentId="enable-racing-plan"
                     title="Preferred Terrain"
-                    description="Prefer Turf or Dirt for extra and fan races. Matching races are chosen first; off-surface races are used only as a fallback when no matching race satisfies the turn's goal and the trainee has B+ aptitude on that surface."
+                    description="Prefer Turf or Dirt when picking extra and fan races. Standard racing and fan emergencies choose matching races first and fall back to an off-surface race only if none match and the trainee has B+ aptitude on that surface. Racing Plan filters strictly to the chosen terrain."
                     style={styles.section}
                 >
                     <Text style={styles.sectionTitle}>Preferred Terrain</Text>
                     <Text style={styles.inputDescription}>
-                        Prefer Turf or Dirt for extra and fan races. Matching races are chosen first; off-surface races are used only as a fallback when no matching race satisfies the turn&apos;s goal
-                        and the trainee has B+ aptitude on that surface.
+                        Prefer Turf or Dirt when picking extra and fan races. Standard racing and fan emergencies choose matching races first and fall back to an off-surface race only if none match
+                        and the trainee has B+ aptitude on that surface. Racing Plan filters strictly to the chosen terrain.
                     </Text>
                     <View style={{ flexDirection: "row" }}>
                         {["Any", "Turf", "Dirt"].map((terrain) => (
