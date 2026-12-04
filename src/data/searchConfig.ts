@@ -500,6 +500,13 @@ const searchConfig: SearchOption[] = [
         page: "RacingSettings",
         parentId: "enable-user-in-game-race-agenda",
     },
+    {
+        id: "preferred-terrain",
+        title: "Preferred Terrain",
+        description:
+            "Prefer Turf or Dirt when picking extra and fan races. Standard racing and fan emergencies choose matching races first and fall back to an off-surface race only if none match and the trainee has B+ aptitude on that surface. Racing Plan filters strictly to the chosen terrain.",
+        page: "RacingSettings",
+    },
 
     // ============================================================
     // Racing Plan Settings
@@ -558,14 +565,6 @@ const searchConfig: SearchOption[] = [
         id: "improvement-threshold",
         title: "Improvement Threshold",
         description: 'The "Surplus Value" required to justify waiting. The bot will only wait if a discounted future race scores at least this many points higher than the best race today.',
-        page: "RacingPlanSettings",
-        parentId: "enable-racing-plan",
-    },
-    {
-        id: "preferred-terrain",
-        title: "Preferred Terrain",
-        description:
-            "Prefer Turf or Dirt when picking extra and fan races. Standard racing and fan emergencies choose matching races first and fall back to an off-surface race only if none match and the trainee has B+ aptitude on that surface. Racing Plan filters strictly to the chosen terrain.",
         page: "RacingPlanSettings",
         parentId: "enable-racing-plan",
     },

@@ -291,9 +291,19 @@ describe("Alarm Clock Carat Policy", () => {
 })
 
 describe("Preferred Terrain", () => {
-    const page = fs.readFileSync(path.join(PAGES_DIR, "RacingPlanSettings", "index.tsx"), "utf8")
+    const page = fs.readFileSync(path.join(PAGES_DIR, "RacingSettings", "index.tsx"), "utf8")
+    const planPage = fs.readFileSync(path.join(PAGES_DIR, "RacingPlanSettings", "index.tsx"), "utf8")
     const entry = searchConfig.find((item) => item.id === "preferred-terrain")!
-    const block = page.match(/id="preferred-terrain"[\s\S]*?<View style=\{\{ flexDirection: "row" \}\}>/)?.[0] ?? ""
+    const block = page.match(/id="preferred-terrain"[\s\S]*?<View style=\{\{ flexDirection: "row"/)?.[0] ?? ""
+
+    it("lives unconditionally on RacingSettings so players can see and edit it without enabling Racing Plan", () => {
+        expect(entry.page).toBe("RacingSettings")
+        expect(entry.parentId).toBeUndefined()
+        expect(block).toContain('id="preferred-terrain"')
+        expect(block).not.toContain("enableRacingPlan")
+        expect(block).not.toContain('parentId="enable-racing-plan"')
+        expect(planPage).not.toContain('id="preferred-terrain"')
+    })
 
     it("explains that preferred terrain wins first, B+ off-surface serves as fallback in standard racing, and Racing Plan filters strictly", () => {
         for (const text of [block, entry.description]) {

@@ -519,46 +519,6 @@ const RacingPlanSettings = () => {
                 </SearchableItem>
 
                 <SearchableItem
-                    id="preferred-terrain"
-                    condition={enableRacingPlan}
-                    parentId="enable-racing-plan"
-                    title="Preferred Terrain"
-                    description="Prefer Turf or Dirt when picking extra and fan races. Standard racing and fan emergencies choose matching races first and fall back to an off-surface race only if none match and the trainee has B+ aptitude on that surface. Racing Plan filters strictly to the chosen terrain."
-                    style={styles.section}
-                >
-                    <Text style={styles.sectionTitle}>Preferred Terrain</Text>
-                    <Text style={styles.inputDescription}>
-                        Prefer Turf or Dirt when picking extra and fan races. Standard racing and fan emergencies choose matching races first and fall back to an off-surface race only if none match
-                        and the trainee has B+ aptitude on that surface. Racing Plan filters strictly to the chosen terrain.
-                    </Text>
-                    <View style={{ flexDirection: "row" }}>
-                        {["Any", "Turf", "Dirt"].map((terrain) => (
-                            <TouchableOpacity
-                                key={terrain}
-                                onPress={() => updateRacingSetting("preferredTerrain", terrain)}
-                                style={[
-                                    styles.terrainButton,
-                                    {
-                                        backgroundColor: preferredTerrain === terrain ? colors.primary : colors.card,
-                                    },
-                                ]}
-                            >
-                                <Text
-                                    style={[
-                                        styles.terrainButtonText,
-                                        {
-                                            color: preferredTerrain === terrain ? colors.background : colors.foreground,
-                                        },
-                                    ]}
-                                >
-                                    {terrain}
-                                </Text>
-                            </TouchableOpacity>
-                        ))}
-                    </View>
-                </SearchableItem>
-
-                <SearchableItem
                     id="preferred-race-grades"
                     condition={enableRacingPlan}
                     parentId="enable-racing-plan"

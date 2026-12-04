@@ -1,5 +1,5 @@
 import { useMemo, useContext, useRef } from "react"
-import { View, Text, TextInput, ScrollView, StyleSheet } from "react-native"
+import { View, Text, TextInput, ScrollView, StyleSheet, TouchableOpacity } from "react-native"
 import { useNavigation } from "@react-navigation/native"
 import { useTheme } from "../../context/ThemeContext"
 import { BotStateContext, defaultSettings } from "../../context/BotStateContext"
@@ -46,6 +46,7 @@ const RacingSettings = () => {
         limitRacesToInGameAgenda,
         skipSummerTrainingForAgenda,
         customAgendaTitle,
+        preferredTerrain,
     } = racingSettings
 
     /**
@@ -112,6 +113,22 @@ const RacingSettings = () => {
                     color: colors.foreground,
                     opacity: 0.7,
                     marginTop: 4,
+                },
+                sectionTitle: {
+                    fontSize: 18,
+                    fontWeight: "600",
+                    color: colors.foreground,
+                    marginBottom: 8,
+                },
+                terrainButton: {
+                    padding: 12,
+                    borderRadius: 8,
+                    marginRight: 8,
+                    marginTop: 8,
+                },
+                terrainButtonText: {
+                    fontSize: 14,
+                    fontWeight: "600",
                 },
             }),
         [colors]
@@ -384,6 +401,44 @@ const RacingSettings = () => {
                             description="When enabled, the bot will perform scheduled races from the in-game racing agenda during Summer instead of prioritizing Summer training. Note that this requires 'Enable User In-Game Race Agenda' to be enabled."
                             style={{ marginBottom: 16 }}
                         />
+
+                        <SearchableItem
+                            id="preferred-terrain"
+                            title="Preferred Terrain"
+                            description="Prefer Turf or Dirt when picking extra and fan races. Standard racing and fan emergencies choose matching races first and fall back to an off-surface race only if none match and the trainee has B+ aptitude on that surface. Racing Plan filters strictly to the chosen terrain."
+                            style={styles.section}
+                        >
+                            <Text style={styles.sectionTitle}>Preferred Terrain</Text>
+                            <Text style={styles.inputDescription}>
+                                Prefer Turf or Dirt when picking extra and fan races. Standard racing and fan emergencies choose matching races first and fall back to an off-surface race only if none
+                                match and the trainee has B+ aptitude on that surface. Racing Plan filters strictly to the chosen terrain.
+                            </Text>
+                            <View style={{ flexDirection: "row" }}>
+                                {["Any", "Turf", "Dirt"].map((terrain) => (
+                                    <TouchableOpacity
+                                        key={terrain}
+                                        onPress={() => updateRacingSetting("preferredTerrain", terrain)}
+                                        style={[
+                                            styles.terrainButton,
+                                            {
+                                                backgroundColor: preferredTerrain === terrain ? colors.primary : colors.card,
+                                            },
+                                        ]}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.terrainButtonText,
+                                                {
+                                                    color: preferredTerrain === terrain ? colors.background : colors.foreground,
+                                                },
+                                            ]}
+                                        >
+                                            {terrain}
+                                        </Text>
+                                    </TouchableOpacity>
+                                ))}
+                            </View>
+                        </SearchableItem>
 
                         <NavigationLink
                             title="Go to Racing Plan Settings"
