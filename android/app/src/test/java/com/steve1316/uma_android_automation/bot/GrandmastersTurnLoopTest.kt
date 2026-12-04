@@ -334,6 +334,110 @@ class GrandmastersTurnLoopTest {
             val tryAgainFn = gmFile.readText().substringAfter("override fun handleScenarioTryAgain(").substringBefore("companion object")
             assertTrue(tryAgainFn.contains("executeGrandmastersTryAgain("), "handleScenarioTryAgain must delegate to executeGrandmastersTryAgain")
         }
+
+        @Test
+        fun `Alarm Clock retry counts on tap so slow dialog close never overspends raceRetries or maxRetriesPerRace`() {
+            // Budget 1 via raceRetries = 1 (with maxRetriesPerRace = 3): even if the dialog still reads open
+            // 0.5 s after the tap, a second pass must cancel instead of issuing a second Alarm Clock tap.
+            var raceRetries = 1
+            var retriesThisRace = 0
+            var alarmClockTaps = 0
+            var cancelTaps = 0
+            repeat(3) {
+                val action =
+                    decideGrandmastersTryAgain(
+                        isNonFatalScenarioRace = true,
+                        disableRaceRetries = false,
+                        enableFreeRaceRetry = false,
+                        freeRetryShown = false,
+                        alarmClockPolicySkipped = false,
+                        retriesThisRace = retriesThisRace,
+                        raceRetriesRemaining = raceRetries,
+                        maxRetriesPerRace = 3,
+                    )
+                executeGrandmastersTryAgain(
+                    action = action,
+                    getRaceRetries = { raceRetries },
+                    setRaceRetries = { raceRetries = it },
+                    getRetriesThisRace = { retriesThisRace },
+                    setRetriesThisRace = { retriesThisRace = it },
+                    tapFreeRetryOk = { false },
+                    tapAlarmClockTryAgain = {
+                        alarmClockTaps++
+                        true
+                    },
+                    tapCancel = {
+                        cancelTaps++
+                        true
+                    },
+                    waitAfterTap = {},
+                    isTryAgainStillOpen = { true },
+                )
+            }
+            assertEquals(1, alarmClockTaps, "Budget of 1 raceRetry must never issue more than 1 Alarm Clock tap")
+            assertEquals(2, cancelTaps, "Subsequent passes after budget 1 is spent must cancel")
+            assertEquals(0, raceRetries)
+            assertEquals(1, retriesThisRace)
+
+            // Budget 1 via maxRetriesPerRace = 1 (with raceRetries = 3): still at most 1 Alarm Clock tap.
+            raceRetries = 3
+            retriesThisRace = 0
+            alarmClockTaps = 0
+            cancelTaps = 0
+            repeat(3) {
+                val action =
+                    decideGrandmastersTryAgain(
+                        isNonFatalScenarioRace = true,
+                        disableRaceRetries = false,
+                        enableFreeRaceRetry = false,
+                        freeRetryShown = false,
+                        alarmClockPolicySkipped = false,
+                        retriesThisRace = retriesThisRace,
+                        raceRetriesRemaining = raceRetries,
+                        maxRetriesPerRace = 1,
+                    )
+                executeGrandmastersTryAgain(
+                    action = action,
+                    getRaceRetries = { raceRetries },
+                    setRaceRetries = { raceRetries = it },
+                    getRetriesThisRace = { retriesThisRace },
+                    setRetriesThisRace = { retriesThisRace = it },
+                    tapFreeRetryOk = { false },
+                    tapAlarmClockTryAgain = {
+                        alarmClockTaps++
+                        true
+                    },
+                    tapCancel = {
+                        cancelTaps++
+                        true
+                    },
+                    waitAfterTap = {},
+                    isTryAgainStillOpen = { true },
+                )
+            }
+            assertEquals(1, alarmClockTaps, "maxRetriesPerRace = 1 must never issue more than 1 Alarm Clock tap")
+            assertEquals(2, cancelTaps)
+            assertEquals(2, raceRetries)
+            assertEquals(1, retriesThisRace)
+
+            // A failed Alarm Clock tap (button missing) must not decrement counters.
+            raceRetries = 2
+            retriesThisRace = 0
+            executeGrandmastersTryAgain(
+                action = GrandmastersTryAgainAction.USE_ALARM_CLOCK,
+                getRaceRetries = { raceRetries },
+                setRaceRetries = { raceRetries = it },
+                getRetriesThisRace = { retriesThisRace },
+                setRetriesThisRace = { retriesThisRace = it },
+                tapFreeRetryOk = { false },
+                tapAlarmClockTryAgain = { false },
+                tapCancel = { false },
+                waitAfterTap = {},
+                isTryAgainStillOpen = { true },
+            )
+            assertEquals(2, raceRetries)
+            assertEquals(0, retriesThisRace)
+        }
     }
 
     @Nested

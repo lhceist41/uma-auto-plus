@@ -423,9 +423,11 @@ internal fun closeInsightTreeIfOpen(
 }
 
 /**
- * Executes a non-fatal Grandmasters Try Again action while ensuring a failed OK tap or a dialog
- * that stays open never inflates [retriesThisRace] (which scales the race timeout budget) and
- * never drives [raceRetries] negative.
+ * Executes a non-fatal Grandmasters Try Again action.
+ * - Free retries count only after the dialog closes so a stuck free dialog never inflates
+ *   [retriesThisRace] (which scales the race timeout budget).
+ * - Alarm Clock retries count as soon as the tap is issued so a slow dialog dismissal never
+ *   triggers a second spend past [raceRetries] or [maxRetriesPerRace].
  */
 internal fun executeGrandmastersTryAgain(
     action: GrandmastersTryAgainAction,
@@ -452,11 +454,11 @@ internal fun executeGrandmastersTryAgain(
         }
         GrandmastersTryAgainAction.USE_ALARM_CLOCK -> {
             val tapped = tapAlarmClockTryAgain()
-            waitAfterTap()
-            if (tapped && !isTryAgainStillOpen()) {
+            if (tapped) {
                 setRaceRetries((getRaceRetries() - 1).coerceAtLeast(0))
                 setRetriesThisRace(getRetriesThisRace() + 1)
             }
+            waitAfterTap()
             return true
         }
         GrandmastersTryAgainAction.CANCEL_AND_CONTINUE -> {
