@@ -52,9 +52,10 @@ describe("script toolchain node contract", () => {
         expect(majorOf(jestJobNode)).toBeGreaterThanOrEqual(MIN_NODE_MAJOR)
     })
 
-    it("pins Node 22+ across every CI workflow and resolves tar 8.0.0+", () => {
+    it("pins Node 22+ in package.json engines and across every CI workflow and resolves tar 8.0.0+", () => {
         const pkg = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8"))
         expect(majorOf(String(pkg.resolutions?.tar ?? ""))).toBeGreaterThanOrEqual(8)
+        expect(majorOf(String(pkg.engines?.node ?? ""))).toBeGreaterThanOrEqual(MIN_NODE_MAJOR)
 
         for (const wf of [".github/workflows/build-apk.yml", ".github/workflows/ci.yml", ".github/workflows/repo-hygiene.yml"]) {
             const content = readFileSync(join(REPO_ROOT, wf), "utf8")
