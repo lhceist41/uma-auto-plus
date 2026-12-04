@@ -1126,5 +1126,24 @@ class TrainingEventSpecialSelectionTest {
                 "graded common copies must never be gated, got $gated",
             )
         }
+
+        @Test
+        fun `Progenitors and Guides replaces Ancestors & Guides in supports data and legacy supportEventOverrides still resolve`() {
+            assertTrue(shippedSupports.has("Progenitors and Guides"), "supports.json must ship under Progenitors and Guides")
+            assertFalse(shippedSupports.has("Ancestors & Guides"), "stale Ancestors & Guides key must be removed from supports.json")
+            val events = shippedSupports.getJSONObject("Progenitors and Guides")
+            assertTrue(events.length() >= 10, "expected Progenitors and Guides event list, got ${events.length()}")
+            assertFalse(events.toString().contains("Ancestors & Guides"), "rendered bond strings must use Progenitors and Guides")
+
+            // Legacy saved overrides under "Ancestors & Guides|<event>" resolve under "Progenitors and Guides|<event>",
+            // while an explicit canonical override wins when both exist.
+            val parsed =
+                TrainingEvent.parseSupportEventOverrides(
+                    """{"Ancestors & Guides|A New Horizon":1,"Ancestors & Guides|Guided Path":0,"Progenitors and Guides|Guided Path":2}""",
+                )
+            assertEquals(1, parsed[TrainingEvent.canonicalSupportEventOverrideKey("Progenitors and Guides|A New Horizon")])
+            assertEquals(1, parsed[TrainingEvent.canonicalSupportEventOverrideKey("Ancestors & Guides|A New Horizon")])
+            assertEquals(2, parsed[TrainingEvent.canonicalSupportEventOverrideKey("Progenitors and Guides|Guided Path")])
+        }
     }
 }

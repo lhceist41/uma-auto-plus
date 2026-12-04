@@ -90,16 +90,7 @@ class TrainingEvent(private val game: Game, private val campaign: Campaign) {
     private val supportEventOverrides: Map<String, Int> =
         try {
             val overridesString = SettingsHelper.getStringSetting("trainingEvent", "supportEventOverrides")
-            if (overridesString.isNotEmpty()) {
-                val jsonObject = JSONObject(overridesString)
-                val overridesMap = mutableMapOf<String, Int>()
-                jsonObject.keys().forEach { eventKey ->
-                    overridesMap[eventKey] = jsonObject.getInt(eventKey)
-                }
-                overridesMap
-            } else {
-                emptyMap()
-            }
+            parseSupportEventOverrides(overridesString)
         } catch (e: Exception) {
             MessageLog.w(TAG, "[WARN] supportEventOverrides:: Could not parse support event overrides: ${e.message}")
             emptyMap()
@@ -186,6 +177,38 @@ class TrainingEvent(private val game: Game, private val campaign: Campaign) {
 
     companion object {
         private val TAG: String = "[${MainActivity.loggerTag}]TrainingEvent"
+
+        /** Legacy support card names aliased to their current in-game key so saved overrides keep resolving. */
+        private val SUPPORT_CARD_NAME_ALIASES: Map<String, String> =
+            mapOf("Ancestors & Guides" to "Progenitors and Guides")
+
+        internal fun canonicalSupportEventOverrideKey(eventKey: String): String {
+            val sep = eventKey.indexOf('|')
+            if (sep <= 0) return eventKey
+            val cardName = eventKey.substring(0, sep)
+            val mapped = SUPPORT_CARD_NAME_ALIASES[cardName] ?: return eventKey
+            return "$mapped${eventKey.substring(sep)}"
+        }
+
+        internal fun parseSupportEventOverrides(overridesString: String): Map<String, Int> {
+            if (overridesString.isEmpty()) return emptyMap()
+            val jsonObject = JSONObject(overridesString)
+            val overridesMap = mutableMapOf<String, Int>()
+            val legacyKeys = mutableListOf<String>()
+            jsonObject.keys().forEach { eventKey ->
+                val canonical = canonicalSupportEventOverrideKey(eventKey)
+                if (canonical != eventKey) {
+                    legacyKeys.add(eventKey)
+                } else {
+                    overridesMap[eventKey] = jsonObject.getInt(eventKey)
+                }
+            }
+            for (legacyKey in legacyKeys) {
+                val canonical = canonicalSupportEventOverrideKey(legacyKey)
+                overridesMap.putIfAbsent(canonical, jsonObject.getInt(legacyKey))
+            }
+            return overridesMap
+        }
 
         /**
          * Unity Cup's 2-option Tutorial ends on its last option. Grand Concert follows "That's all, thank you." with "Are you sure?"
@@ -455,7 +478,7 @@ class TrainingEvent(private val game: Game, private val campaign: Campaign) {
     private fun checkSupportEventOverride(supportName: String, eventTitle: String): Int? {
         if (supportName.isEmpty()) return null
 
-        val eventKey = "$supportName|$eventTitle"
+        val eventKey = canonicalSupportEventOverrideKey("$supportName|$eventTitle")
         val override = supportEventOverrides[eventKey]
         if (override != null) {
             MessageLog.v(TAG, "[TRAINING_EVENT] Detected support event override: $eventKey -> Option ${override + 1}")

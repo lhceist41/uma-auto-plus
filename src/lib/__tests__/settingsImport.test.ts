@@ -298,4 +298,31 @@ describe("prepareSettingsForImport and compareImportedSettings", () => {
         expect(() => prepareSettingsForImport([], defaults, defaults)).toThrow(/JSON object/)
         expect(() => prepareSettingsForImport("text", defaults, defaults)).toThrow(/JSON object/)
     })
+
+    it("migrates legacy Ancestors & Guides supportEventOverrides keys to Progenitors and Guides while keeping explicit new keys", () => {
+        const defaults = {
+            ...makeDefaults(),
+            trainingEvent: {
+                ...makeDefaults().trainingEvent,
+                supportEventOverrides: {},
+            },
+        } as unknown as Settings
+        const legacyExport = {
+            trainingEvent: {
+                supportEventOverrides: {
+                    "Ancestors & Guides|A New Horizon": 1,
+                    "Ancestors & Guides|Guided Path": 0,
+                    "Progenitors and Guides|Guided Path": 2,
+                    "Kitasan Black|Paying It Forward": 0,
+                },
+            },
+        }
+
+        const { settings: prepared } = prepareSettingsForImport(legacyExport, defaults, defaults)
+        expect(prepared.trainingEvent.supportEventOverrides).toEqual({
+            "Progenitors and Guides|A New Horizon": 1,
+            "Progenitors and Guides|Guided Path": 2,
+            "Kitasan Black|Paying It Forward": 0,
+        })
+    })
 })

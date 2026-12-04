@@ -104,7 +104,10 @@ EVENT_STRATEGY_NAMES = {1: "Front Runner", 2: "Pace Chaser", 3: "Late Surger", 4
 EVENT_GRADE_NAMES = {100: "G1", 200: "G2", 300: "G3", 400: "OP", 700: "Pre-OP"}
 EVENT_CLASS_NAMES = {1: "Junior Class", 2: "Classic Class", 3: "Senior Class"}
 # GameTora sometimes renames a support card; map its current name back to our curated one so the card isn't duplicated.
-SUPPORT_CARD_NAME_OVERRIDES = {"The Throne's Assemblage": "Heirs to the Throne"}
+SUPPORT_CARD_NAME_OVERRIDES = {
+    "The Throne's Assemblage": "Heirs to the Throne",
+    "Ancestors & Guides": "Progenitors and Guides",
+}
 
 
 def run_scraper_with_retry(scraper, retries: int = 2, backoff: float = 5.0):
@@ -1269,6 +1272,9 @@ class SupportCardScraper(TrainingEventScraper):
         """
         self._load_lookups()
         self.data = self._read_existing()
+        for old_name, new_name in SUPPORT_CARD_NAME_OVERRIDES.items():
+            if old_name != new_name:
+                self.data.pop(old_name, None)
         # Oldest card first so its version wins on shared events.
         cards = sorted(fetch_gametora_manifest_data("support-cards"), key=lambda c: c["support_id"])
         for index, card in enumerate(cards):

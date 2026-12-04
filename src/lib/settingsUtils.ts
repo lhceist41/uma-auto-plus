@@ -162,6 +162,29 @@ export const applyMigrations = (settings: any): { settings: any; anyMigrated: bo
         logWithTimestamp("[SettingsManager] Migrated the Victory! Option 2 label.")
     }
 
+    // Support card renames (e.g. GameTora "Ancestors & Guides" -> in-game "Progenitors and Guides"):
+    // rewrite saved supportEventOverrides keys so prior selections stay active under the renamed card.
+    const supportCardRenames: Record<string, string> = {
+        "Ancestors & Guides": "Progenitors and Guides",
+    }
+    const supportOverrides = (migratedSettings as any).trainingEvent?.supportEventOverrides
+    if (supportOverrides && typeof supportOverrides === "object" && !Array.isArray(supportOverrides)) {
+        for (const oldKey of Object.keys(supportOverrides)) {
+            const sep = oldKey.indexOf("|")
+            if (sep <= 0) continue
+            const oldCard = oldKey.slice(0, sep)
+            const newCard = supportCardRenames[oldCard]
+            if (!newCard) continue
+            const newKey = `${newCard}${oldKey.slice(sep)}`
+            if (!(newKey in supportOverrides)) {
+                supportOverrides[newKey] = supportOverrides[oldKey]
+            }
+            delete supportOverrides[oldKey]
+            anyMigrated = true
+            logWithTimestamp(`[SettingsManager] Migrated supportEventOverrides key "${oldKey}" to "${newKey}".`)
+        }
+    }
+
     // The removed Trackblazer race-retry settings leave stored rows nothing reads; drop them on load and Export without flagging a save.
     const overrides = (migratedSettings as any).scenarioOverrides
     if (overrides) {
