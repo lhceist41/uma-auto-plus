@@ -5,10 +5,10 @@
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/JNhCDs4MSF)
 
 <p align="center">
-  <img src="docs/assets/uma-auto-plus-readme-loop.gif" alt="One Unity Cup career played by the bot, sped up: the turn counter and stats climb to the game's own S rating, followed by a screen from each of the four scenarios." width="800">
+  <img src="docs/assets/uma-auto-plus-readme-loop.gif" alt="One Unity Cup career played by the bot, sped up: the turn counter and stats climb to the game's own S rating, alongside screens covering URA Finale, Unity Cup, Trackblazer, Grand Concert, and Grandmasters." width="800">
 </p>
 
-A hands-off distribution of [steve1316/uma-android-automation](https://github.com/steve1316/uma-android-automation) for Umamusume: Pretty Derby. Pick a trainee, press Start, walk away: the bot plays whole careers, and can queue several in a row without you.
+A free, open-source hands-off training bot for Umamusume: Pretty Derby on Android and MuMu that plays whole careers and queues runs unattended. Built on [steve1316/uma-android-automation](https://github.com/steve1316/uma-android-automation): pick a trainee, press Start, and walk away.
 
 Questions, help and career results: join the [UMA Auto+ Discord](https://discord.gg/JNhCDs4MSF).
 
@@ -37,6 +37,7 @@ If UMA Auto+ saves you time, a star on GitHub helps other players find it.
 - **Career results history.** Each finished career records how it ended, the settings it ran under, an estimated overall rank, and the sparks it produced, so preset tuning can be measured across many runs.
 - **Decision changes**, built on steve1316's scoring: a value-scored knapsack for skill buying, a choice of when mid-career skill buying happens (including an opt-in adaptive mode), single-star race prediction reading, Unity Cup opponent scoring that also counts single circles, and Trackblazer item and race tuning.
 - **Grand Concert, our own way.** UMA Auto+ plays Grand Concert with its own implementation, lesson shop and all five concerts included, and ships a Grand Concert preset for every trainee. steve1316's app supports the scenario too, as Grand Live.
+- **Grandmasters support.** Plays Grandmasters (Legacies Immortal) with fragment reading, Wisdom absorb, special races (Growth Race, WBC, SWBC), and a Grandmasters preset for every trainee.
 
 For the version-by-version list, see the [CHANGELOG](CHANGELOG.md). For how any of it works internally, see [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
 
@@ -67,7 +68,7 @@ This project is purely for educational purposes to learn about Android automatio
 # Requirements
 
 - An Android device or emulator running Android 7.0 or newer.
-- A supported screen: **1080 pixels wide and at least 1920 tall**, such as 1080x1920 or a 1080x2316 phone. All four scenarios run on these screens; taller screens have been tested on a 1080x2316 phone only. On any other width the Home page and the log warn that the screen is not supported. The bot reads those screens at 1080 wide and maps its taps back, and finished full careers on MuMu at 720x1280 and 1440x2560 at 240 DPI, but other phones are not tested, and Grand Concert still refuses to start on them. If your phone is not 1080 wide, switch its screen resolution to FHD+, for example on Samsung under `Settings` > `Display` > `Screen resolution`, or force the display down with the [resolution steps](#to-set-the-phones-resolution-to-1080p-faster-and-more-accurate) below. The `Basic Template Matching Test` under `Settings` > `Go to Debug Settings` > `Debug Tests` can find a working custom scale.
+- A supported screen: **1080 pixels wide and at least 1920 tall**, such as 1080x1920 or a 1080x2316 phone. All five scenarios (URA Finale, Unity Cup, Trackblazer, Grand Concert, and Grandmasters) run on these screens; taller screens have been tested on a 1080x2316 phone only. On any other width the Home page and the log warn that the screen is not supported. The bot reads those screens at 1080 wide and maps its taps back, and finished full careers on MuMu at 720x1280 and 1440x2560 at 240 DPI, but other phones are not tested, and Grand Concert still refuses to start on them. If your phone is not 1080 wide, switch its screen resolution to FHD+, for example on Samsung under `Settings` > `Display` > `Screen resolution`, or force the display down with the [resolution steps](#to-set-the-phones-resolution-to-1080p-faster-and-more-accurate) below. The `Basic Template Matching Test` under `Settings` > `Go to Debug Settings` > `Debug Tests` can find a working custom scale.
 - On a phone, keep the floating button off the goal banner at the top of the career screen and off the stats and buttons at the bottom. At Start, the bot logs a warning when the button's saved position may cover them.
 - Tested emulators are Bluestacks 5 (Pie 64-bit, other versions should work) and MuMu Player 12.0 (6.5.6.0) running an Android 12 guest, both on **x86_64**. Set either up as follows:
     - Portrait mode forced on always.
@@ -109,7 +110,7 @@ This project is purely for educational purposes to learn about Android automatio
     - **On the game's Home screen**, with the run queue enabled (the default), the bot launches the career itself: trainee, deck, borrowed card and Start Career.
     - **On the main training menu** of a career already in progress (where Rest, Train, Buy Skills and Races are visible), the bot plays from there and never touches a setup screen.
 
-> <img width="270" height="585" alt="main screen" src="https://github.com/user-attachments/assets/05239856-878e-4e49-a325-db60013d7c75" />
+> <img width="270" height="585" alt="Umamusume career main training screen showing the trainee, turn counter, energy bar, stats, and the Rest, Train, Buy Skills, and Races buttons, with the floating UMA Auto+ overlay button placed in the top-right corner" src="https://github.com/user-attachments/assets/05239856-878e-4e49-a325-db60013d7c75" />
 
 8. Tap the overlay button to start automation.
 
@@ -158,6 +159,19 @@ These are off unless you turn them on:
 - **Remote Log Viewer** with a dashboard, for watching your queue and the bot's log from a browser on your PC over ADB (`adb forward`; see [Watch your queue from your PC](#watch-your-queue-from-your-pc)), **screen recording** for capturing a problem, and the **YOLOv8 stat-gain detector** for reading training gains with an on-device vision model instead of template matching.
 
 **Record Decision Data** is on by default: the bot keeps a small per-turn record of its decisions so a career can be reviewed later. It is stored on your device only, nothing is uploaded, and it is independent of Debug Mode. Turn it off to minimize storage use.
+
+# FAQ
+
+- **Is there a bot for Umamusume?**
+  Yes. UMA Auto+ is a free, open-source Android training bot for Umamusume: Pretty Derby. It plays full careers on its own (training, races, events, skill buying, and post-career screens) and can queue consecutive careers back to back.
+- **Does it work on MuMu, BlueStacks, or a phone?**
+  Yes. It runs directly on Android phones (Android 7.0 or newer, 1080px wide or FHD+ recommended) and on Windows PCs inside Android emulators, tested on MuMu Player 12 and BlueStacks 5 (x86_64, 1080x1920, 240 DPI, portrait mode).
+- **Which scenarios does it play?**
+  All five career scenarios: URA Finale, Unity Cup, Trackblazer, Grand Concert, and Grandmasters, with built-in presets for every trainee across all five.
+- **Is it free?**
+  Yes. UMA Auto+ is completely free and open source under the GPL v3 license, with no paid tier or subscription.
+- **Can I get banned?**
+  Using third-party automation tools is against the game's terms of use and can lead to item removal or account suspension. Use it at your own risk; there are no safety guarantees, and you are responsible for your own account.
 
 # Documentation
 

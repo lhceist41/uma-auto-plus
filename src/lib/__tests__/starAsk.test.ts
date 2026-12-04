@@ -1,4 +1,6 @@
-import { decideStarAsk, finishedCareersInReport, STAR_ASK_AFTER_CAREERS, type StarAskInput } from "../starAsk"
+import fs from "fs"
+import path from "path"
+import { decideStarAsk, finishedCareersInReport, STAR_ASK_AFTER_CAREERS, STAR_REPO_URL, type StarAskInput } from "../starAsk"
 
 const base: StarAskInput = { careers: 3, answered: false, botActive: false, whatsNew: "clear" }
 
@@ -104,5 +106,75 @@ describe("finishedCareersInReport", () => {
         expect(finishedCareersInReport({ runEnding: false, report: { sessionId: "s1", runs: [run()] } })).toBeNull()
         expect(finishedCareersInReport({ runEnding: true, report: { runs: [run()] } })).toBeNull()
         expect(finishedCareersInReport({ runEnding: true, report: { sessionId: "s1" } })).toBeNull()
+    })
+})
+
+describe("StarAskDialog and Home wiring", () => {
+    const repoRoot = path.join(__dirname, "..", "..", "..")
+    const dialog = fs.readFileSync(path.join(repoRoot, "src/components/StarAskDialog/index.tsx"), "utf8")
+    const home = fs.readFileSync(path.join(repoRoot, "src/pages/Home/index.tsx"), "utf8")
+
+    it("points to the repository URL and marks the prompt answered on star tap or dismiss", () => {
+        expect(STAR_REPO_URL).toBe("https://github.com/lhceist41/uma-auto-plus")
+        expect(dialog).toContain("Linking.openURL(STAR_REPO_URL)")
+        expect(dialog).toContain("onOpenChange={(next) => !next && onAnswer()}")
+        expect(dialog).toContain("onDismiss={onAnswer}")
+        expect(dialog).toContain("onPress={onAnswer}")
+    })
+
+    it("never opens StarAskDialog while the bot is armed or running", () => {
+        expect(home).toContain("<StarAskDialog open={starAsk.open && !(armed || botRunning)} onAnswer={starAsk.answer} />")
+    })
+})
+
+describe("README search visibility and five-scenario copy", () => {
+    const readme = fs.readFileSync(path.join(__dirname, "..", "..", "..", "README.md"), "utf8").replace(/\r\n/g, "\n")
+
+    it("opens with a concise search-snippet sentence naming the game, platforms, and open-source licence", () => {
+        expect(readme.startsWith("# UMA Auto+:")).toBe(true)
+        const lines = readme.split("\n")
+        const pCloseIdx = lines.indexOf("</p>")
+        expect(pCloseIdx).toBeGreaterThan(0)
+        const openingParagraph = lines
+            .slice(pCloseIdx + 1)
+            .find((line) => line.trim().length > 0)!
+            .trim()
+        const firstSentence = openingParagraph.split(/(?<=\.)\s+/)[0]
+        const rendered = firstSentence.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        expect(rendered.length).toBeLessThanOrEqual(165)
+        expect(rendered).toMatch(/Umamusume: Pretty Derby/i)
+        expect(rendered).toMatch(/Android/i)
+        expect(rendered).toMatch(/MuMu/i)
+        expect(rendered).toMatch(/free/i)
+        expect(rendered).toMatch(/open[- ]source/i)
+        expect(rendered).not.toMatch(/\b\d+\.\d+\.\d+\b/)
+    })
+
+    it("names all five scenarios everywhere scenarios are listed and uses descriptive image alt texts", () => {
+        expect(readme).not.toMatch(/\bfour scenarios\b/i)
+        const imgs = [...readme.matchAll(/<img\b[^>]*>/g)].map((m) => m[0])
+        expect(imgs.length).toBeGreaterThanOrEqual(2)
+        for (const img of imgs) {
+            const alt = img.match(/\balt="([^"]+)"/)?.[1] ?? ""
+            expect(alt.length).toBeGreaterThanOrEqual(40)
+            expect(alt).not.toBe("main screen")
+        }
+        const gifAlt = imgs[0].match(/\balt="([^"]+)"/)?.[1] ?? ""
+        for (const scenario of ["URA Finale", "Unity Cup", "Trackblazer", "Grand Concert", "Grandmasters"]) {
+            expect(gifAlt).toContain(scenario)
+        }
+    })
+
+    it("includes a player FAQ covering core search questions and honest ban risk", () => {
+        expect(readme).toContain("# FAQ")
+        for (const q of ["Is there a bot for Umamusume?", "Does it work on MuMu", "Which scenarios does it play?", "Is it free?", "Can I get banned?"]) {
+            expect(readme).toContain(q)
+        }
+        const faq = readme.slice(readme.indexOf("# FAQ"), readme.indexOf("# Documentation"))
+        expect(faq).toMatch(/Grandmasters/)
+        expect(faq).toMatch(/terms of use/i)
+        expect(faq).toMatch(/account suspension/i)
+        expect(faq).not.toMatch(/\b(?:safe from bans|undetectable|ban[- ]proof)\b/i)
+        expect(readme).not.toMatch(/[\u2013\u2014]/)
     })
 })
