@@ -838,16 +838,24 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         internal fun selectStandardRacingSurfaceIndices(
             rowSurfaces: List<Set<TrackSurface>>,
             surfacePreference: String,
+            rowMeetsGoalGrade: List<Boolean> = emptyList(),
             allowOffSurfaceFallback: (Set<TrackSurface>) -> Boolean,
         ): List<Int> {
             if (!isRestrictiveSurfacePreference(surfacePreference)) return rowSurfaces.indices.toList()
+            val goalIndices =
+                if (rowMeetsGoalGrade.size == rowSurfaces.size) {
+                    rowSurfaces.indices.filter { rowMeetsGoalGrade[it] }
+                } else {
+                    emptyList()
+                }
+            val pool = goalIndices.ifEmpty { rowSurfaces.indices.toList() }
             val matchingOrUnknown =
-                rowSurfaces.indices.filter { idx ->
+                pool.filter { idx ->
                     val surfaces = rowSurfaces[idx]
                     surfaces.isEmpty() || surfaces.any { matchesPreferredSurface(surfacePreference, it) }
                 }
             if (matchingOrUnknown.isNotEmpty()) return matchingOrUnknown
-            return rowSurfaces.indices.filter { idx -> allowOffSurfaceFallback(rowSurfaces[idx]) }
+            return pool.filter { idx -> allowOffSurfaceFallback(rowSurfaces[idx]) }
         }
 
         /**
@@ -4804,19 +4812,20 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         }
 
         val restrictiveSurface = isRestrictiveSurfacePreference(preferredTrackSurfaceString)
-        var cachedRowSurfaces: List<Set<TrackSurface>>? = null
+        var cachedRowRaces: List<List<RaceData>>? = null
 
-        fun readRowSurfaces(rows: List<PredictionAnchor>): List<Set<TrackSurface>> =
+        fun readRowRaces(rows: List<PredictionAnchor>): List<List<RaceData>> =
             rows.map { anchor ->
                 lookupRaceInDatabase(campaign.date.day, game.imageUtils.extractRaceName(anchor.location))
-                    .map { it.trackSurface }
-                    .toSet()
             }
+
+        fun surfacesOf(rowRaces: List<List<RaceData>>): List<Set<TrackSurface>> =
+            rowRaces.map { races -> races.map { it.trackSurface }.toSet() }
 
         if (restrictiveSurface) {
             campaign.updateDate(isOnMainScreen = false)
-            cachedRowSurfaces = readRowSurfaces(enterable(anchors))
-            if (shouldScrollStandardRacingForSurface(cachedRowSurfaces, preferredTrackSurfaceString, foundGoalGrade)) {
+            cachedRowRaces = readRowRaces(enterable(anchors))
+            if (shouldScrollStandardRacingForSurface(surfacesOf(cachedRowRaces), preferredTrackSurfaceString, foundGoalGrade)) {
                 val maxScrollAttempts = 5
                 for (scrollAttempt in 1..maxScrollAttempts) {
                     MessageLog.i(TAG, "[RACE] No enterable $preferredTrackSurfaceString race on this page. Scrolling down (attempt $scrollAttempt/$maxScrollAttempts)...")
@@ -4826,8 +4835,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         break
                     }
                     anchors = newAnchors
-                    cachedRowSurfaces = readRowSurfaces(enterable(anchors))
-                    if (!shouldScrollStandardRacingForSurface(cachedRowSurfaces, preferredTrackSurfaceString, foundGoalGrade)) break
+                    cachedRowRaces = readRowRaces(enterable(anchors))
+                    if (!shouldScrollStandardRacingForSurface(surfacesOf(cachedRowRaces), preferredTrackSurfaceString, foundGoalGrade)) break
                 }
             }
         }
@@ -4836,9 +4845,16 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         val skippedSingles = anchors.size - rawUsableAnchors.size
         val usableAnchors =
             if (restrictiveSurface && rawUsableAnchors.isNotEmpty()) {
-                val rowSurfaces = cachedRowSurfaces ?: readRowSurfaces(rawUsableAnchors)
+                val rowRaces = cachedRowRaces ?: readRowRaces(rawUsableAnchors)
+                val rowSurfaces = surfacesOf(rowRaces)
+                val rowMeetsGoalGrade =
+                    if (minimumGrade != null) {
+                        rowRaces.map { races -> races.any { countsForGoalGrade(it.grade, minimumGrade) } }
+                    } else {
+                        emptyList()
+                    }
                 val keptIndices =
-                    selectStandardRacingSurfaceIndices(rowSurfaces, preferredTrackSurfaceString) { surfaces ->
+                    selectStandardRacingSurfaceIndices(rowSurfaces, preferredTrackSurfaceString, rowMeetsGoalGrade) { surfaces ->
                         surfaces.any { campaign.trainee.checkTrackSurfaceAptitude(it) >= Aptitude.B }
                     }
                 if (keptIndices.size < rawUsableAnchors.size) {

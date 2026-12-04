@@ -564,7 +564,8 @@ const searchConfig: SearchOption[] = [
     {
         id: "preferred-terrain",
         title: "Preferred Terrain",
-        description: "The preferred terrain for races. The bot will prioritize races with this terrain when selecting races to enter.",
+        description:
+            "Prefer Turf or Dirt for extra and fan races. Matching races are chosen first; off-surface races are used only as a fallback when no matching race satisfies the turn's goal and the trainee has B+ aptitude on that surface.",
         page: "RacingPlanSettings",
         parentId: "enable-racing-plan",
     },

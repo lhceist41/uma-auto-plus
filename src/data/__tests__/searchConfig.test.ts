@@ -290,6 +290,20 @@ describe("Alarm Clock Carat Policy", () => {
     })
 })
 
+describe("Preferred Terrain", () => {
+    const page = fs.readFileSync(path.join(PAGES_DIR, "RacingPlanSettings", "index.tsx"), "utf8")
+    const entry = searchConfig.find((item) => item.id === "preferred-terrain")!
+    const block = page.match(/id="preferred-terrain"[\s\S]*?<View style=\{\{ flexDirection: "row" \}\}>/)?.[0] ?? ""
+
+    it("explains that preferred terrain wins first and B+ off-surface races serve as fallback", () => {
+        for (const text of [block, entry.description]) {
+            expect(text).toMatch(/chosen first/i)
+            expect(text).toMatch(/B\+/i)
+            expect(text).toMatch(/fallback/i)
+        }
+    })
+})
+
 describe("search result section names", () => {
     const header = fs.readFileSync(path.join(__dirname, "..", "..", "components", "PageHeader", "index.tsx"), "utf8")
     const start = header.indexOf("const pageNameMapping")

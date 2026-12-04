@@ -1013,4 +1013,37 @@ class RacingRaceSelectionTest {
             ),
         )
     }
+
+    @Test
+    @DisplayName("standard racing preferred-terrain filter preserves B+ off-surface graded-goal race over preferred-surface non-goal race")
+    fun standardRacingSurfaceFilterPreservesOffSurfaceGoalGradeRace() {
+        // Row 0 is a Turf G1 (meets goal), Row 1 is a Dirt OP (does not meet goal).
+        // A dual-surface trainee (Turf A, Dirt A) with preferredTerrain = "Dirt" must keep Row 0
+        // rather than letting Row 1 drop the only goal-grade race on screen.
+        val dualSurface =
+            Racing.selectStandardRacingSurfaceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
+                surfacePreference = "Dirt",
+                rowMeetsGoalGrade = listOf(true, false),
+            ) { surfaces -> TrackSurface.TURF in surfaces || TrackSurface.DIRT in surfaces }
+        assertEquals(listOf(0), dualSurface, "B+ off-surface goal-grade row must not be dropped for a non-goal preferred-surface row")
+
+        // When both Turf G1 and Dirt G1 meet the goal grade, Dirt G1 still wins.
+        val bothGoalGrade =
+            Racing.selectStandardRacingSurfaceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
+                surfacePreference = "Dirt",
+                rowMeetsGoalGrade = listOf(true, true),
+            ) { true }
+        assertEquals(listOf(1), bothGoalGrade, "preferred surface still wins among goal-grade rows")
+
+        // A Turf E-G dirt specialist must still reject the off-surface Turf G1 when aptitude is below B.
+        val dirtOnly =
+            Racing.selectStandardRacingSurfaceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
+                surfacePreference = "Dirt",
+                rowMeetsGoalGrade = listOf(true, false),
+            ) { surfaces -> TrackSurface.DIRT in surfaces }
+        assertEquals(emptyList<Int>(), dirtOnly, "off-surface row below B aptitude is never entered")
+    }
 }

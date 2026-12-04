@@ -523,11 +523,14 @@ const RacingPlanSettings = () => {
                     condition={enableRacingPlan}
                     parentId="enable-racing-plan"
                     title="Preferred Terrain"
-                    description="The preferred terrain for races. The bot will prioritize races with this terrain when selecting races to enter."
+                    description="Prefer Turf or Dirt for extra and fan races. Matching races are chosen first; off-surface races are used only as a fallback when no matching race satisfies the turn's goal and the trainee has B+ aptitude on that surface."
                     style={styles.section}
                 >
                     <Text style={styles.sectionTitle}>Preferred Terrain</Text>
-                    <Text style={styles.inputDescription}>The preferred terrain for races. The bot will prioritize races with this terrain when selecting races to enter.</Text>
+                    <Text style={styles.inputDescription}>
+                        Prefer Turf or Dirt for extra and fan races. Matching races are chosen first; off-surface races are used only as a fallback when no matching race satisfies the turn&apos;s goal
+                        and the trainee has B+ aptitude on that surface.
+                    </Text>
                     <View style={{ flexDirection: "row" }}>
                         {["Any", "Turf", "Dirt"].map((terrain) => (
                             <TouchableOpacity
