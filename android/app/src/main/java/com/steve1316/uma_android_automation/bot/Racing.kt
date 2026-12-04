@@ -911,6 +911,57 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         }
 
         /**
+         * Filters candidate row indices in standard racing against [surfacePreference] and
+         * [preferredDistances] using the same goal-grade pool and two-tier (preferred, then usable
+         * fallback) predicate as [classifyStandardRacingSurfacePage]. Keeping page ranking and row
+         * selection on one joint predicate guarantees every page kept by
+         * [searchStandardRacingPagesForSurface] yields at least one enterable row.
+         */
+        internal fun selectStandardRacingPreferenceIndices(
+            rowSurfaces: List<Set<TrackSurface>>,
+            surfacePreference: String,
+            rowMeetsGoalGrade: List<Boolean> = emptyList(),
+            requireGoalGrade: Boolean = false,
+            allowOffSurfaceFallback: (Set<TrackSurface>) -> Boolean = { true },
+            rowDistances: List<Set<TrackDistance>> = emptyList(),
+            preferredDistances: Set<TrackDistance> = emptySet(),
+            allowDistanceFallback: Boolean = true,
+        ): List<Int> {
+            if (rowSurfaces.isEmpty()) return emptyList()
+            val pool =
+                if (requireGoalGrade) {
+                    if (rowMeetsGoalGrade.size != rowSurfaces.size) return emptyList()
+                    rowSurfaces.indices.filter { rowMeetsGoalGrade[it] }
+                } else {
+                    rowSurfaces.indices.toList()
+                }
+            if (pool.isEmpty()) return emptyList()
+            val restrictiveSurf = isRestrictiveSurfacePreference(surfacePreference)
+            val restrictiveDist = isRestrictiveDistancePreference(preferredDistances) && rowDistances.size == rowSurfaces.size
+            if (!restrictiveSurf && !restrictiveDist) return pool
+
+            fun surfacePreferred(idx: Int): Boolean {
+                if (!restrictiveSurf) return true
+                val surfaces = rowSurfaces[idx]
+                return surfaces.isEmpty() || surfaces.any { matchesPreferredSurface(surfacePreference, it) }
+            }
+
+            fun surfaceUsable(idx: Int): Boolean = surfacePreferred(idx) || allowOffSurfaceFallback(rowSurfaces[idx])
+
+            fun distancePreferred(idx: Int): Boolean {
+                if (!restrictiveDist) return true
+                val distances = rowDistances[idx]
+                return distances.isEmpty() || distances.any { it in preferredDistances }
+            }
+
+            fun distanceUsable(idx: Int): Boolean = distancePreferred(idx) || allowDistanceFallback
+
+            val preferred = pool.filter { surfacePreferred(it) && distancePreferred(it) }
+            if (preferred.isNotEmpty()) return preferred
+            return pool.filter { surfaceUsable(it) && distanceUsable(it) }
+        }
+
+        /**
          * True when standard racing should scroll past the current page looking for [surfacePreference].
          * Does not scroll away from an unreadable (empty-surface) row or from a page that already has
          * a preferred-surface race (meeting the goal grade when [requireGoalGrade] is true). A visible
@@ -4965,7 +5016,6 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         val restrictiveSurface = isRestrictiveSurfacePreference(preferredTrackSurfaceString)
         val preferredDistances = normalizedPreferredDistanceSet(preferredTrackDistanceString)
         val restrictiveDistance = isRestrictiveDistancePreference(preferredDistances)
-        val requirementActive = fanRequirementForcesRace || hasTrophyRequirement || hasInsufficientGoalRacePtsRequirement
         var cachedRowRaces: List<List<RaceData>>? = null
 
         fun readRowRaces(rows: List<PredictionAnchor>): List<List<RaceData>> =
@@ -5037,42 +5087,24 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             if ((restrictiveSurface || restrictiveDistance) && rawUsableAnchors.isNotEmpty()) {
                 val rowRaces = cachedRowRaces ?: readRowRaces(rawUsableAnchors)
                 val rowSurfaces = surfacesOf(rowRaces)
+                val rowDistances = distancesOf(rowRaces)
                 val rowMeetsGoalGrade = goalFlagsOf(rowRaces)
-                var keptIndices =
-                    if (restrictiveSurface) {
-                        val afterSurface =
-                            selectStandardRacingSurfaceIndices(
-                                rowSurfaces,
-                                preferredTrackSurfaceString,
-                                rowMeetsGoalGrade,
-                                allowOffSurfaceFallback,
-                            )
-                        if (afterSurface.size < rawUsableAnchors.size) {
-                            MessageLog.i(
-                                TAG,
-                                "[RACE] Preferred terrain ($preferredTrackSurfaceString): kept ${afterSurface.size}/${rawUsableAnchors.size} enterable race(s).",
-                            )
-                        }
-                        afterSurface
-                    } else {
-                        rawUsableAnchors.indices.toList()
-                    }
-                if (restrictiveDistance && keptIndices.isNotEmpty()) {
-                    val keptDistances = keptIndices.map { idx -> rowRaces[idx].map { it.trackDistance }.toSet() }
-                    val afterDistanceLocal =
-                        selectStandardRacingDistanceIndices(
-                            rowDistances = keptDistances,
-                            preferredDistances = preferredDistances,
-                            allowFallback = requirementActive,
-                        )
-                    val afterDistance = afterDistanceLocal.map { keptIndices[it] }
-                    if (afterDistance.size < keptIndices.size) {
-                        MessageLog.i(
-                            TAG,
-                            "[RACE] Preferred distances ($preferredDistances): kept ${afterDistance.size}/${keptIndices.size} enterable race(s).",
-                        )
-                    }
-                    keptIndices = afterDistance
+                val keptIndices =
+                    selectStandardRacingPreferenceIndices(
+                        rowSurfaces = rowSurfaces,
+                        surfacePreference = preferredTrackSurfaceString,
+                        rowMeetsGoalGrade = rowMeetsGoalGrade,
+                        requireGoalGrade = minimumGrade != null,
+                        allowOffSurfaceFallback = allowOffSurfaceFallback,
+                        rowDistances = rowDistances,
+                        preferredDistances = preferredDistances,
+                        allowDistanceFallback = requirementActive,
+                    )
+                if (keptIndices.size < rawUsableAnchors.size) {
+                    MessageLog.i(
+                        TAG,
+                        "[RACE] Preferred terrain ($preferredTrackSurfaceString) / distances ($preferredDistances): kept ${keptIndices.size}/${rawUsableAnchors.size} enterable race(s).",
+                    )
                 }
                 keptIndices.map { rawUsableAnchors[it] } to keptIndices.map { rowRaces[it] }
             } else {

@@ -785,7 +785,7 @@ class RacingRaceSelectionTest {
             ) { false },
         )
 
-        // Pin that processStandardRacing wires selectStandardRacingSurfaceIndices.
+        // Pin that processStandardRacing wires selectStandardRacingPreferenceIndices.
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         var racingSource: String? = null
         repeat(8) {
@@ -799,8 +799,8 @@ class RacingRaceSelectionTest {
         }
         val standardBody = requireNotNull(racingSource).substringAfter("private fun processStandardRacing(").substringBefore("private fun processGrandConcertForcedFanRace(")
         assertTrue(
-            standardBody.contains("selectStandardRacingSurfaceIndices("),
-            "processStandardRacing must enforce preferredTerrain on fan-forced races",
+            standardBody.contains("selectStandardRacingPreferenceIndices("),
+            "processStandardRacing must enforce preferredTerrain and preferredDistances on fan-forced races",
         )
     }
 
@@ -1146,8 +1146,10 @@ class RacingRaceSelectionTest {
         assertTrue(standardBody.contains("rowMeetsGoalGrade = goalFlagsOf(rowRaces)"), "processStandardRacing must pass rowMeetsGoalGrade during surface search")
         assertTrue(
             standardBody.contains("val rowMeetsGoalGrade = goalFlagsOf(rowRaces)") &&
-                standardBody.contains("selectStandardRacingSurfaceIndices(\n                                rowSurfaces,\n                                preferredTrackSurfaceString,\n                                rowMeetsGoalGrade,"),
-            "processStandardRacing must wire rowMeetsGoalGrade into selectStandardRacingSurfaceIndices",
+                standardBody.contains("selectStandardRacingPreferenceIndices(") &&
+                standardBody.contains("rowMeetsGoalGrade = rowMeetsGoalGrade,") &&
+                standardBody.contains("requireGoalGrade = minimumGrade != null,"),
+            "processStandardRacing must wire rowMeetsGoalGrade and requireGoalGrade into selectStandardRacingPreferenceIndices",
         )
     }
 
@@ -1303,7 +1305,68 @@ class RacingRaceSelectionTest {
         }
         val standardBody = requireNotNull(racingSource).substringAfter("private fun processStandardRacing(").substringBefore("private fun processGrandConcertForcedFanRace(")
         assertTrue(standardBody.contains("normalizedPreferredDistanceSet(preferredTrackDistanceString)"))
-        assertTrue(standardBody.contains("selectStandardRacingDistanceIndices("))
+        assertTrue(standardBody.contains("selectStandardRacingPreferenceIndices("))
+        assertTrue(standardBody.contains("allowDistanceFallback = requirementActive"))
+        assertFalse(
+            standardBody.contains("val requirementActive ="),
+            "processStandardRacing must use member requirementActive so bFanEmergencyActive enables off-distance fallback",
+        )
+    }
+
+    @Test
+    @DisplayName("joint standard racing preference filter preserves graded goal race under distance lock and keeps mixed surface/distance fallback")
+    fun jointStandardRacingPreferenceFilterMatchesPageClassification() {
+        val shortOnly = setOf(TrackDistance.SPRINT)
+
+        // With preferredTerrain = Any, preferredDistances = Short, and a G1 goal active,
+        // [G1 Medium, OP Short] must keep row 0 (G1 Medium) rather than dropping it for OP Short.
+        val goalTier =
+            Racing.classifyStandardRacingSurfacePage(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.TURF)),
+                surfacePreference = "Any",
+                rowMeetsGoalGrade = listOf(true, false),
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { true },
+                rowDistances = listOf(setOf(TrackDistance.MEDIUM), setOf(TrackDistance.SPRINT)),
+                preferredDistances = shortOnly,
+                allowDistanceFallback = true,
+            )
+        val goalIndices =
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.TURF)),
+                surfacePreference = "Any",
+                rowMeetsGoalGrade = listOf(true, false),
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { true },
+                rowDistances = listOf(setOf(TrackDistance.MEDIUM), setOf(TrackDistance.SPRINT)),
+                preferredDistances = shortOnly,
+                allowDistanceFallback = true,
+            )
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, goalTier)
+        assertEquals(listOf(0), goalIndices, "G1 Medium goal race must be kept instead of non-goal OP Short")
+
+        // On a voluntary race with preferredTerrain = Turf and preferredDistances = Short,
+        // Row 0 = (Turf, Medium) and Row 1 = (Dirt B+, Short) must keep Row 1, matching page classification.
+        val mixedTier =
+            Racing.classifyStandardRacingSurfacePage(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
+                surfacePreference = "Turf",
+                allowOffSurfaceFallback = { true },
+                rowDistances = listOf(setOf(TrackDistance.MEDIUM), setOf(TrackDistance.SPRINT)),
+                preferredDistances = shortOnly,
+                allowDistanceFallback = false,
+            )
+        val mixedIndices =
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
+                surfacePreference = "Turf",
+                allowOffSurfaceFallback = { true },
+                rowDistances = listOf(setOf(TrackDistance.MEDIUM), setOf(TrackDistance.SPRINT)),
+                preferredDistances = shortOnly,
+                allowDistanceFallback = false,
+            )
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, mixedTier)
+        assertEquals(listOf(1), mixedIndices, "B+ Dirt Short row must be kept when Turf row is off-distance")
     }
 
     @Test

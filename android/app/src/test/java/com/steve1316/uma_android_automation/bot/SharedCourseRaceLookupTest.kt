@@ -200,6 +200,6 @@ class SharedCourseRaceLookupTest {
         assertFalse(racing.contains("raceDataList[0].grade"))
         assertFalse(racing.contains("raceDataList.firstOrNull()?.grade"))
         assertTrue(racing.contains("narrowToGoalRace(lookupRaceInDatabase(campaign.date.day, raceName), goalRaceNamesForTurn(campaign.date.day))"))
-        assertEquals(3, Regex("sharedGradeAndFans\\(raceDataList\\)").findAll(racing).count())
+        assertEquals(4, Regex("sharedGradeAndFans\\(raceDataList\\)").findAll(racing).count())
     }
 }

@@ -82,7 +82,7 @@ internal sealed class BetweenRunDialogStep(val taps: List<ButtonInterface>) {
     /** Cancel Purchase Alarm Clock unless the user's Alarm Clock settings explicitly allow buying without race grade context. */
     data object CancelPurchaseAlarmClock : BetweenRunDialogStep(listOf(ButtonCancel))
 
-    /** OK on Purchase Alarm Clock only when resuming an in-flight career whose Alarm Clock policy allows unconditional buying. */
+    /** OK on Purchase Alarm Clock when the user's Alarm Clock settings allow unconditional buying (policy Always with race retries enabled). */
     data object ConfirmPurchaseAlarmClock : BetweenRunDialogStep(listOf(ButtonOk))
 
     /** OK only, never Cancel: the game downloads its data (no spend), waited out by [BetweenRunRecovery.acceptedDataDownload]. */
