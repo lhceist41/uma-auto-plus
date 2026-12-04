@@ -2969,11 +2969,14 @@ describe("Grandmasters derived presets and weak-distance overrides", () => {
         }
     })
 
-    it("never exceeds Grandmasters stat caps (1500/1400/1500/1300/1300) and honors stamina floors", () => {
+    it("never exceeds Grandmasters stat caps (1500/1400/1500/1300/1300) and applies only verified stat floors", () => {
         const caps: Record<string, number> = { speed: 1500, stamina: 1400, power: 1500, guts: 1300, wit: 1300 }
-        const floors: Record<string, number> = { Sprint: 450, Mile: 625, Medium: 850, Long: 1050 }
+        const stamFloors: Partial<Record<string, number>> = { Mile: 625, Medium: 850, Long: 1050 }
+        const powerFloors: Partial<Record<string, number>> = { Sprint: 1200, Mile: 1200, Medium: 1200 }
+        const uraByName = new Map(characterPresets.filter((p) => p.scenario === "URA Finale").map((p) => [p.name, p]))
         for (const p of gmPresets) {
             const targets = p.settings.trainingStatTarget as Record<string, number>
+            const uraTargets = uraByName.get(p.name)!.settings.trainingStatTarget as Record<string, number>
             for (const [k, v] of Object.entries(targets)) {
                 const stat = k.match(/StatTarget_(\w+?)StatTarget$/)?.[1]?.toLowerCase()
                 if (stat !== undefined && caps[stat] !== undefined) {
@@ -2981,8 +2984,14 @@ describe("Grandmasters derived presets and weak-distance overrides", () => {
                 }
             }
             const dist = p.settings.training?.preferredDistanceOverride as string
-            const ownStam = targets[`training${dist}StatTarget_staminaStatTarget`]
-            expect(ownStam).toBeGreaterThanOrEqual(floors[dist])
+            const ownKey = (stat: string) => `training${dist}StatTarget_${stat}StatTarget`
+            const expectedStam = Math.min(Math.max(uraTargets[ownKey("stamina")], stamFloors[dist] ?? 0), caps.stamina)
+            const expectedPower = Math.min(Math.max(uraTargets[ownKey("power")], powerFloors[dist] ?? 0), caps.power)
+            expect(targets[ownKey("stamina")]).toBe(expectedStam)
+            expect(targets[ownKey("power")]).toBe(expectedPower)
+            expect(targets[ownKey("speed")]).toBe(Math.min(uraTargets[ownKey("speed")], caps.speed))
+            expect(targets[ownKey("guts")]).toBe(Math.min(uraTargets[ownKey("guts")], caps.guts))
+            expect(targets[ownKey("wit")]).toBe(Math.min(uraTargets[ownKey("wit")], caps.wit))
         }
     })
 
@@ -2997,16 +3006,28 @@ describe("Grandmasters derived presets and weak-distance overrides", () => {
         }
     })
 
-    it("locks preferredDistances away from weak distances for the five weak-distance trainees", () => {
-        expect(gm("Mihono Bourbon").settings.racing?.preferredDistances).toEqual(["Medium", "Long"])
-        expect(gm("Mihono Bourbon (CODE: ICING)").settings.racing?.preferredDistances).toEqual(["Medium", "Long"])
-        expect(gm("Maruzensky (Formula R)").settings.racing?.preferredDistances).toEqual(["Mile"])
-        expect(gm("Maruzensky (Hot☆Summer Night)").settings.racing?.preferredDistances).toEqual(["Mile"])
+    it("locks preferredDistances and applies training-distance switches for Grandmasters goal routes", () => {
+        expect(gm("Hishi Akebono").settings.racing?.preferredDistances).toEqual(["Short"])
         expect(gm("King Halo").settings.racing?.preferredDistances).toEqual(["Short"])
         expect(gm("King Halo (Cheerleader in Noble White)").settings.racing?.preferredDistances).toEqual(["Short"])
+        expect(gm("Mihono Bourbon").settings.racing?.preferredDistances).toEqual(["Medium"])
+        expect(gm("Mihono Bourbon (CODE: ICING)").settings.racing?.preferredDistances).toEqual(["Medium"])
+        expect(gm("Maruzensky (Formula R)").settings.racing?.preferredDistances).toEqual(["Mile"])
+        expect(gm("Maruzensky (Hot☆Summer Night)").settings.racing?.preferredDistances).toEqual(["Mile"])
+        expect(gm("Yamanin Zephyr").settings.racing?.preferredDistances).toEqual(["Mile"])
+        expect(gm("Daitaku Helios").settings.racing?.preferredDistances).toEqual(["Mile"])
         expect(gm("Biwa Hayahide").settings.racing?.preferredDistances).toEqual(["Medium", "Long"])
         expect(gm("Biwa Hayahide (Rouge Caroler)").settings.racing?.preferredDistances).toEqual(["Medium", "Long"])
         expect(gm("Symboli Rudolf (Emperor's Path)").settings.racing?.preferredDistances).toEqual(["Medium", "Long"])
         expect(gm("Symboli Rudolf (Archer by Moonlight)").settings.racing?.preferredDistances).toEqual(["Medium", "Long"])
+
+        expect(gm("Daiwa Scarlet").settings.training?.preferredDistanceOverride).toBe("Medium")
+        expect(gm("Daiwa Scarlet (Nuit Étoilée de Scarlet)").settings.training?.preferredDistanceOverride).toBe("Medium")
+        expect(gm("Vodka").settings.training?.preferredDistanceOverride).toBe("Mile")
+        expect(gm("Vodka (Fiery Aqua Vitae)").settings.training?.preferredDistanceOverride).toBe("Mile")
+        for (const stayer of ["Gold Ship", "Gold Ship (RUN! RUIN! LAUNCHER!)", "Super Creek", "Super Creek (Chiffon-Wrapped Mummy)"]) {
+            expect(gm(stayer).settings.training?.preferredDistanceOverride).toBe("Long")
+            expect((gm(stayer).settings.trainingStatTarget as Record<string, number>).trainingLongStatTarget_staminaStatTarget).toBeGreaterThanOrEqual(1050)
+        }
     })
 })

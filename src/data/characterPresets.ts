@@ -72895,30 +72895,46 @@ const GRANDMASTERS_CAPS: Record<string, number> = {
     wit: 1300,
 }
 
-const GRANDMASTERS_STAMINA_FLOOR: Record<string, number> = {
-    Sprint: 450,
+const GRANDMASTERS_STAMINA_FLOOR: Partial<Record<string, number>> = {
     Mile: 625,
     Medium: 850,
     Long: 1050,
+}
+
+const GRANDMASTERS_POWER_FLOOR: Partial<Record<string, number>> = {
+    Sprint: 1200,
+    Mile: 1200,
+    Medium: 1200,
 }
 
 // Tail of every Grandmasters skill plan: Wisdom of the Sun (Red) then Wisdom of the Earth (Yellow).
 // Never include Wisdom of the Sea (210271).
 const GRANDMASTERS_WISDOM_TAIL_IDS = ["210261", "210281"]
 
-// Per-trainee Grandmasters overrides for trainees whose mandatory goals push Growth Race, WBC, or
-// SWBC into a weak distance category when extra races are left open across all four distances.
+// Per-trainee Grandmasters overrides:
+// 1. preferredDistances locks for trainees whose goal counts otherwise push Growth Race, WBC, or
+//    SWBC into a weak distance category when optional races are left open across all four distances.
+// 2. preferredDistanceOverride switches where the trainee's goal chain lands Grandmasters trial
+//    races on a different distance than her URA preset trains (Daiwa Scarlet -> Medium, Vodka -> Mile).
+//    Gold Ship and Super Creek keep their Long training row for 3000m/3200m stamina while expecting
+//    Medium trial races.
 const GRANDMASTERS_OVERRIDES: Record<string, GrandmastersOverride> = {
-    "Mihono Bourbon": { preferredDistances: ["Medium", "Long"] },
-    "Mihono Bourbon (CODE: ICING)": { preferredDistances: ["Medium", "Long"] },
-    "Maruzensky (Formula R)": { preferredDistances: ["Mile"] },
-    "Maruzensky (Hot☆Summer Night)": { preferredDistances: ["Mile"] },
+    "Hishi Akebono": { preferredDistances: ["Short"] },
     "King Halo": { preferredDistances: ["Short"] },
     "King Halo (Cheerleader in Noble White)": { preferredDistances: ["Short"] },
+    "Mihono Bourbon": { preferredDistances: ["Medium"] },
+    "Mihono Bourbon (CODE: ICING)": { preferredDistances: ["Medium"] },
+    "Maruzensky (Formula R)": { preferredDistances: ["Mile"] },
+    "Maruzensky (Hot☆Summer Night)": { preferredDistances: ["Mile"] },
+    "Yamanin Zephyr": { preferredDistances: ["Mile"] },
+    "Daitaku Helios": { preferredDistances: ["Mile"] },
     "Biwa Hayahide": { preferredDistances: ["Medium", "Long"] },
     "Biwa Hayahide (Rouge Caroler)": { preferredDistances: ["Medium", "Long"] },
     "Symboli Rudolf (Emperor's Path)": { preferredDistances: ["Medium", "Long"] },
     "Symboli Rudolf (Archer by Moonlight)": { preferredDistances: ["Medium", "Long"] },
+    "Daiwa Scarlet": { preferredDistanceOverride: "Medium" },
+    Vodka: { preferredDistanceOverride: "Mile" },
+    "Vodka (Fiery Aqua Vitae)": { preferredDistanceOverride: "Mile" },
 }
 
 const appendGrandmastersWisdomTail = (plan: string | undefined): string => {
@@ -72934,25 +72950,18 @@ const appendGrandmastersWisdomTail = (plan: string | undefined): string => {
 
 const applyGrandmastersTargets = (settings: DeepPartial<Settings>, distance: string | undefined, uraName: string) => {
     const targets = { ...settings.trainingStatTarget } as Record<string, number>
-    if (distance === "Long") {
-        const stamina = targets[targetKey(distance, "stamina")] ?? 0
-        const wit = targets[targetKey(distance, "wit")] ?? 0
-        targets[targetKey(distance, "stamina")] = Math.max(stamina, GRANDMASTERS_STAMINA_FLOOR.Long)
-        targets[targetKey(distance, "wit")] = Math.max(wit, 1000)
-    } else if (distance === "Sprint" || distance === "Mile" || distance === "Medium") {
-        const stamina = targets[targetKey(distance, "stamina")] ?? 0
-        const power = targets[targetKey(distance, "power")] ?? 0
-        const guts = targets[targetKey(distance, "guts")] ?? 0
-        const wit = targets[targetKey(distance, "wit")] ?? 0
-        Object.assign(targets, {
-            [targetKey(distance, "speed")]: 1500,
-            [targetKey(distance, "stamina")]: Math.max(stamina, GRANDMASTERS_STAMINA_FLOOR[distance]),
-            [targetKey(distance, "power")]: Math.max(power, distance === "Medium" ? 1250 : 1300),
-            [targetKey(distance, "guts")]: Math.max(guts, 400),
-            [targetKey(distance, "wit")]: Math.max(wit, distance === "Medium" ? 1150 : 1200),
-        })
-    } else {
+    if (distance !== "Sprint" && distance !== "Mile" && distance !== "Medium" && distance !== "Long") {
         throw new Error(`grandmastersFrom: "${uraName}" has no stat target block for distance "${distance}"`)
+    }
+    const staminaFloor = GRANDMASTERS_STAMINA_FLOOR[distance]
+    if (staminaFloor !== undefined) {
+        const stamina = targets[targetKey(distance, "stamina")] ?? 0
+        targets[targetKey(distance, "stamina")] = Math.max(stamina, staminaFloor)
+    }
+    const powerFloor = GRANDMASTERS_POWER_FLOOR[distance]
+    if (powerFloor !== undefined) {
+        const power = targets[targetKey(distance, "power")] ?? 0
+        targets[targetKey(distance, "power")] = Math.max(power, powerFloor)
     }
 
     for (const [k, v] of Object.entries(targets)) {
