@@ -507,6 +507,13 @@ const searchConfig: SearchOption[] = [
             "Prefer Turf or Dirt when picking extra and fan races. Standard racing and fan emergencies choose matching races first and fall back to an off-surface race only if none match and the trainee has B+ aptitude on that surface. Racing Plan filters strictly to the chosen terrain.",
         page: "RacingSettings",
     },
+    {
+        id: "preferred-race-distances",
+        title: "Preferred Race Distances",
+        description:
+            "Prefer specific race distances for extra and fan races. Standard racing chooses matching distances first, skips off-distance voluntary races when none match, and falls back only for required fan or trophy goals. Racing Plan filters strictly to the chosen distances.",
+        page: "RacingSettings",
+    },
 
     // ============================================================
     // Racing Plan Settings
@@ -572,13 +579,6 @@ const searchConfig: SearchOption[] = [
         id: "preferred-race-grades",
         title: "Preferred Race Grades",
         description: "Select which race grades the bot should prioritize.",
-        page: "RacingPlanSettings",
-        parentId: "enable-racing-plan",
-    },
-    {
-        id: "preferred-race-distances",
-        title: "Preferred Race Distances",
-        description: "Select which race distances the bot should prioritize.",
         page: "RacingPlanSettings",
         parentId: "enable-racing-plan",
     },

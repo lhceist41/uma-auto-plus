@@ -73013,6 +73013,12 @@ const grandmastersFrom = (uraName: string, override?: GrandmastersOverride): Cha
             ...(override.statPrioritization === undefined ? {} : { statPrioritization: override.statPrioritization }),
         }
     }
+    if (override?.preferredDistanceOverride !== undefined && settings.skills !== undefined) {
+        const skillDistance = override.preferredDistanceOverride.toLowerCase()
+        if (skillDistance === "sprint" || skillDistance === "mile" || skillDistance === "medium" || skillDistance === "long") {
+            settings.skills.preferredTrackDistance = skillDistance
+        }
+    }
 
     const effectiveDistance = settings.training?.preferredDistanceOverride
     applyGrandmastersTargets(settings, effectiveDistance, uraName)

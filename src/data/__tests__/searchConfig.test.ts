@@ -315,6 +315,22 @@ describe("Preferred Terrain", () => {
     })
 })
 
+describe("Preferred Race Distances", () => {
+    const page = fs.readFileSync(path.join(PAGES_DIR, "RacingSettings", "index.tsx"), "utf8")
+    const planPage = fs.readFileSync(path.join(PAGES_DIR, "RacingPlanSettings", "index.tsx"), "utf8")
+    const entry = searchConfig.find((item) => item.id === "preferred-race-distances")!
+    const block = page.match(/id="preferred-race-distances"[\s\S]*?<View style=\{\{ flexDirection: "row"/)?.[0] ?? ""
+
+    it("lives unconditionally on RacingSettings so distance locks are visible and editable without Racing Plan", () => {
+        expect(entry.page).toBe("RacingSettings")
+        expect(entry.parentId).toBeUndefined()
+        expect(block).toContain('id="preferred-race-distances"')
+        expect(block).not.toContain("enableRacingPlan")
+        expect(block).not.toContain('parentId="enable-racing-plan"')
+        expect(planPage).not.toContain('id="preferred-race-distances"')
+    })
+})
+
 describe("search result section names", () => {
     const header = fs.readFileSync(path.join(__dirname, "..", "..", "components", "PageHeader", "index.tsx"), "utf8")
     const start = header.indexOf("const pageNameMapping")

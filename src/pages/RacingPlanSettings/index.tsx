@@ -239,21 +239,6 @@ const RacingPlanSettings = () => {
         }
     }
 
-    /**
-     * Toggle a distance category in the preferred distances list.
-     * @param distance The distance category to add or remove (e.g., `Mile`, `Medium`).
-     */
-    const toggleDistance = (distance: string) => {
-        if (preferredDistances.includes(distance)) {
-            updateRacingSetting(
-                "preferredDistances",
-                preferredDistances.filter((d: string) => d !== distance)
-            )
-        } else {
-            updateRacingSetting("preferredDistances", [...preferredDistances, distance])
-        }
-    }
-
     const styles = useMemo(
         () =>
             StyleSheet.create({
@@ -549,43 +534,6 @@ const RacingPlanSettings = () => {
                                     ]}
                                 >
                                     {grade}
-                                </Text>
-                            </TouchableOpacity>
-                        ))}
-                    </View>
-                </SearchableItem>
-
-                <SearchableItem
-                    id="preferred-race-distances"
-                    condition={enableRacingPlan}
-                    parentId="enable-racing-plan"
-                    title="Preferred Race Distances"
-                    description="Select which race distances the bot should prioritize."
-                    style={styles.section}
-                >
-                    <Text style={styles.sectionTitle}>Preferred Race Distances</Text>
-                    <Text style={styles.inputDescription}>Select which race distances the bot should prioritize.</Text>
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8 }}>
-                        {["Short", "Mile", "Medium", "Long"].map((distance) => (
-                            <TouchableOpacity
-                                key={distance}
-                                onPress={() => toggleDistance(distance)}
-                                style={[
-                                    styles.terrainButton,
-                                    {
-                                        backgroundColor: preferredDistances.includes(distance) ? colors.primary : colors.card,
-                                    },
-                                ]}
-                            >
-                                <Text
-                                    style={[
-                                        styles.terrainButtonText,
-                                        {
-                                            color: preferredDistances.includes(distance) ? colors.background : colors.foreground,
-                                        },
-                                    ]}
-                                >
-                                    {distance}
                                 </Text>
                             </TouchableOpacity>
                         ))}

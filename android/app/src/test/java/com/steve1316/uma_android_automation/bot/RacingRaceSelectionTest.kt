@@ -1211,6 +1211,97 @@ class RacingRaceSelectionTest {
     }
 
     @Test
+    @DisplayName("standard racing honors restrictive preferredDistances locks for voluntary races and falls back on hard requirements")
+    fun standardRacingHonorsPreferredDistancesLocks() {
+        // Parsing and restrictiveness: Short maps to SPRINT; all 4 or empty is non-restrictive.
+        val shortOnly = Racing.normalizedPreferredDistanceSet("""["Short"]""")
+        assertEquals(setOf(TrackDistance.SPRINT), shortOnly)
+        assertTrue(Racing.isRestrictiveDistancePreference(shortOnly))
+        assertFalse(Racing.isRestrictiveDistancePreference(Racing.normalizedPreferredDistanceSet("""["Short","Mile","Medium","Long"]""")))
+        assertFalse(Racing.isRestrictiveDistancePreference(Racing.normalizedPreferredDistanceSet("[]")))
+
+        // Voluntary race (allowFallback = false): keeps Short, drops Medium/Long; skips when only off-distance rows exist.
+        assertEquals(
+            listOf(1),
+            Racing.selectStandardRacingDistanceIndices(
+                rowDistances = listOf(setOf(TrackDistance.MEDIUM), setOf(TrackDistance.SPRINT)),
+                preferredDistances = shortOnly,
+                allowFallback = false,
+            ),
+        )
+        assertEquals(
+            emptyList<Int>(),
+            Racing.selectStandardRacingDistanceIndices(
+                rowDistances = listOf(setOf(TrackDistance.MEDIUM), setOf(TrackDistance.LONG)),
+                preferredDistances = shortOnly,
+                allowFallback = false,
+            ),
+            "Voluntary extra races must skip off-distance rows when a distance lock is active",
+        )
+        // Hard requirement active (allowFallback = true): falls back so a fan or trophy goal is never missed.
+        assertEquals(
+            listOf(0, 1),
+            Racing.selectStandardRacingDistanceIndices(
+                rowDistances = listOf(setOf(TrackDistance.MEDIUM), setOf(TrackDistance.LONG)),
+                preferredDistances = shortOnly,
+                allowFallback = true,
+            ),
+        )
+        // OCR miss (empty distance set) fails open.
+        assertEquals(
+            listOf(0),
+            Racing.selectStandardRacingDistanceIndices(
+                rowDistances = listOf(emptySet(), setOf(TrackDistance.MEDIUM)),
+                preferredDistances = shortOnly,
+                allowFallback = false,
+            ),
+        )
+
+        // Multi-page search scrolls past Medium page 0 to find Short page 1 for a Short-locked trainee.
+        data class DistPage(val id: Int, val surfaces: List<Set<TrackSurface>>, val distances: List<Set<TrackDistance>>)
+        val pages =
+            listOf(
+                DistPage(0, listOf(setOf(TrackSurface.TURF)), listOf(setOf(TrackDistance.MEDIUM))),
+                DistPage(1, listOf(setOf(TrackSurface.TURF)), listOf(setOf(TrackDistance.SPRINT))),
+            )
+        var pageIdx = 0
+        val res =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = pages[0],
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Turf",
+                        rowDistances = p.distances,
+                        preferredDistances = shortOnly,
+                        allowDistanceFallback = false,
+                    )
+                },
+                scrollDown = { if (pageIdx + 1 < pages.size) pages[++pageIdx] else pages[pageIdx] },
+                scrollUp = { if (pageIdx > 0) pages[--pageIdx] else pages[pageIdx] },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(1, res.page.id, "Short-locked trainee must scroll past Medium page 0 to find Short page 1")
+        assertEquals(Racing.StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN, res.tier)
+
+        // Pin processStandardRacing wiring for preferredDistances.
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var racingSource: String? = null
+        repeat(8) {
+            val f = listOf(
+                File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+            ).firstOrNull { it.isFile }
+            if (f != null && racingSource == null) racingSource = f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        val standardBody = requireNotNull(racingSource).substringAfter("private fun processStandardRacing(").substringBefore("private fun processGrandConcertForcedFanRace(")
+        assertTrue(standardBody.contains("normalizedPreferredDistanceSet(preferredTrackDistanceString)"))
+        assertTrue(standardBody.contains("selectStandardRacingDistanceIndices("))
+    }
+
+    @Test
     @DisplayName("standard racing preferred-terrain filter preserves B+ off-surface graded-goal race over preferred-surface non-goal race")
     fun standardRacingSurfaceFilterPreservesOffSurfaceGoalGradeRace() {
         // Row 0 is a Turf G1 (meets goal), Row 1 is a Dirt OP (does not meet goal).

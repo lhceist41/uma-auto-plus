@@ -47,6 +47,7 @@ const RacingSettings = () => {
         skipSummerTrainingForAgenda,
         customAgendaTitle,
         preferredTerrain,
+        preferredDistances,
     } = racingSettings
 
     /**
@@ -75,6 +76,17 @@ const RacingSettings = () => {
                     [key]: value,
                 },
             })
+        }
+    }
+
+    const toggleDistance = (distance: string) => {
+        if (preferredDistances.includes(distance)) {
+            updateRacingSetting(
+                "preferredDistances",
+                preferredDistances.filter((d: string) => d !== distance)
+            )
+        } else {
+            updateRacingSetting("preferredDistances", [...preferredDistances, distance])
         }
     }
 
@@ -434,6 +446,44 @@ const RacingSettings = () => {
                                             ]}
                                         >
                                             {terrain}
+                                        </Text>
+                                    </TouchableOpacity>
+                                ))}
+                            </View>
+                        </SearchableItem>
+
+                        <SearchableItem
+                            id="preferred-race-distances"
+                            title="Preferred Race Distances"
+                            description="Prefer specific race distances for extra and fan races. Standard racing chooses matching distances first, skips off-distance voluntary races when none match, and falls back only for required fan or trophy goals. Racing Plan filters strictly to the chosen distances."
+                            style={styles.section}
+                        >
+                            <Text style={styles.sectionTitle}>Preferred Race Distances</Text>
+                            <Text style={styles.inputDescription}>
+                                Prefer specific race distances for extra and fan races. Standard racing chooses matching distances first, skips off-distance voluntary races when none match, and falls
+                                back only for required fan or trophy goals. Racing Plan filters strictly to the chosen distances.
+                            </Text>
+                            <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                                {["Short", "Mile", "Medium", "Long"].map((distance) => (
+                                    <TouchableOpacity
+                                        key={distance}
+                                        onPress={() => toggleDistance(distance)}
+                                        style={[
+                                            styles.terrainButton,
+                                            {
+                                                backgroundColor: preferredDistances.includes(distance) ? colors.primary : colors.card,
+                                            },
+                                        ]}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.terrainButtonText,
+                                                {
+                                                    color: preferredDistances.includes(distance) ? colors.background : colors.foreground,
+                                                },
+                                            ]}
+                                        >
+                                            {distance}
                                         </Text>
                                     </TouchableOpacity>
                                 ))}

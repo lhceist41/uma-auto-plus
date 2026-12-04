@@ -3022,9 +3022,13 @@ describe("Grandmasters derived presets and weak-distance overrides", () => {
         expect(gm("Symboli Rudolf (Archer by Moonlight)").settings.racing?.preferredDistances).toEqual(["Medium", "Long"])
 
         expect(gm("Daiwa Scarlet").settings.training?.preferredDistanceOverride).toBe("Medium")
+        expect(gm("Daiwa Scarlet").settings.skills?.preferredTrackDistance).toBe("medium")
         expect(gm("Daiwa Scarlet (Nuit Étoilée de Scarlet)").settings.training?.preferredDistanceOverride).toBe("Medium")
+        expect(gm("Daiwa Scarlet (Nuit Étoilée de Scarlet)").settings.skills?.preferredTrackDistance).toBe("medium")
         expect(gm("Vodka").settings.training?.preferredDistanceOverride).toBe("Mile")
+        expect(gm("Vodka").settings.skills?.preferredTrackDistance).toBe("mile")
         expect(gm("Vodka (Fiery Aqua Vitae)").settings.training?.preferredDistanceOverride).toBe("Mile")
+        expect(gm("Vodka (Fiery Aqua Vitae)").settings.skills?.preferredTrackDistance).toBe("mile")
         for (const stayer of ["Gold Ship", "Gold Ship (RUN! RUIN! LAUNCHER!)", "Super Creek", "Super Creek (Chiffon-Wrapped Mummy)"]) {
             expect(gm(stayer).settings.training?.preferredDistanceOverride).toBe("Long")
             expect((gm(stayer).settings.trainingStatTarget as Record<string, number>).trainingLongStatTarget_staminaStatTarget).toBeGreaterThanOrEqual(1050)
