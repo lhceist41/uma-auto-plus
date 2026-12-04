@@ -1933,9 +1933,12 @@ abstract class Campaign(game: Game) : Task(game) {
     /** Scenario hook for custom Try Again behavior (e.g., non-fatal scenario races). Return null to use shared handling. */
     open fun handleScenarioTryAgain(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult? = null
 
-    private fun handleTryAgainDialog(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult {
-        dispatchTryAgainWithScenarioHook(handleScenarioTryAgain(dialog, args)) { null }?.let { return it }
+    private fun handleTryAgainDialog(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult =
+        dispatchTryAgainWithScenarioHook(handleScenarioTryAgain(dialog, args)) {
+            handleStandardTryAgainDialog(dialog, args)
+        }
 
+    private fun handleStandardTryAgainDialog(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult {
         // All branches need a slight delay to allow the dialog to close since the runRaceWithRetries() loop handles dialogs at the start of each iteration.
         // Can cause problem where we handle one branch then immediately handle dialogs again and handle a second branch for the same dialog instance.
         if (racing.disableRaceRetries) {

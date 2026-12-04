@@ -723,9 +723,15 @@ class GrandmastersTurnLoopTest {
 
             val campaignFile = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Campaign.kt")
             val handleTryAgain = campaignFile.readText().substringAfter("private fun handleTryAgainDialog(").substringBefore("open fun onAfterTurnStartUpdates(")
-            val hookIdx = handleTryAgain.indexOf("handleScenarioTryAgain(dialog, args)")
+            val dispatchIdx = handleTryAgain.indexOf("dispatchTryAgainWithScenarioHook(handleScenarioTryAgain(dialog, args))")
             val disableIdx = handleTryAgain.indexOf("if (racing.disableRaceRetries)")
-            assertTrue(hookIdx in 0 until disableIdx, "Campaign.handleTryAgainDialog must run handleScenarioTryAgain before disableRaceRetries")
+            assertTrue(dispatchIdx in 0 until disableIdx, "Campaign.handleTryAgainDialog must wrap standard handling inside dispatchTryAgainWithScenarioHook(handleScenarioTryAgain(dialog, args))")
+            assertFalse(handleTryAgain.contains("{ null }"), "Campaign.handleTryAgainDialog must pass the real standard fallback block to dispatchTryAgainWithScenarioHook")
+            assertEquals(
+                Grandmasters::class.java,
+                Grandmasters::class.java.getDeclaredMethod("handleScenarioTryAgain", DialogInterface::class.java, Map::class.java).declaringClass,
+                "Grandmasters must override Campaign.handleScenarioTryAgain",
+            )
         }
 
         @Test

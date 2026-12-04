@@ -234,7 +234,7 @@ class Game(
                 navCareerStarted
 
         /** Matches StartModule/Task stop-evidence settle window for overlay Stop interrupts landing ahead of BotService teardown. */
-        private const val LAUNCH_STOP_SETTLE_MS = 1_500L
+        internal const val LAUNCH_STOP_SETTLE_MS = 1_500L
 
         /**
          * True when an [InterruptedException] during launch navigation came from a player Stop
@@ -248,24 +248,41 @@ class Game(
         ): Boolean = (!botRunning || queueStopRequested) && queueStopReason == null
 
         /**
-         * Polls briefly until an overlay Stop's BotService teardown becomes visible after an
-         * interrupt that landed ahead of it. Returns immediately if a bot-initiated stop reason
-         * is already present.
+         * Polls [shouldKeepWaiting] up to [timeoutMs] in [pollIntervalMs] steps until an overlay
+         * Stop's BotService teardown becomes visible after an interrupt, or until the bound expires.
          */
+        internal fun awaitLaunchStopEvidence(
+            timeoutMs: Long = LAUNCH_STOP_SETTLE_MS,
+            pollIntervalMs: Long = 50L,
+            nowMs: () -> Long,
+            sleep: (Long) -> Unit,
+            shouldKeepWaiting: () -> Boolean,
+        ) {
+            val deadline = nowMs() + timeoutMs
+            while (nowMs() < deadline && shouldKeepWaiting()) {
+                sleep(pollIntervalMs)
+            }
+        }
+
         private fun awaitLaunchStopEvidence() {
             Thread.interrupted()
-            val deadline = System.currentTimeMillis() + LAUNCH_STOP_SETTLE_MS
-            while (System.currentTimeMillis() < deadline &&
-                BotService.isRunning &&
-                !StartModule.queueStopRequested &&
-                StartModule.queueStopReason == null
-            ) {
-                try {
-                    Thread.sleep(50)
-                } catch (_: InterruptedException) {
-                    // A second interrupt changes nothing about the flags being polled.
-                }
-            }
+            awaitLaunchStopEvidence(
+                timeoutMs = LAUNCH_STOP_SETTLE_MS,
+                pollIntervalMs = 50L,
+                nowMs = { System.currentTimeMillis() },
+                sleep = { ms ->
+                    try {
+                        Thread.sleep(ms)
+                    } catch (_: InterruptedException) {
+                        // A second interrupt changes nothing about the flags being polled.
+                    }
+                },
+                shouldKeepWaiting = {
+                    BotService.isRunning &&
+                        !StartModule.queueStopRequested &&
+                        StartModule.queueStopReason == null
+                },
+            )
         }
 
         /**

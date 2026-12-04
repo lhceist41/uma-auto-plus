@@ -1144,6 +1144,11 @@ class RacingRaceSelectionTest {
         assertTrue(standardBody.contains("searchStandardRacingPagesForSurface("), "processStandardRacing must use searchStandardRacingPagesForSurface")
         assertTrue(standardBody.contains("scrollRaceListAndRedetectAnchors(scrollDown = false"), "processStandardRacing must scroll back up to recover best fallback page")
         assertTrue(standardBody.contains("rowMeetsGoalGrade = goalFlagsOf(rowRaces)"), "processStandardRacing must pass rowMeetsGoalGrade during surface search")
+        assertTrue(
+            standardBody.contains("val rowMeetsGoalGrade = goalFlagsOf(rowRaces)") &&
+                standardBody.contains("selectStandardRacingSurfaceIndices(\n                                rowSurfaces,\n                                preferredTrackSurfaceString,\n                                rowMeetsGoalGrade,"),
+            "processStandardRacing must wire rowMeetsGoalGrade into selectStandardRacingSurfaceIndices",
+        )
     }
 
     @Test

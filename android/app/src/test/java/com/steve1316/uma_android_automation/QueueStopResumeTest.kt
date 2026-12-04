@@ -605,6 +605,47 @@ class QueueStopResumeTest {
                     startBody.contains("awaitStopEvidence = { awaitLaunchStopEvidence() }"),
                 "Game.start must gate interrupted launch navigation on isPlayerStopInterrupt with stop-evidence settle",
             )
+
+            // Verify the 1.5 s bound in awaitLaunchStopEvidence: stops immediately when flags already settled,
+            // stops early when flags flip mid-wait, and caps polling at LAUNCH_STOP_SETTLE_MS (1500 ms).
+            assertEquals(1_500L, Game.LAUNCH_STOP_SETTLE_MS)
+            var clock = 0L
+            var sleeps = 0
+            Game.awaitLaunchStopEvidence(
+                nowMs = { clock },
+                sleep = { ms ->
+                    sleeps++
+                    clock += ms
+                },
+                shouldKeepWaiting = { false },
+            )
+            assertEquals(0, sleeps, "must not sleep when stop evidence or bot-stop reason is already present")
+
+            clock = 0L
+            sleeps = 0
+            Game.awaitLaunchStopEvidence(
+                nowMs = { clock },
+                sleep = { ms ->
+                    sleeps++
+                    clock += ms
+                },
+                shouldKeepWaiting = { clock < 150L },
+            )
+            assertEquals(3, sleeps, "must stop polling as soon as BotService teardown flips shouldKeepWaiting to false")
+            assertEquals(150L, clock)
+
+            clock = 0L
+            sleeps = 0
+            Game.awaitLaunchStopEvidence(
+                nowMs = { clock },
+                sleep = { ms ->
+                    sleeps++
+                    clock += ms
+                },
+                shouldKeepWaiting = { true },
+            )
+            assertEquals(30, sleeps, "watchdog interrupt that never flips stop flags must stop at 1.5 s (30 x 50 ms)")
+            assertEquals(Game.LAUNCH_STOP_SETTLE_MS, clock)
         }
 
         @Test
@@ -663,11 +704,16 @@ class QueueStopResumeTest {
             assertTrue(StartModule.keepsResumeRecordAfterStop(queueStopRequested = true, botStopReason = null, lastCareerFinished = false, stopLeftCareer = true, launchStopped = false))
             assertTrue(StartModule.keepsResumeRecordAfterStop(queueStopRequested = true, botStopReason = null, lastCareerFinished = false, stopLeftCareer = false, launchStopped = true))
 
-            // Pin that the loop-top break in StartModule calls loopTopStopKeepsResumeRecord before exiting.
+            // Pin that the loop-top break in StartModule calls loopTopStopKeepsResumeRecord and sets runLaunchStopped = true.
             val loopTop = start.substringAfter("for (i in startFromRun..totalRuns) {").substringBefore("queueSkipRequested = false")
+            val keepBlock = loopTop.substringAfter("if (loopTopStopKeepsResumeRecord(").substringBefore("MessageLog.i(TAG, \"[QUEUE] Queue stop requested before run")
             assertTrue(
                 loopTop.contains("loopTopStopKeepsResumeRecord("),
                 "loop-top stop break must preserve the resume record after successful navigation",
+            )
+            assertTrue(
+                keepBlock.contains("queueStopRequested = true") && keepBlock.contains("runLaunchStopped = true"),
+                "loop-top keep block must set queueStopRequested = true and runLaunchStopped = true so keepsResumeRecordAfterStop preserves the resume record",
             )
         }
 
