@@ -1147,6 +1147,70 @@ class RacingRaceSelectionTest {
     }
 
     @Test
+    @DisplayName("single-row standard racing path carries lastRaceGrade and lastRaceFans so G1Only retries stay allowed")
+    fun singleRowStandardRacingCarriesLastRaceGradeAndFans() {
+        val g1Race =
+            Racing.RaceData(
+                name = "February Stakes",
+                grade = RaceGrade.G1,
+                fans = 12000,
+                nameFormatted = "Tokyo Dirt 1600m (Mile) Left",
+                trackSurface = TrackSurface.DIRT,
+                trackDistance = TrackDistance.MILE,
+                turnNumber = 52,
+            )
+        val g3Race =
+            Racing.RaceData(
+                name = "Diamond Stakes",
+                grade = RaceGrade.G3,
+                fans = 4300,
+                nameFormatted = "Tokyo Turf 3400m (Long) Left",
+                trackSurface = TrackSurface.TURF,
+                trackDistance = TrackDistance.LONG,
+                turnNumber = 52,
+            )
+
+        val (g1Grade, g1Fans) = Racing.sharedGradeAndFans(listOf(g1Race))
+        assertEquals(RaceGrade.G1, g1Grade)
+        assertEquals(12000, g1Fans)
+        assertTrue(
+            Racing.alarmClockPurchaseAllowed("G1Only", g1Grade, lostGoalRace = false),
+            "Filtered-to-one G1 race must allow G1Only Alarm Clock retry once lastRaceGrade is recorded",
+        )
+
+        val (ambiguousGrade, ambiguousFans) = Racing.sharedGradeAndFans(listOf(g1Race, g3Race))
+        assertEquals(null, ambiguousGrade)
+        assertEquals(null, ambiguousFans)
+        assertFalse(
+            Racing.alarmClockPurchaseAllowed("G1Only", ambiguousGrade, lostGoalRace = false),
+            "Ambiguous mixed-grade lookup must fail closed for G1Only Alarm Clock policy",
+        )
+
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var racingSource: String? = null
+        repeat(8) {
+            val f = listOf(
+                File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+            ).firstOrNull { it.isFile }
+            if (f != null && racingSource == null) racingSource = f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        val singleRowBlock =
+            requireNotNull(racingSource)
+                .substringAfter("if (maxCount == 1) {")
+                .substringBefore("// Select each anchor row directly:")
+        assertTrue(singleRowBlock.contains("sharedGradeAndFans("), "maxCount == 1 path must resolve grade and fans via sharedGradeAndFans")
+        assertTrue(singleRowBlock.contains("lastRaceGrade ="), "maxCount == 1 path must record lastRaceGrade before tapping")
+        assertTrue(singleRowBlock.contains("lastRaceFans ="), "maxCount == 1 path must record lastRaceFans before tapping")
+        assertFalse(
+            singleRowBlock.contains("stageRaceLine(null, null, 0,"),
+            "maxCount == 1 path must stage the resolved race grade and fans instead of dropping them to null/0",
+        )
+    }
+
+    @Test
     @DisplayName("standard racing preferred-terrain filter preserves B+ off-surface graded-goal race over preferred-surface non-goal race")
     fun standardRacingSurfaceFilterPreservesOffSurfaceGoalGradeRace() {
         // Row 0 is a Turf G1 (meets goal), Row 1 is a Dirt OP (does not meet goal).

@@ -4972,7 +4972,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
         val rawUsableAnchors = enterable(anchors)
         val skippedSingles = anchors.size - rawUsableAnchors.size
-        val usableAnchors =
+        val (usableAnchors, usableRowRaces) =
             if (restrictiveSurface && rawUsableAnchors.isNotEmpty()) {
                 val rowRaces = cachedRowRaces ?: readRowRaces(rawUsableAnchors)
                 val rowSurfaces = surfacesOf(rowRaces)
@@ -4990,9 +4990,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         "[RACE] Preferred terrain ($preferredTrackSurfaceString): kept ${keptIndices.size}/${rawUsableAnchors.size} enterable race(s).",
                     )
                 }
-                keptIndices.map { rawUsableAnchors[it] }
+                keptIndices.map { rawUsableAnchors[it] } to keptIndices.map { rowRaces[it] }
             } else {
-                rawUsableAnchors
+                rawUsableAnchors to null
             }
         if (skippedSingles > 0) {
             MessageLog.i(TAG, "[RACE] $skippedSingles single-star race(s) visible but not enterable (no fan emergency, force racing or graded goal near its deadline).")
@@ -5020,14 +5020,21 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
         // With one enterable race, require the goal's grade only for a positively read goal tier; an unread tier accepts any grade.
         if (maxCount == 1) {
+            val raceDataList =
+                usableRowRaces?.firstOrNull()
+                    ?: run {
+                        campaign.updateDate(isOnMainScreen = false)
+                        lookupRaceInDatabase(campaign.date.day, game.imageUtils.extractRaceName(onlyAnchor.location))
+                    }
+            val (selectedGrade, selectedFans) = sharedGradeAndFans(raceDataList)
             if (minimumGrade != null) {
                 val label = goalGradeLabel(minimumGrade)
-                campaign.updateDate(isOnMainScreen = false)
-                val raceName = game.imageUtils.extractRaceName(onlyAnchor.location)
-                val raceDataList = lookupRaceInDatabase(campaign.date.day, raceName)
                 if (raceDataList.any { countsForGoalGrade(it.grade, minimumGrade) }) {
                     MessageLog.i(TAG, "[RACE] Only one enterable race (${onlyAnchor.tier}) and it's $label. Selecting it.")
-                    stageRaceLine(plainRaceNames(raceDataList), raceDataList.map { it.grade }.distinct().singleOrNull(), raceDataList.map { it.fans }.distinct().singleOrNull() ?: 0, requirementReason())
+                    lastRaceGrade = selectedGrade
+                    lastRaceFans = selectedFans ?: 0
+                    if (raceDataList.size > 1) MessageLog.i(TAG, sharedCourseNote(raceDataList, selectedGrade))
+                    stageRaceLine(plainRaceNames(raceDataList), selectedGrade, selectedFans ?: 0, requirementReason())
                     game.tap(onlyAnchor.location.x, onlyAnchor.location.y, onlyAnchorTemplatePath, ignoreWaiting = true)
                     return true
                 } else {
@@ -5040,7 +5047,10 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 } else {
                     MessageLog.i(TAG, "[RACE] Only one enterable race (${onlyAnchor.tier}). Selecting it.")
                 }
-                stageRaceLine(null, null, 0, requirementReason())
+                lastRaceGrade = selectedGrade
+                lastRaceFans = selectedFans ?: 0
+                if (raceDataList.size > 1) MessageLog.i(TAG, sharedCourseNote(raceDataList, selectedGrade))
+                stageRaceLine(plainRaceNames(raceDataList), selectedGrade, selectedFans ?: 0, requirementReason())
                 game.tap(onlyAnchor.location.x, onlyAnchor.location.y, onlyAnchorTemplatePath, ignoreWaiting = true)
                 return true
             }
