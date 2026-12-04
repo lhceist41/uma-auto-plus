@@ -34,6 +34,7 @@ internal enum class BetweenRunDialog(val title: String) {
     EVENT_HOME("Event Home"),
     APPLICATION_UPDATED("Application Updated"),
     DAILY_SALE("Daily Sale"),
+    PURCHASE_ALARM_CLOCK("Purchase Alarm Clock"),
     ;
 
     companion object {
@@ -78,6 +79,12 @@ internal sealed class BetweenRunDialogStep(val taps: List<ButtonInterface>) {
     /** Cancel only, never Shop: the Daily Sales step owns buying. */
     data object CancelDailySale : BetweenRunDialogStep(listOf(ButtonCancel))
 
+    /** Cancel Purchase Alarm Clock unless the user's Alarm Clock settings explicitly allow buying without race grade context. */
+    data object CancelPurchaseAlarmClock : BetweenRunDialogStep(listOf(ButtonCancel))
+
+    /** OK on Purchase Alarm Clock only when resuming an in-flight career whose Alarm Clock policy allows unconditional buying. */
+    data object ConfirmPurchaseAlarmClock : BetweenRunDialogStep(listOf(ButtonOk))
+
     /** OK only, never Cancel: the game downloads its data (no spend), waited out by [BetweenRunRecovery.acceptedDataDownload]. */
     data object AcceptDataDownload : BetweenRunDialogStep(listOf(ButtonOk))
 
@@ -119,6 +126,7 @@ internal fun planBetweenRunDialog(
     msBeforeDeadline: Long,
     mayReturnToTitle: Boolean = false,
     dataDownloadOkMisses: Int = 0,
+    allowAlarmClockPurchase: Boolean = false,
 ): BetweenRunDialogStep =
     when (dialog) {
         BetweenRunDialog.NOTICES -> BetweenRunDialogStep.CloseNotices
@@ -126,6 +134,8 @@ internal fun planBetweenRunDialog(
         BetweenRunDialog.NEW_SCENARIO -> BetweenRunDialogStep.CloseNewScenario
         BetweenRunDialog.EVENT_HOME -> BetweenRunDialogStep.CancelEventHome
         BetweenRunDialog.DAILY_SALE -> BetweenRunDialogStep.CancelDailySale
+        BetweenRunDialog.PURCHASE_ALARM_CLOCK ->
+            if (allowAlarmClockPurchase) BetweenRunDialogStep.ConfirmPurchaseAlarmClock else BetweenRunDialogStep.CancelPurchaseAlarmClock
         BetweenRunDialog.FOLLOW_TRAINER -> BetweenRunDialogStep.DismissFollowTrainer
         BetweenRunDialog.CONNECTION_ERROR -> retryOrFail(onConnectionError(), msBeforeDeadline) ?: BetweenRunDialogStep.Fail(reasonKey = "CONNECTION_LOST")
         BetweenRunDialog.DOWNLOAD_ERROR -> retryOrFail(onConnectionError(), msBeforeDeadline) ?: BetweenRunDialogStep.Fail(reasonKey = "DOWNLOAD_FAILED")

@@ -14,6 +14,7 @@ internal data class ResumeScreen(
     val cancel: Boolean = false,
     val back: Boolean = false,
     val learn: Boolean = false,
+    val allowAlarmClockPurchase: Boolean = false,
 )
 
 /** The only presses a run start may make here: neither commits anything. */
@@ -30,6 +31,8 @@ internal val TURN_COMMIT_DIALOG_TITLES: Set<String> = setOf("Rest", "Rest & Recr
 internal fun resumeSettleStep(screen: ResumeScreen): ResumeSettleStep? =
     when {
         screen.dialogTitle in TURN_COMMIT_DIALOG_TITLES && screen.cancel -> ResumeSettleStep(ResumeSettleAction.CANCEL, "the ${screen.dialogTitle} confirmation")
+        screen.dialogTitle == "Purchase Alarm Clock" && !screen.allowAlarmClockPurchase && screen.cancel ->
+            ResumeSettleStep(ResumeSettleAction.CANCEL, "the Purchase Alarm Clock confirmation")
         // Four dialogs share this title; only the skill Learn one carries Learn (a Grand Concert lesson confirmation resolves to it too).
         screen.dialogTitle == "Confirmation" && screen.learn && screen.cancel -> ResumeSettleStep(ResumeSettleAction.CANCEL, "a Learn confirmation")
         // The game's Options dialog can show a green section header bar where the lesson pill sits.

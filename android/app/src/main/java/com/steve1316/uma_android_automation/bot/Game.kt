@@ -780,6 +780,13 @@ class Game(
         val bitmap = imageUtils.getSourceBitmap()
         val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
         val grandConcertFrame = GrandConcert.isGrandConcert(scenario) && isMappedSurface(bitmap.width, bitmap.height)
+        val allowAlarmClockPurchase =
+            !SettingsHelper.getBooleanSetting("racing", "disableRaceRetries", false) &&
+                Racing.alarmClockPurchaseAllowed(
+                    SettingsHelper.getStringSetting("racing", "alarmClockPolicy", "Never"),
+                    grade = null,
+                    lostGoalRace = false,
+                )
         return ResumeScreen(
             dialogTitle = if (DialogUtils.check(imageUtils, sourceBitmap = bitmap)) DialogUtils.getTitle(imageUtils, bitmap, logOnMiss = false) else null,
             grandConcertDialog = grandConcertFrame && grandConcertLessonConfirmationPresent(sampler, bitmap.width, bitmap.height),
@@ -788,6 +795,7 @@ class Game(
             cancel = ButtonCancel.check(imageUtils, sourceBitmap = bitmap),
             back = ButtonBack.check(imageUtils, sourceBitmap = bitmap),
             learn = ButtonLearn.check(imageUtils, sourceBitmap = bitmap),
+            allowAlarmClockPurchase = allowAlarmClockPurchase,
         )
     }
 

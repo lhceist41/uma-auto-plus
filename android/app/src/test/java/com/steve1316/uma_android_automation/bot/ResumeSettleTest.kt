@@ -28,6 +28,20 @@ class ResumeSettleTest {
         }
 
         @Test
+        fun `resumed Purchase Alarm Clock dialog cancels unless Alarm Clock settings allow the buy`() {
+            assertEquals(
+                ResumeSettleAction.CANCEL,
+                step(ResumeScreen(dialogTitle = "Purchase Alarm Clock", cancel = true, allowAlarmClockPurchase = false)),
+                "Purchase Alarm Clock must cancel on restart when policy does not allow unconditional buying",
+            )
+            assertNull(
+                step(ResumeScreen(dialogTitle = "Purchase Alarm Clock", cancel = true, allowAlarmClockPurchase = true)),
+                "Purchase Alarm Clock is left alone when Alarm Clock settings allow the buy",
+            )
+            assertNull(step(ResumeScreen(dialogTitle = "Purchase Alarm Clock", cancel = false, allowAlarmClockPurchase = false)))
+        }
+
+        @Test
         fun `a confirmation whose Cancel is not seen is left alone`() {
             assertNull(step(ResumeScreen(dialogTitle = "Rest")))
             assertNull(step(ResumeScreen(dialogTitle = "Confirmation", learn = true)))

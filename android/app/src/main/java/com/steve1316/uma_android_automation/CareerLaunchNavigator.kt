@@ -2548,6 +2548,13 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         val dialog = pendingBetweenRunDialog ?: return TransitionResult.Continue
         pendingBetweenRunDialog = null
         val msBeforeDeadline = StartModule.NAV_DEADLINE_MS - (System.currentTimeMillis() - navigationStartedAtMs)
+        val allowAlarmClockPurchase =
+            !SettingsHelper.getBooleanSetting("racing", "disableRaceRetries", false) &&
+                com.steve1316.uma_android_automation.bot.Racing.alarmClockPurchaseAllowed(
+                    SettingsHelper.getStringSetting("racing", "alarmClockPolicy", "Never"),
+                    grade = null,
+                    lostGoalRace = false,
+                )
         val step =
             planBetweenRunDialog(
                 dialog,
@@ -2555,6 +2562,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                 msBeforeDeadline,
                 betweenRunRecovery.mayTapTitleScreen(careerLaunchInitiated),
                 betweenRunRecovery.dataDownloadOkMisses,
+                allowAlarmClockPurchase,
             )
         if (step is BetweenRunDialogStep.Fail) {
             MessageLog.e(TAG, "[NAV] ${dialog.title} dialog between runs; stopping the queue (${step.reasonKey}). Nothing was tapped.")

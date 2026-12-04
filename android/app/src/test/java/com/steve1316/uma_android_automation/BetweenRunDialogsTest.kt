@@ -25,6 +25,7 @@ import com.steve1316.uma_android_automation.components.DialogFollowTrainer
 import com.steve1316.uma_android_automation.components.DialogNewScenario
 import com.steve1316.uma_android_automation.components.DialogNotices
 import com.steve1316.uma_android_automation.components.DialogObjects
+import com.steve1316.uma_android_automation.components.DialogPurchaseAlarmClock
 import com.steve1316.uma_android_automation.components.DialogPurchaseCarats
 import com.steve1316.uma_android_automation.components.DialogSessionError
 import com.steve1316.uma_android_automation.components.DialogSessionVerificationError
@@ -81,6 +82,7 @@ class BetweenRunDialogsTest {
             BetweenRunDialog.NEW_SCENARIO,
             BetweenRunDialog.EVENT_HOME,
             BetweenRunDialog.DAILY_SALE,
+            BetweenRunDialog.PURCHASE_ALARM_CLOCK,
         )
     private val failing = listOf(BetweenRunDialog.SESSION_ERROR, BetweenRunDialog.SESSION_VERIFICATION_ERROR, BetweenRunDialog.PURCHASE_CARATS, BetweenRunDialog.AGE_CONFIRMATION)
 
@@ -106,6 +108,7 @@ class BetweenRunDialogsTest {
                     BetweenRunDialog.EVENT_HOME to DialogEventHome.title,
                     BetweenRunDialog.APPLICATION_UPDATED to DialogApplicationUpdated.title,
                     BetweenRunDialog.DAILY_SALE to DialogDailySale.title,
+                    BetweenRunDialog.PURCHASE_ALARM_CLOCK to DialogPurchaseAlarmClock.title,
                 )
             assertEquals(BetweenRunDialog.entries.toSet(), objects.keys)
             for ((dialog, title) in objects) {
@@ -219,6 +222,28 @@ class BetweenRunDialogsTest {
             assertNull(step.taps.firstOrNull { it in setOf<ButtonInterface>(ButtonShop) })
             val retry = { ConnectionOutageBudget.Decision.Retry(30_000L, 1, 5_000L) }
             for (dialog in BetweenRunDialog.entries) assertFalse(ButtonShop in planBetweenRunDialog(dialog, retry, StartModule.NAV_DEADLINE_MS).taps, "$dialog")
+        }
+
+        @Test
+        fun `Purchase Alarm Clock between runs or after restart cancels unless Alarm Clock settings allow the buy`() {
+            assertEquals(BetweenRunDialog.PURCHASE_ALARM_CLOCK, BetweenRunDialog.forTitle("Purchase Alarm Clock"))
+            val cancelStep = plan(BetweenRunDialog.PURCHASE_ALARM_CLOCK)
+            assertEquals(BetweenRunDialogStep.CancelPurchaseAlarmClock, cancelStep)
+            assertEquals(listOf(ButtonCancel), cancelStep.taps)
+
+            val confirmStep =
+                planBetweenRunDialog(
+                    BetweenRunDialog.PURCHASE_ALARM_CLOCK,
+                    nothing,
+                    StartModule.NAV_DEADLINE_MS,
+                    allowAlarmClockPurchase = true,
+                )
+            assertEquals(BetweenRunDialogStep.ConfirmPurchaseAlarmClock, confirmStep)
+            assertEquals(listOf(ButtonOk), confirmStep.taps)
+
+            val handler = body(navigator, "private fun handleBetweenRunDialog(")
+            assertTrue(handler.contains("alarmClockPurchaseAllowed("), "handleBetweenRunDialog must gate Purchase Alarm Clock on alarmClockPurchaseAllowed")
+            assertTrue(handler.contains("!SettingsHelper.getBooleanSetting(\"racing\", \"disableRaceRetries\", false)"), "Purchase Alarm Clock must cancel when race retries are disabled")
         }
 
         @Test
