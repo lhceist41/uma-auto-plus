@@ -273,6 +273,44 @@ class ResumeSettleTest {
             assertTrue(read.contains("grandConcertLessonList = grandConcertFrame && grandConcertLessonListPresent(sampler, bitmap.width, bitmap.height)"))
         }
 
+        @Test
+        fun `readResumeScreen cancels resumed Purchase Alarm Clock whenever disableRaceRetries is enabled`() {
+            // Behavioral check: even under policy "Always", disableRaceRetries = true forbids the buy
+            // so resumeSettleStep returns CANCEL on Purchase Alarm Clock.
+            val retriesDisabledAllow = Game.allowsResumedAlarmClockPurchase(disableRaceRetries = true, alarmClockPolicy = "Always")
+            assertEquals(false, retriesDisabledAllow)
+            assertEquals(
+                ResumeSettleAction.CANCEL,
+                step(ResumeScreen(dialogTitle = "Purchase Alarm Clock", cancel = true, allowAlarmClockPurchase = retriesDisabledAllow)),
+            )
+
+            // With retries enabled and policy "Always", resumeSettleStep leaves the dialog alone.
+            val alwaysAllowed = Game.allowsResumedAlarmClockPurchase(disableRaceRetries = false, alarmClockPolicy = "Always")
+            assertTrue(alwaysAllowed)
+            assertNull(step(ResumeScreen(dialogTitle = "Purchase Alarm Clock", cancel = true, allowAlarmClockPurchase = alwaysAllowed)))
+
+            // Non-Always policies cancel even when retries are enabled.
+            for (policy in listOf("Never", "G1Only", "GoalOnly", "G1AndFinale")) {
+                val allowed = Game.allowsResumedAlarmClockPurchase(disableRaceRetries = false, alarmClockPolicy = policy)
+                assertEquals(false, allowed, policy)
+                assertEquals(
+                    ResumeSettleAction.CANCEL,
+                    step(ResumeScreen(dialogTitle = "Purchase Alarm Clock", cancel = true, allowAlarmClockPurchase = allowed)),
+                    policy,
+                )
+            }
+
+            // Wiring pin: Game.readResumeScreen must read disableRaceRetries and pass it through allowsResumedAlarmClockPurchase.
+            val read = game.substringAfter("private fun readResumeScreen(): ResumeScreen {").substringBefore("\n    }\n")
+            assertTrue(
+                read.contains("allowsResumedAlarmClockPurchase(") &&
+                    read.contains("disableRaceRetries = SettingsHelper.getBooleanSetting(\"racing\", \"disableRaceRetries\", false)") &&
+                    read.contains("alarmClockPolicy = SettingsHelper.getStringSetting(\"racing\", \"alarmClockPolicy\", \"Never\")") &&
+                    read.contains("allowAlarmClockPurchase = allowAlarmClockPurchase"),
+                "readResumeScreen must guard allowAlarmClockPurchase with disableRaceRetries via allowsResumedAlarmClockPurchase",
+            )
+        }
+
         private fun source(relative: String): String = File(kotlinRoot(), relative).readText().replace("\r\n", "\n")
 
         private fun kotlinRoot(): File {

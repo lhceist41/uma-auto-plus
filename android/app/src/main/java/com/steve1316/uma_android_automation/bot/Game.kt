@@ -336,6 +336,14 @@ class Game(
                 close()
             }
 
+        /**
+         * True when a resumed Purchase Alarm Clock dialog may be left for confirmation instead of
+         * cancelled: only when race retries are enabled and the user's Alarm Clock policy allows
+         * unconditional buying without race grade context.
+         */
+        internal fun allowsResumedAlarmClockPurchase(disableRaceRetries: Boolean, alarmClockPolicy: String): Boolean =
+            !disableRaceRetries && Racing.alarmClockPurchaseAllowed(alarmClockPolicy, grade = null, lostGoalRace = false)
+
         /** Consecutive looks at the Data Download prompt without finding OK before asking for it by hand; three outlast the opening animation, so it means a template mismatch. */
         internal const val DATA_DOWNLOAD_OK_MISS_LIMIT = 3
 
@@ -781,12 +789,10 @@ class Game(
         val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
         val grandConcertFrame = GrandConcert.isGrandConcert(scenario) && isMappedSurface(bitmap.width, bitmap.height)
         val allowAlarmClockPurchase =
-            !SettingsHelper.getBooleanSetting("racing", "disableRaceRetries", false) &&
-                Racing.alarmClockPurchaseAllowed(
-                    SettingsHelper.getStringSetting("racing", "alarmClockPolicy", "Never"),
-                    grade = null,
-                    lostGoalRace = false,
-                )
+            allowsResumedAlarmClockPurchase(
+                disableRaceRetries = SettingsHelper.getBooleanSetting("racing", "disableRaceRetries", false),
+                alarmClockPolicy = SettingsHelper.getStringSetting("racing", "alarmClockPolicy", "Never"),
+            )
         return ResumeScreen(
             dialogTitle = if (DialogUtils.check(imageUtils, sourceBitmap = bitmap)) DialogUtils.getTitle(imageUtils, bitmap, logOnMiss = false) else null,
             grandConcertDialog = grandConcertFrame && grandConcertLessonConfirmationPresent(sampler, bitmap.width, bitmap.height),
