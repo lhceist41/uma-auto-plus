@@ -1576,6 +1576,80 @@ class RacingRaceSelectionTest {
         assertEquals(1, rejectedRes.page.id)
         assertEquals(Racing.StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN, rejectedRes.tier)
 
+        // Case 3: Mid-search empty page stops scrolling down even when a preferred race sits beyond it.
+        // Page 0 = rejected enterable row, Page 1 = no enterable rows, Page 2 = matching Dirt Mile.
+        val midEmpty =
+            listOf(
+                Page(0, listOf(setOf(TrackSurface.TURF)), listOf(setOf(TrackDistance.LONG))),
+                Page(1, emptyList(), emptyList()),
+                Page(2, listOf(setOf(TrackSurface.DIRT)), listOf(setOf(TrackDistance.MILE))),
+            )
+        var midIdx = 0
+        var midDownCalls = 0
+        val midRes =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = midEmpty[0],
+                hasEnterableRows = { it.surfaces.isNotEmpty() },
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Dirt",
+                        allowOffSurfaceFallback = { false },
+                        rowDistances = p.distances,
+                        preferredDistances = setOf(TrackDistance.MILE),
+                        allowDistanceFallback = false,
+                    )
+                },
+                scrollDown = {
+                    midDownCalls++
+                    if (midIdx + 1 < midEmpty.size) midEmpty[++midIdx] else midEmpty[midIdx]
+                },
+                scrollUp = { if (midIdx > 0) midEmpty[--midIdx] else midEmpty[midIdx] },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(1, midDownCalls, "Mid-search page with no enterable rows must stop scrolling down before Page 2")
+        assertEquals(1, midRes.page.id, "Must stop on empty Page 1 and never advance to Page 2")
+        assertEquals(Racing.StandardRacingSurfaceTier.NONE, midRes.tier)
+
+        // Case 4: Mid-search empty page after a fallback Page 0 stops before Page 2 and scrolls back to Page 0.
+        val midEmptyWithFallback =
+            listOf(
+                Page(0, listOf(setOf(TrackSurface.TURF)), listOf(setOf(TrackDistance.MILE))),
+                Page(1, emptyList(), emptyList()),
+                Page(2, listOf(setOf(TrackSurface.DIRT)), listOf(setOf(TrackDistance.MILE))),
+            )
+        var fbIdx = 0
+        var fbDownCalls = 0
+        var fbUpCalls = 0
+        val fbRes =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = midEmptyWithFallback[0],
+                hasEnterableRows = { it.surfaces.isNotEmpty() },
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Dirt",
+                        allowOffSurfaceFallback = { true },
+                        rowDistances = p.distances,
+                        preferredDistances = setOf(TrackDistance.MILE),
+                        allowDistanceFallback = false,
+                    )
+                },
+                scrollDown = {
+                    fbDownCalls++
+                    if (fbIdx + 1 < midEmptyWithFallback.size) midEmptyWithFallback[++fbIdx] else midEmptyWithFallback[fbIdx]
+                },
+                scrollUp = {
+                    fbUpCalls++
+                    if (fbIdx > 0) midEmptyWithFallback[--fbIdx] else midEmptyWithFallback[fbIdx]
+                },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(1, fbDownCalls, "Must stop downward scroll on empty Page 1 instead of continuing to Page 2")
+        assertEquals(1, fbUpCalls, "Must scroll back up from empty Page 1 to fallback Page 0")
+        assertEquals(0, fbRes.page.id)
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, fbRes.tier)
+
         // Wiring pin: processStandardRacing gates the search on initialEnterable.isNotEmpty() and passes hasEnterableRows.
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         var racingSource: String? = null
