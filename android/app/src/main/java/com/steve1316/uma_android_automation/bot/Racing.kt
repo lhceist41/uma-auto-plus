@@ -341,9 +341,16 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
     internal enum class LookupTier { NONE, EXACT, FUZZY }
 
-    /** Ranked surface usability of a standard-racing list page for [searchStandardRacingPagesForSurface]. */
+    /**
+     * Ranked preference usability of a standard-racing list page for [searchStandardRacingPagesForSurface].
+     * Surface fallback ([FALLBACK_B_PLUS], which guarantees B+ surface aptitude on a preferred distance)
+     * ranks above distance fallback ([FALLBACK_DISTANCE], which relaxes the distance lock on a required
+     * race without an aptitude guard), which ranks above relaxing both ([FALLBACK_SURFACE_AND_DISTANCE]).
+     */
     internal enum class StandardRacingSurfaceTier {
         NONE,
+        FALLBACK_SURFACE_AND_DISTANCE,
+        FALLBACK_DISTANCE,
         FALLBACK_B_PLUS,
         PREFERRED_OR_UNKNOWN,
     }
@@ -857,88 +864,28 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             return if (allowFallback) rowDistances.indices.toList() else emptyList()
         }
 
-        /**
-         * Classifies a standard-racing page against [surfacePreference] and optional [preferredDistances].
-         * When [requireGoalGrade] is true, only rows matching [rowMeetsGoalGrade] qualify so a non-goal
-         * preferred-surface row or an off-surface goal row with aptitude below B cannot satisfy the page.
-         */
-        internal fun classifyStandardRacingSurfacePage(
+        private fun evaluateStandardRacingPreferences(
             rowSurfaces: List<Set<TrackSurface>>,
             surfacePreference: String,
-            rowMeetsGoalGrade: List<Boolean> = emptyList(),
-            requireGoalGrade: Boolean = false,
-            allowOffSurfaceFallback: (Set<TrackSurface>) -> Boolean = { true },
-            rowDistances: List<Set<TrackDistance>> = emptyList(),
-            preferredDistances: Set<TrackDistance> = emptySet(),
-            allowDistanceFallback: Boolean = true,
-        ): StandardRacingSurfaceTier {
-            if (rowSurfaces.isEmpty()) return StandardRacingSurfaceTier.NONE
+            rowMeetsGoalGrade: List<Boolean>,
+            requireGoalGrade: Boolean,
+            allowOffSurfaceFallback: (Set<TrackSurface>) -> Boolean,
+            rowDistances: List<Set<TrackDistance>>,
+            preferredDistances: Set<TrackDistance>,
+            allowDistanceFallback: Boolean,
+        ): Pair<StandardRacingSurfaceTier, List<Int>> {
+            if (rowSurfaces.isEmpty()) return StandardRacingSurfaceTier.NONE to emptyList()
             val pool =
                 if (requireGoalGrade) {
-                    if (rowMeetsGoalGrade.size != rowSurfaces.size) return StandardRacingSurfaceTier.NONE
+                    if (rowMeetsGoalGrade.size != rowSurfaces.size) return StandardRacingSurfaceTier.NONE to emptyList()
                     rowSurfaces.indices.filter { rowMeetsGoalGrade[it] }
                 } else {
                     rowSurfaces.indices.toList()
                 }
-            if (pool.isEmpty()) return StandardRacingSurfaceTier.NONE
+            if (pool.isEmpty()) return StandardRacingSurfaceTier.NONE to emptyList()
             val restrictiveSurf = isRestrictiveSurfacePreference(surfacePreference)
             val restrictiveDist = isRestrictiveDistancePreference(preferredDistances) && rowDistances.size == rowSurfaces.size
-            if (!restrictiveSurf && !restrictiveDist) return StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN
-
-            fun surfacePreferred(idx: Int): Boolean {
-                if (!restrictiveSurf) return true
-                val surfaces = rowSurfaces[idx]
-                return surfaces.isEmpty() || surfaces.any { matchesPreferredSurface(surfacePreference, it) }
-            }
-
-            fun surfaceUsable(idx: Int): Boolean = surfacePreferred(idx) || allowOffSurfaceFallback(rowSurfaces[idx])
-
-            fun distancePreferred(idx: Int): Boolean {
-                if (!restrictiveDist) return true
-                val distances = rowDistances[idx]
-                return distances.isEmpty() || distances.any { it in preferredDistances }
-            }
-
-            fun distanceUsable(idx: Int): Boolean = distancePreferred(idx) || allowDistanceFallback
-
-            if (pool.any { surfacePreferred(it) && distancePreferred(it) }) {
-                return StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN
-            }
-            if (pool.any { surfaceUsable(it) && distanceUsable(it) }) {
-                return StandardRacingSurfaceTier.FALLBACK_B_PLUS
-            }
-            return StandardRacingSurfaceTier.NONE
-        }
-
-        /**
-         * Filters candidate row indices in standard racing against [surfacePreference] and
-         * [preferredDistances] using the same goal-grade pool and two-tier (preferred, then usable
-         * fallback) predicate as [classifyStandardRacingSurfacePage]. Keeping page ranking and row
-         * selection on one joint predicate guarantees every page kept by
-         * [searchStandardRacingPagesForSurface] yields at least one enterable row.
-         */
-        internal fun selectStandardRacingPreferenceIndices(
-            rowSurfaces: List<Set<TrackSurface>>,
-            surfacePreference: String,
-            rowMeetsGoalGrade: List<Boolean> = emptyList(),
-            requireGoalGrade: Boolean = false,
-            allowOffSurfaceFallback: (Set<TrackSurface>) -> Boolean = { true },
-            rowDistances: List<Set<TrackDistance>> = emptyList(),
-            preferredDistances: Set<TrackDistance> = emptySet(),
-            allowDistanceFallback: Boolean = true,
-        ): List<Int> {
-            if (rowSurfaces.isEmpty()) return emptyList()
-            val pool =
-                if (requireGoalGrade) {
-                    if (rowMeetsGoalGrade.size != rowSurfaces.size) return emptyList()
-                    rowSurfaces.indices.filter { rowMeetsGoalGrade[it] }
-                } else {
-                    rowSurfaces.indices.toList()
-                }
-            if (pool.isEmpty()) return emptyList()
-            val restrictiveSurf = isRestrictiveSurfacePreference(surfacePreference)
-            val restrictiveDist = isRestrictiveDistancePreference(preferredDistances) && rowDistances.size == rowSurfaces.size
-            if (!restrictiveSurf && !restrictiveDist) return pool
+            if (!restrictiveSurf && !restrictiveDist) return StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN to pool
 
             fun surfacePreferred(idx: Int): Boolean {
                 if (!restrictiveSurf) return true
@@ -957,9 +904,73 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             fun distanceUsable(idx: Int): Boolean = distancePreferred(idx) || allowDistanceFallback
 
             val preferred = pool.filter { surfacePreferred(it) && distancePreferred(it) }
-            if (preferred.isNotEmpty()) return preferred
-            return pool.filter { surfaceUsable(it) && distanceUsable(it) }
+            if (preferred.isNotEmpty()) return StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN to preferred
+
+            val surfaceFallbackOnly = pool.filter { surfaceUsable(it) && distancePreferred(it) }
+            if (surfaceFallbackOnly.isNotEmpty()) return StandardRacingSurfaceTier.FALLBACK_B_PLUS to surfaceFallbackOnly
+
+            val distanceFallbackOnly = pool.filter { surfacePreferred(it) && distanceUsable(it) }
+            if (distanceFallbackOnly.isNotEmpty()) return StandardRacingSurfaceTier.FALLBACK_DISTANCE to distanceFallbackOnly
+
+            val bothFallbacks = pool.filter { surfaceUsable(it) && distanceUsable(it) }
+            if (bothFallbacks.isNotEmpty()) return StandardRacingSurfaceTier.FALLBACK_SURFACE_AND_DISTANCE to bothFallbacks
+
+            return StandardRacingSurfaceTier.NONE to emptyList()
         }
+
+        /**
+         * Classifies a standard-racing page against [surfacePreference] and optional [preferredDistances].
+         * When [requireGoalGrade] is true, only rows matching [rowMeetsGoalGrade] qualify so a non-goal
+         * preferred-surface row or an off-surface goal row with aptitude below B cannot satisfy the page.
+         */
+        internal fun classifyStandardRacingSurfacePage(
+            rowSurfaces: List<Set<TrackSurface>>,
+            surfacePreference: String,
+            rowMeetsGoalGrade: List<Boolean> = emptyList(),
+            requireGoalGrade: Boolean = false,
+            allowOffSurfaceFallback: (Set<TrackSurface>) -> Boolean = { true },
+            rowDistances: List<Set<TrackDistance>> = emptyList(),
+            preferredDistances: Set<TrackDistance> = emptySet(),
+            allowDistanceFallback: Boolean = true,
+        ): StandardRacingSurfaceTier =
+            evaluateStandardRacingPreferences(
+                rowSurfaces = rowSurfaces,
+                surfacePreference = surfacePreference,
+                rowMeetsGoalGrade = rowMeetsGoalGrade,
+                requireGoalGrade = requireGoalGrade,
+                allowOffSurfaceFallback = allowOffSurfaceFallback,
+                rowDistances = rowDistances,
+                preferredDistances = preferredDistances,
+                allowDistanceFallback = allowDistanceFallback,
+            ).first
+
+        /**
+         * Filters candidate row indices in standard racing against [surfacePreference] and
+         * [preferredDistances] using the same goal-grade pool and tiered preference cascade as
+         * [classifyStandardRacingSurfacePage]. Keeping page ranking and row selection on one joint
+         * evaluator guarantees every page kept by [searchStandardRacingPagesForSurface] yields at
+         * least one enterable row.
+         */
+        internal fun selectStandardRacingPreferenceIndices(
+            rowSurfaces: List<Set<TrackSurface>>,
+            surfacePreference: String,
+            rowMeetsGoalGrade: List<Boolean> = emptyList(),
+            requireGoalGrade: Boolean = false,
+            allowOffSurfaceFallback: (Set<TrackSurface>) -> Boolean = { true },
+            rowDistances: List<Set<TrackDistance>> = emptyList(),
+            preferredDistances: Set<TrackDistance> = emptySet(),
+            allowDistanceFallback: Boolean = true,
+        ): List<Int> =
+            evaluateStandardRacingPreferences(
+                rowSurfaces = rowSurfaces,
+                surfacePreference = surfacePreference,
+                rowMeetsGoalGrade = rowMeetsGoalGrade,
+                requireGoalGrade = requireGoalGrade,
+                allowOffSurfaceFallback = allowOffSurfaceFallback,
+                rowDistances = rowDistances,
+                preferredDistances = preferredDistances,
+                allowDistanceFallback = allowDistanceFallback,
+            ).second
 
         /**
          * True when standard racing should scroll past the current page looking for [surfacePreference].

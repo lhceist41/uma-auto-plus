@@ -1342,7 +1342,7 @@ class RacingRaceSelectionTest {
                 preferredDistances = shortOnly,
                 allowDistanceFallback = true,
             )
-        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, goalTier)
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_DISTANCE, goalTier)
         assertEquals(listOf(0), goalIndices, "G1 Medium goal race must be kept instead of non-goal OP Short")
 
         // On a voluntary race with preferredTerrain = Turf and preferredDistances = Short,
@@ -1452,6 +1452,56 @@ class RacingRaceSelectionTest {
         val standardBody = requireNotNull(racingSource).substringAfter("private fun processStandardRacing(").substringBefore("private fun processGrandConcertForcedFanRace(")
         assertTrue(standardBody.contains("if ((restrictiveSurface || restrictiveDistance) && initialEnterable.isNotEmpty())"))
         assertTrue(standardBody.contains("hasEnterableRows = { (_, rowRaces) -> rowRaces.isNotEmpty() }"))
+    }
+
+    @Test
+    @DisplayName("surface and distance fallbacks occupy distinct tiers so neither masks the other")
+    fun surfaceAndDistanceFallbacksHaveDistinctTiers() {
+        val mileOnly = setOf(TrackDistance.MILE)
+        val tierBPlus =
+            Racing.classifyStandardRacingSurfacePage(
+                rowSurfaces = listOf(setOf(TrackSurface.DIRT)),
+                surfacePreference = "Turf",
+                allowOffSurfaceFallback = { true },
+                rowDistances = listOf(setOf(TrackDistance.MILE)),
+                preferredDistances = mileOnly,
+                allowDistanceFallback = true,
+            )
+        val tierDistance =
+            Racing.classifyStandardRacingSurfacePage(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF)),
+                surfacePreference = "Turf",
+                allowOffSurfaceFallback = { true },
+                rowDistances = listOf(setOf(TrackDistance.LONG)),
+                preferredDistances = mileOnly,
+                allowDistanceFallback = true,
+            )
+        val tierBoth =
+            Racing.classifyStandardRacingSurfacePage(
+                rowSurfaces = listOf(setOf(TrackSurface.DIRT)),
+                surfacePreference = "Turf",
+                allowOffSurfaceFallback = { true },
+                rowDistances = listOf(setOf(TrackDistance.LONG)),
+                preferredDistances = mileOnly,
+                allowDistanceFallback = true,
+            )
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, tierBPlus)
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_DISTANCE, tierDistance)
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_SURFACE_AND_DISTANCE, tierBoth)
+        assertTrue(tierBPlus.ordinal > tierDistance.ordinal, "B+ off-surface at preferred distance outranks unguarded off-distance")
+        assertTrue(tierDistance.ordinal > tierBoth.ordinal, "single-axis fallback outranks dual fallback")
+
+        // When both appear on one page, row selection keeps only the higher tier (B+ off-surface at preferred distance).
+        val chosen =
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT), setOf(TrackSurface.DIRT)),
+                surfacePreference = "Turf",
+                allowOffSurfaceFallback = { true },
+                rowDistances = listOf(setOf(TrackDistance.LONG), setOf(TrackDistance.MILE), setOf(TrackDistance.LONG)),
+                preferredDistances = mileOnly,
+                allowDistanceFallback = true,
+            )
+        assertEquals(listOf(1), chosen, "FALLBACK_B_PLUS row must win over FALLBACK_DISTANCE and FALLBACK_SURFACE_AND_DISTANCE rows")
     }
 
     @Test
