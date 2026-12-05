@@ -1,6 +1,8 @@
 package com.steve1316.uma_android_automation.bot
 
 import com.steve1316.uma_android_automation.types.RaceGrade
+import net.ricecode.similarity.JaroWinklerStrategy
+import net.ricecode.similarity.StringSimilarityServiceImpl
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -56,6 +58,7 @@ class TrainingEventSpecialSelectionTest {
 
     private val shippedCharacters: JSONObject by lazy { loadShipped("characters.json") }
     private val shippedSupports: JSONObject by lazy { loadShipped("supports.json") }
+    private val shippedScenarios: JSONObject by lazy { loadShipped("scenarios.json") }
 
     /** Selects against the real shipped data. [visibleOptionCount] is the on-screen option row count. */
     private fun selectShipped(
@@ -1145,5 +1148,98 @@ class TrainingEventSpecialSelectionTest {
             assertEquals(1, parsed[TrainingEvent.canonicalSupportEventOverrideKey("Ancestors & Guides|A New Horizon")])
             assertEquals(2, parsed[TrainingEvent.canonicalSupportEventOverrideKey("Progenitors and Guides|Guided Path")])
         }
+
+        @Test
+        fun `multi-line trigger-subtitled support keys score 1_0 on perfect OCR read without introducing ambiguity`() {
+            val similarity = StringSimilarityServiceImpl(JaroWinklerStrategy())
+            val multiLineSupportKeys = mutableListOf<Pair<String, String>>()
+            for (supportName in shippedSupports.keys()) {
+                val events = shippedSupports.getJSONObject(supportName)
+                for (eventKey in events.keys()) {
+                    if (eventKey.contains('\n')) {
+                        multiLineSupportKeys.add(supportName to eventKey)
+                    }
+                }
+            }
+            assertTrue(multiLineSupportKeys.isNotEmpty(), "expected multi-line trigger keys in supports.json")
+
+            var controlBelowFloorCount = 0
+            for ((supportName, eventKey) in multiLineSupportKeys) {
+                val firstLine = TrainingEventRecognizer.firstTitleLine(eventKey)
+                val processedOcr = TrainingEventRecognizer.cleanTitle(firstLine)
+                val fullOnlyControl = similarity.score(processedOcr, TrainingEventRecognizer.cleanTitle(eventKey))
+                if (fullOnlyControl < 0.9) controlBelowFloorCount++
+                val scored = TrainingEventRecognizer.scoreEventTitle(processedOcr, eventKey, similarity)
+                assertEquals(
+                    1.0,
+                    scored,
+                    1e-9,
+                    "perfect OCR read of $supportName / ${readable(eventKey)} must score 1.0 (full-key control was $fullOnlyControl)",
+                )
+            }
+            assertTrue(
+                controlBelowFloorCount >= 20,
+                "control check: expected at least 20 multi-line support keys to fall below 0.9 under full-key-only scoring, got $controlBelowFloorCount",
+            )
+
+            // Verify zero new ambiguity across all three data files when first-line titles are also scored:
+            // no multi-line support key's cleaned first line may collide with any other distinct event key
+            // in supports.json, characters.json, or scenarios.json.
+            val allFullKeysByCleaned = mutableMapOf<String, MutableSet<String>>()
+            val allFirstLineKeysByCleaned = mutableMapOf<String, MutableSet<String>>()
+            fun indexCatalog(fileLabel: String, root: JSONObject) {
+                for (owner in root.keys()) {
+                    val events = root.getJSONObject(owner)
+                    for (eventKey in events.keys()) {
+                        val id = "$fileLabel:$owner:${readable(eventKey)}"
+                        allFullKeysByCleaned.getOrPut(TrainingEventRecognizer.cleanTitle(eventKey)) { mutableSetOf() }.add(id)
+                        val firstCleaned = TrainingEventRecognizer.cleanTitle(TrainingEventRecognizer.firstTitleLine(eventKey))
+                        allFirstLineKeysByCleaned.getOrPut(firstCleaned) { mutableSetOf() }.add(id)
+                    }
+                }
+            }
+            indexCatalog("supports", shippedSupports)
+            indexCatalog("characters", shippedCharacters)
+            indexCatalog("scenarios", shippedScenarios)
+
+            val supportCollisions = mutableListOf<String>()
+            for ((supportName, eventKey) in multiLineSupportKeys) {
+                val selfId = "supports:$supportName:${readable(eventKey)}"
+                val fullCleaned = TrainingEventRecognizer.cleanTitle(eventKey)
+                val firstCleaned = TrainingEventRecognizer.cleanTitle(TrainingEventRecognizer.firstTitleLine(eventKey))
+                if (firstCleaned == fullCleaned) continue
+                val colliding =
+                    (allFullKeysByCleaned[firstCleaned].orEmpty() + allFirstLineKeysByCleaned[firstCleaned].orEmpty())
+                        .filter { it != selfId }
+                if (colliding.isNotEmpty()) {
+                    supportCollisions.add("$selfId collides with $colliding")
+                }
+            }
+            assertEquals(emptyList<String>(), supportCollisions, "first-line scoring must not create any new collision")
+
+            // Also confirm findMostSimilarString wires all three catalogs through scoreEventTitle.
+            val recognizerSource =
+                loadRepoFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/TrainingEventRecognizer.kt")
+            val findBody =
+                recognizerSource
+                    .substringAfter("fun findMostSimilarString(")
+                    .substringBefore("private fun logSpecialSelectionVerdict(")
+            assertEquals(
+                3,
+                Regex("scoreEventTitle\\(processedResult, eventName, stringSimilarityService\\)").findAll(findBody).count(),
+                "scenario, character, and support loops in findMostSimilarString must all score via scoreEventTitle",
+            )
+        }
+    }
+
+    private fun loadRepoFile(relativePath: String): String {
+        val workingDir = System.getProperty("user.dir") ?: "."
+        var dir: File? = File(workingDir)
+        repeat(6) {
+            val candidate = File(dir, relativePath)
+            if (candidate.isFile) return candidate.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        throw AssertionError("$relativePath not found from $workingDir")
     }
 }

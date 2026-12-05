@@ -225,12 +225,30 @@ class TrainingEventRecognizer(private val game: Game, private val imageUtils: Cu
             return GRADE_VARIANT_TOKENS.firstOrNull { firstLine.endsWith(it) }
         }
 
-        private fun firstTitleLine(eventName: String): String =
+        internal fun firstTitleLine(eventName: String): String =
             eventName
                 .replace(PROGRESSION_SYMBOL_REGEX, "")
                 .lineSequence()
                 .firstOrNull { it.isNotBlank() }
                 ?.trim() ?: ""
+
+        /**
+         * Scores [processedOcrTitle] against [eventName], taking the higher of the full cleaned key and
+         * its cleaned first line. Keys exported with a trigger subtitle ("\nAfter first training") would
+         * otherwise cap below the 0.9 match floor even on a perfect OCR read of the on-screen title.
+         */
+        internal fun scoreEventTitle(
+            processedOcrTitle: String,
+            eventName: String,
+            similarity: StringSimilarityServiceImpl = specialSelectionSimilarityService,
+        ): Double {
+            val fullCleaned = cleanTitle(eventName)
+            val fullScore = similarity.score(processedOcrTitle, fullCleaned)
+            if (!eventName.contains('\n') && !eventName.contains('\r')) return fullScore
+            val firstLineCleaned = cleanTitle(firstTitleLine(eventName))
+            if (firstLineCleaned.isEmpty() || firstLineCleaned == fullCleaned) return fullScore
+            return maxOf(fullScore, similarity.score(processedOcrTitle, firstLineCleaned))
+        }
 
         /**
          * FINALE and EX read as G1, DEBUT and MAIDEN as Pre/OP. An unknown grade defaults to G1: graded copies differ
@@ -540,7 +558,7 @@ class TrainingEventRecognizer(private val game: Game, private val imageUtils: Cu
 
                 // Calculate similarity score between standardized OCR result and known event name.
                 val cleanedEventName = cleanTitle(eventName)
-                val score = stringSimilarityService.score(processedResult, cleanedEventName)
+                val score = scoreEventTitle(processedResult, eventName, stringSimilarityService)
                 if (!hideComparisonResults) {
                     MessageLog.i(
                         TAG,
@@ -586,7 +604,7 @@ class TrainingEventRecognizer(private val game: Game, private val imageUtils: Cu
 
                 // Calculate similarity score between standardized OCR result and known event name.
                 val cleanedEventName = cleanTitle(eventName)
-                val score = stringSimilarityService.score(processedResult, cleanedEventName)
+                val score = scoreEventTitle(processedResult, eventName, stringSimilarityService)
                 if (!hideComparisonResults) {
                     MessageLog.i(TAG, "[CHARACTER] $characterKey \"${processedResult}\" vs. \"${cleanedEventName}\" (from \"${eventName}\") confidence: ${game.decimalFormat.format(score)}")
                 }
@@ -620,7 +638,7 @@ class TrainingEventRecognizer(private val game: Game, private val imageUtils: Cu
 
                 // Calculate similarity score between standardized OCR result and known event name.
                 val cleanedEventName = cleanTitle(eventName)
-                val score = stringSimilarityService.score(processedResult, cleanedEventName)
+                val score = scoreEventTitle(processedResult, eventName, stringSimilarityService)
                 if (!hideComparisonResults) {
                     MessageLog.i(TAG, "[SUPPORT] $supportName \"${processedResult}\" vs. \"${cleanedEventName}\" (from \"${eventName}\") confidence: $score")
                 }
