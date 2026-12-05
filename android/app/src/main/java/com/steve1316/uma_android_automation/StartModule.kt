@@ -2178,7 +2178,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
 
         return try {
             noteStopByPlayer(navigator.navigate(reuseLastLaunchSetup, finalizeToHome, previousCareerComplete = previousCareerComplete, coldStartOnHome = coldStartOnHome, careerInFlight = careerInFlight))
-                .copy(careerResumed = navigator.careerResumed)
+                .copy(careerResumed = navigator.careerResumed, careerStartTapped = navigator.careerStartTapped)
                 .let { stopAfterErrorWords(it, BotService.isRunning, lastRunPostedException) }
         } catch (e: InterruptedException) {
             // Clear the interrupt flag so queue teardown (log saving, events) is not poisoned.
@@ -2221,7 +2221,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         recommendedAction = "If this was not a manual Stop, check the logs around the interrupt; the navigation did not actually time out.",
                     )
             }
-            noteStopByPlayer(result).copy(careerResumed = navigator.careerResumed)
+            noteStopByPlayer(result).copy(careerResumed = navigator.careerResumed, careerStartTapped = navigator.careerStartTapped)
         } finally {
             navDone.set(true)
             deadlineThread.interrupt()

@@ -83,7 +83,7 @@ class PlayerStopDuringLaunchTest {
         @Test
         fun `both ways out of the navigation read the player's stop`() {
             assertTrue(wrapper.contains("noteStopByPlayer(navigator.navigate("), "a navigation that returned")
-            assertTrue(wrapper.contains("noteStopByPlayer(result).copy(careerResumed = navigator.careerResumed)"), "an interrupted one")
+            assertTrue(wrapper.contains("noteStopByPlayer(result).copy(careerResumed = navigator.careerResumed, careerStartTapped = navigator.careerStartTapped)"), "an interrupted one")
         }
 
         @Test

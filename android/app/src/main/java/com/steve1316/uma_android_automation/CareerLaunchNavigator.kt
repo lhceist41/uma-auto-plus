@@ -469,6 +469,8 @@ data class NavigationResult(
     val reasonRotation: Boolean = false,
     /** True when the navigation clicked Resume on Continue Career: a career occupies the game's slot. */
     val careerResumed: Boolean = false,
+    /** True when the navigation tapped Start Career or reached a post-start launch screen, even if it later failed or was interrupted. */
+    val careerStartTapped: Boolean = false,
     /** True when the navigation started a new career itself rather than resuming one. */
     val careerLaunched: Boolean = false,
     /** True when that career started after this navigation picked the run's scenario at Scenario Select, which proves its scenario. */

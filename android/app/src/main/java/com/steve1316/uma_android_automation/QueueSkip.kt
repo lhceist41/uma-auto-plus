@@ -11,7 +11,9 @@ internal val CAREER_SETUP_SCREENS: Set<String> = setOf("SCENARIO_SELECT", "TRAIN
 
 /** A failed launch navigation that stopped on a career setup screen leaves no career in the slot, whatever the queue expected. */
 internal fun navigationLeftCareer(careerExpected: Boolean, nav: NavigationResult): Boolean =
-    careerExpected && nav.lastDetectedState !in CAREER_SETUP_SCREENS && nav.reasonKey !in FINAL_CONFIRMATION_REFUSAL_KEYS
+    (careerExpected || nav.careerStartTapped) &&
+        nav.lastDetectedState !in CAREER_SETUP_SCREENS &&
+        nav.reasonKey !in FINAL_CONFIRMATION_REFUSAL_KEYS
 
 internal enum class UnplayableRunStep {
     SKIP,

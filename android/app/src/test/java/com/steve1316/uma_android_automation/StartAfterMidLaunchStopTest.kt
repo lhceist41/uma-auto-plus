@@ -175,6 +175,16 @@ class StartAfterMidLaunchStopTest {
         }
 
         @Test
+        fun `a failed outer navigation after Start Career was tapped reports a career left in the slot`() {
+            for (state in listOf("UNKNOWN", "TAP_TO_CONTINUE", "QUICK_MODE_PROMPT", "WEDGED", "INTERRUPTED")) {
+                val tapped = NavigationResult(success = false, lastDetectedState = state, careerStartTapped = true)
+                val untapped = NavigationResult(success = false, lastDetectedState = state, careerStartTapped = false)
+                assertTrue(navigationLeftCareer(careerExpected = false, nav = tapped), "$state after Start Career tap leaves a career in flight")
+                assertFalse(navigationLeftCareer(careerExpected = false, nav = untapped), "$state before Start Career tap leaves no career in flight")
+            }
+        }
+
+        @Test
         fun `both launch-failure halts read the failed screen before claiming a career`() {
             assertTrue(startModule.contains("queueHaltCareerInFlight = navigationLeftCareer(resumeReEntersCareer || navResult.careerResumed, navResult)"), "cold start")
             assertTrue(startModule.contains("queueHaltCareerInFlight = navigationLeftCareer(careerInSlot || navResult.careerResumed, navResult)"), "between runs")

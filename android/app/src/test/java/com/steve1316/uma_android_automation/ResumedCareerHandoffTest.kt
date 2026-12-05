@@ -95,13 +95,20 @@ class ResumedCareerHandoffTest {
         }
 
         @Test
-        fun `every navigation result carries the resume, interrupted ones included`() {
+        fun `every navigation result carries the resume and careerStartTapped latches, interrupted ones included`() {
             val wrapper = block(startModule, "private fun navigateWithDeadline(", "/** Logs a failed [NavigationResult]")
             assertEquals(1, Regex("""navigator\.navigate\(""").findAll(wrapper).count())
-            assertEquals(2, Regex("""\.copy\(careerResumed = navigator\.careerResumed\)""").findAll(wrapper).count(), "the normal return and the interrupted results")
+            assertEquals(
+                2,
+                Regex("""\.copy\(careerResumed = navigator\.careerResumed, careerStartTapped = navigator\.careerStartTapped\)""").findAll(wrapper).count(),
+                "the normal return and the interrupted results must both carry careerResumed and careerStartTapped",
+            )
             val interrupted = wrapper.substring(wrapper.indexOf("} catch (e: InterruptedException) {"), wrapper.indexOf("} finally {"))
             assertTrue(interrupted.contains("            val result = when {\n"), "every branch of the interrupt result is one value")
-            assertTrue(interrupted.trimEnd().endsWith("\n            noteStopByPlayer(result).copy(careerResumed = navigator.careerResumed)"), "the returned interrupt result carries the resume")
+            assertTrue(
+                interrupted.trimEnd().endsWith("\n            noteStopByPlayer(result).copy(careerResumed = navigator.careerResumed, careerStartTapped = navigator.careerStartTapped)"),
+                "the returned interrupt result carries both careerResumed and careerStartTapped",
+            )
             assertEquals(3, Regex("NavigationResult\\(|stoppedNavigation\\(\\)").findAll(interrupted).count())
         }
     }
