@@ -1316,8 +1316,20 @@ class RacingRaceSelectionTest {
                 .substringAfter("if (maxCount == 1) {")
                 .substringBefore("// Select each anchor row directly:")
         assertTrue(singleRowBlock.contains("sharedGradeAndFans("), "maxCount == 1 path must resolve grade and fans via sharedGradeAndFans")
-        assertTrue(singleRowBlock.contains("lastRaceGrade ="), "maxCount == 1 path must record lastRaceGrade before tapping")
-        assertTrue(singleRowBlock.contains("lastRaceFans ="), "maxCount == 1 path must record lastRaceFans before tapping")
+        val noGoalSplit = "            } else {\n                if (hasTrophyRequirement) {"
+        assertTrue(singleRowBlock.contains(noGoalSplit), "maxCount == 1 must keep separate goal-grade and no-goal branches")
+        val goalBranch = singleRowBlock.substringAfter("if (minimumGrade != null) {").substringBefore(noGoalSplit)
+        val noGoalBranch = singleRowBlock.substringAfter(noGoalSplit)
+        assertTrue(goalBranch.contains("lastRaceGrade = selectedGrade"), "goal-grade single-row branch must record lastRaceGrade")
+        assertTrue(goalBranch.contains("lastRaceFans = selectedFans ?: 0"), "goal-grade single-row branch must record lastRaceFans")
+        assertTrue(noGoalBranch.contains("lastRaceGrade = selectedGrade"), "no-goal single-row branch must record lastRaceGrade")
+        assertTrue(noGoalBranch.contains("lastRaceFans = selectedFans ?: 0"), "no-goal single-row branch must record lastRaceFans")
+        assertTrue(
+            noGoalBranch.contains("stageRaceLine(plainRaceNames(raceDataList), selectedGrade, selectedFans ?: 0, requirementReason())"),
+            "no-goal single-row branch must stage resolved race grade and fans",
+        )
+        assertEquals(2, Regex("lastRaceGrade = selectedGrade").findAll(singleRowBlock).count(), "both single-row branches must set lastRaceGrade")
+        assertEquals(2, Regex("lastRaceFans = selectedFans \\?: 0").findAll(singleRowBlock).count(), "both single-row branches must set lastRaceFans")
         assertFalse(
             singleRowBlock.contains("stageRaceLine(null, null, 0,"),
             "maxCount == 1 path must stage the resolved race grade and fans instead of dropping them to null/0",
