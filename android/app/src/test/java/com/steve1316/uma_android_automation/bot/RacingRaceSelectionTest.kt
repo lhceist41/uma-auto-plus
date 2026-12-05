@@ -1595,6 +1595,88 @@ class RacingRaceSelectionTest {
     }
 
     @Test
+    @DisplayName("surface page search retries a failed upward swipe once before giving up")
+    fun standardRacingSurfacePageSearchRetriesFailedScrollUpOnce() {
+        data class FakePage(val id: Int, val surfaces: List<Set<TrackSurface>>)
+
+        val pages = listOf(FakePage(0, listOf(setOf(TrackSurface.TURF))), FakePage(1, emptyList()))
+
+        // Case 1: first scrollUp returns null (dropped swipe), retry succeeds -> recovers page 0.
+        var idx = 0
+        var upCalls = 0
+        val recoveredNull =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = pages[0],
+                hasEnterableRows = { it.surfaces.isNotEmpty() },
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Dirt",
+                        allowOffSurfaceFallback = { true },
+                    )
+                },
+                scrollDown = { if (idx + 1 < pages.size) pages[++idx] else pages[idx] },
+                scrollUp = {
+                    upCalls++
+                    if (upCalls == 1) null else pages[--idx]
+                },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(0, recoveredNull.page.id, "A single dropped upward swipe must retry once and recover page 0")
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, recoveredNull.tier)
+        assertEquals(2, upCalls)
+
+        // Case 2: first scrollUp returns samePage (unmoved swipe), retry succeeds -> recovers page 0.
+        idx = 0
+        upCalls = 0
+        val recoveredNoOp =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = pages[0],
+                hasEnterableRows = { it.surfaces.isNotEmpty() },
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Dirt",
+                        allowOffSurfaceFallback = { true },
+                    )
+                },
+                scrollDown = { if (idx + 1 < pages.size) pages[++idx] else pages[idx] },
+                scrollUp = {
+                    upCalls++
+                    if (upCalls == 1) pages[idx] else pages[--idx]
+                },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(0, recoveredNoOp.page.id, "A single unmoved upward swipe must retry once and recover page 0")
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, recoveredNoOp.tier)
+        assertEquals(2, upCalls)
+
+        // Case 3: two consecutive failed upward swipes stop cleanly after the single retry.
+        idx = 0
+        upCalls = 0
+        val stuckUp =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = pages[0],
+                hasEnterableRows = { it.surfaces.isNotEmpty() },
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Dirt",
+                        allowOffSurfaceFallback = { true },
+                    )
+                },
+                scrollDown = { if (idx + 1 < pages.size) pages[++idx] else pages[idx] },
+                scrollUp = {
+                    upCalls++
+                    null
+                },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(1, stuckUp.page.id)
+        assertEquals(2, upCalls, "Must stop after retrying one consecutive failed upward swipe")
+    }
+
+    @Test
     @DisplayName("standard racing preferred-terrain filter preserves B+ off-surface graded-goal race over preferred-surface non-goal race")
     fun standardRacingSurfaceFilterPreservesOffSurfaceGoalGradeRace() {
         // Row 0 is a Turf G1 (meets goal), Row 1 is a Dirt OP (does not meet goal).

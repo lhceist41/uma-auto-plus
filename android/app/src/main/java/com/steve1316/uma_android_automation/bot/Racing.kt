@@ -1050,14 +1050,22 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 }
             }
             if (bestTier.ordinal > currentTier.ordinal && scrollsDown > bestStep) {
-                // Allow one extra upward swipe to absorb slight swipe-offset drift on real lists.
-                val maxUpAttempts = (scrollsDown - bestStep) + 1
-                for (upAttempt in 1..maxUpAttempts) {
+                // Allow one extra upward swipe to absorb slight swipe-offset drift on real lists,
+                // and retry a single failed or no-op upward swipe once before giving up.
+                val maxUpSwipes = (scrollsDown - bestStep) + 1
+                var upSwipesSucceeded = 0
+                var consecutiveFailures = 0
+                while (upSwipesSucceeded < maxUpSwipes && currentTier.ordinal < bestTier.ordinal) {
                     val prevPage = scrollUp(currentPage)
-                    if (prevPage == null || samePage(prevPage, currentPage)) break
+                    if (prevPage == null || samePage(prevPage, currentPage)) {
+                        consecutiveFailures++
+                        if (consecutiveFailures >= 2) break
+                        continue
+                    }
+                    consecutiveFailures = 0
+                    upSwipesSucceeded++
                     currentPage = prevPage
                     currentTier = evaluateTier(currentPage)
-                    if (currentTier.ordinal >= bestTier.ordinal) break
                 }
             }
             return SurfaceSearchResult(currentPage, currentTier)
