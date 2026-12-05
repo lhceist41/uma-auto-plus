@@ -831,6 +831,17 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             }
         }
 
+        /**
+         * Returns true when a stuck between-run dialog state never landed a button tap on this
+         * screen, so the halt reports a dialog that could not be closed rather than a generic stall.
+         */
+        internal fun isDialogStateMissingButtons(
+            state: LaunchScreenState,
+            dialogTappedOnThisScreen: Boolean,
+        ): Boolean =
+            (state == LaunchScreenState.DIALOG_HANDLED || state == LaunchScreenState.UNMATCHED_CONFIRM_DIALOG) &&
+                !dialogTappedOnThisScreen
+
         /** Resets the session-scoped TP restore counter and derives the session's cap from the
          * configured queue length. Called when a new bot session starts. */
         internal fun resetTpRestoresForSession(totalRuns: Int = 1) {
@@ -1663,7 +1674,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                         }
                     }
                     if (stuckInStateCount >= MAX_STUCK_ITERATIONS) {
-                        val dialogButtonsMissing = detectedState == LaunchScreenState.DIALOG_HANDLED && !dialogTappedOnThisScreen
+                        val dialogButtonsMissing = isDialogStateMissingButtons(detectedState, dialogTappedOnThisScreen)
                         val stuckKey = probedStuckKey(navigatorStuckKey(navRepairRefused, stuckScreenRebindIssued, dialogButtonsMissing))
                         restartUnresponsiveGame(stuckKey)?.let { return it }
                         val screenshotPath = captureFailureScreenshot("stuck_in_${detectedState.name}")
@@ -3003,6 +3014,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             "[NAV] Unmatched between-run OK+Cancel dialog (banner=$bannerUp, title=${title ?: "<unreadable>"}); dismissing with Cancel (never generic OK).",
         )
         if (ButtonCancel.click(iu, sourceBitmap = bitmap)) {
+            dialogTappedOnThisScreen = true
             waitSafe(1.5)
         } else {
             MessageLog.w(TAG, "[NAV] Unmatched OK+Cancel dialog Cancel button missed; re-detecting (refusing to tap generic OK).")

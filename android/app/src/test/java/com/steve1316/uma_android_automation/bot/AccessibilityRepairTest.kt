@@ -1,5 +1,6 @@
 package com.steve1316.uma_android_automation.bot
 
+import com.steve1316.uma_android_automation.CareerLaunchNavigator
 import com.steve1316.uma_android_automation.SessionEnd
 import com.steve1316.uma_android_automation.SessionEndFacts
 import com.steve1316.uma_android_automation.SessionTally
@@ -155,10 +156,48 @@ class AccessibilityRepairTest {
 
         @Test
         fun `the navigator calls it a dialog only while no dialog tap landed on the stuck screen`() {
+            assertTrue(
+                CareerLaunchNavigator.isDialogStateMissingButtons(
+                    CareerLaunchNavigator.LaunchScreenState.DIALOG_HANDLED,
+                    dialogTappedOnThisScreen = false,
+                ),
+            )
+            assertFalse(
+                CareerLaunchNavigator.isDialogStateMissingButtons(
+                    CareerLaunchNavigator.LaunchScreenState.DIALOG_HANDLED,
+                    dialogTappedOnThisScreen = true,
+                ),
+            )
+            assertTrue(
+                CareerLaunchNavigator.isDialogStateMissingButtons(
+                    CareerLaunchNavigator.LaunchScreenState.UNMATCHED_CONFIRM_DIALOG,
+                    dialogTappedOnThisScreen = false,
+                ),
+                "stuck UNMATCHED_CONFIRM_DIALOG whose Cancel never landed must report dialogButtonsMissing",
+            )
+            assertFalse(
+                CareerLaunchNavigator.isDialogStateMissingButtons(
+                    CareerLaunchNavigator.LaunchScreenState.UNMATCHED_CONFIRM_DIALOG,
+                    dialogTappedOnThisScreen = true,
+                ),
+                "once Cancel landed on UNMATCHED_CONFIRM_DIALOG, a stuck screen is a non-responsive screen, not missing buttons",
+            )
+            assertFalse(
+                CareerLaunchNavigator.isDialogStateMissingButtons(
+                    CareerLaunchNavigator.LaunchScreenState.HOME_SCREEN,
+                    dialogTappedOnThisScreen = false,
+                ),
+            )
+
             val nav = navigator
-            assertTrue(nav.contains("val dialogButtonsMissing = detectedState == LaunchScreenState.DIALOG_HANDLED && !dialogTappedOnThisScreen\n"))
+            assertTrue(nav.contains("val dialogButtonsMissing = isDialogStateMissingButtons(detectedState, dialogTappedOnThisScreen)\n"))
             assertTrue(nav.contains("probedStuckKey(navigatorStuckKey(navRepairRefused, stuckScreenRebindIssued, dialogButtonsMissing))"))
             assertTrue(nav.contains("val tapped = step.taps.any { it.click(iu) }\n        if (tapped) dialogTappedOnThisScreen = true\n"))
+            val unmatchedHandler = nav.substringAfter("private fun handleUnmatchedConfirmDialog(").substringBefore("private fun isTrainingSelection(")
+            assertTrue(
+                unmatchedHandler.contains("if (ButtonCancel.click(iu, sourceBitmap = bitmap)) {\n            dialogTappedOnThisScreen = true\n"),
+                "handleUnmatchedConfirmDialog must mark dialogTappedOnThisScreen only when Cancel click lands",
+            )
             assertTrue(nav.contains("stuckInStateCount = 0\n                    dialogTappedOnThisScreen = false\n"), "a new screen starts untapped")
             assertTrue(nav.contains("private fun probedStuckKey(key: String): String = stuckKeyAfterProbe(key, StartModule.secureSettingsGrant) {"))
         }
