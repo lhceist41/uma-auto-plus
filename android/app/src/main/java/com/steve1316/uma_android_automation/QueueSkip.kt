@@ -9,11 +9,15 @@ internal val FINAL_CONFIRMATION_REFUSAL_KEYS: Set<String> = setOf("FINAL_CONFIRM
 /** Career setup screens: the game opens them only while its career slot is empty (a career in the slot shows Continue Career instead). */
 internal val CAREER_SETUP_SCREENS: Set<String> = setOf("SCENARIO_SELECT", "TRAINEE_SELECT_SCREEN", "LEGACY_SELECT_SCREEN", "SUPPORT_DECK_SCREEN", "PRE_RUN_CONFIRMATION")
 
-/** A failed launch navigation that stopped on a career setup screen leaves no career in the slot, whatever the queue expected. */
+/**
+ * A failed launch navigation that stopped on a career setup screen before Start Career was tapped
+ * leaves no career in the slot, whatever the queue expected. Once Start Career was tapped (unless a
+ * Final Confirmation refusal blocked it), a failure while still on PRE_RUN_CONFIRMATION may already
+ * have started the career and keeps it reported as in flight.
+ */
 internal fun navigationLeftCareer(careerExpected: Boolean, nav: NavigationResult): Boolean =
-    (careerExpected || nav.careerStartTapped) &&
-        nav.lastDetectedState !in CAREER_SETUP_SCREENS &&
-        nav.reasonKey !in FINAL_CONFIRMATION_REFUSAL_KEYS
+    nav.reasonKey !in FINAL_CONFIRMATION_REFUSAL_KEYS &&
+        (nav.careerStartTapped || (careerExpected && nav.lastDetectedState !in CAREER_SETUP_SCREENS))
 
 internal enum class UnplayableRunStep {
     SKIP,
