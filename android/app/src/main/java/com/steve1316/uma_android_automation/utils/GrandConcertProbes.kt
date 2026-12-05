@@ -147,6 +147,20 @@ fun grandConcertStatValueCellsAreLight(sampler: SparkPixelSampler): Boolean =
         r >= 235 && g >= 235 && b >= 235
     }
 
+/**
+ * True when the Grand Concert main screen's pink stat-table label row and white stat value cells
+ * are both visible. Sits well above the bottom action row so an animated chibi covering the Races
+ * button cannot hide Grand Concert from the re-entered career scenario check.
+ */
+fun grandConcertMainScreenThemePresent(
+    screen: SparkPixelSampler,
+    width: Int = 1080,
+    height: Int = 1920,
+): Boolean {
+    val s = screen.onScreen(ScreenBand.BOTTOM, width, height)
+    return grandConcertPinkStatLabelRow(s) && grandConcertStatValueCellsAreLight(s)
+}
+
 /** Observed state of the scenario / Lessons button on the career screen. All four states now
  * have a real launch-night capture (LOCKED on turn 1; UNLOCKED_SCHEDULED after a song was
  * scheduled). UNLOCKED (unlocked, nothing scheduled yet) has no dedicated capture, so it is

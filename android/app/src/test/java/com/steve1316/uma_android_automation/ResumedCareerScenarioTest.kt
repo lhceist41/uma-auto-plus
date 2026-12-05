@@ -474,7 +474,8 @@ class ResumedCareerScenarioTest {
 
         @Test
         fun `a retry and a new session never inherit a launch`() {
-            val retry = startModule.substring(startModule.indexOf("if (retried) {"), startModule.indexOf("if (isOverlayStop("))
+            val retryStart = startModule.indexOf("if (retried) {")
+            val retry = startModule.substring(retryStart, startModule.indexOf("if (isOverlayStop(", retryStart))
             assertFalse(retry.contains("nextRunCareerLaunched"), "the retry's second Game finds the flag already consumed")
             assertFalse(retry.contains("nextRunScenarioPicked"), "the same for the picked scenario")
             assertFalse(retry.contains("nextRunPickedScenario"), "the same for the picked scenario name")
@@ -482,6 +483,91 @@ class ResumedCareerScenarioTest {
             assertTrue(reset.substring(0, 200).contains("nextRunCareerLaunched = false"))
             assertTrue(reset.substring(0, 240).contains("nextRunScenarioPicked = false"))
             assertTrue(reset.substring(0, 280).contains("nextRunPickedScenario = \"\""))
+        }
+    }
+
+    @Nested
+    @DisplayName("Grand Concert occluded Races button and halted resume career-end guard")
+    inner class GrandConcertResumeRobustness {
+        private fun loadPng(resourcePath: String): com.steve1316.uma_android_automation.utils.FixturePng {
+            val stream = requireNotNull(javaClass.classLoader?.getResourceAsStream(resourcePath)) { "missing fixture $resourcePath" }
+            return stream.use { com.steve1316.uma_android_automation.utils.FixturePng.read(it) }
+        }
+
+        @Test
+        fun `Grand Concert main-screen theme proves GC even when the Races button is occluded by a chibi`() {
+            for (name in listOf("career_main_turn1.png", "career_after_training.png", "career_scheduled.png")) {
+                val img = loadPng("fixtures/grandconcert/$name")
+                val rawSampler = com.steve1316.uma_android_automation.utils.SparkPixelSampler { x, y -> img.getRGB(x, y) }
+                assertTrue(
+                    com.steve1316.uma_android_automation.utils.grandConcertMainScreenThemePresent(rawSampler, img.width, img.height),
+                    "$name must prove Grand Concert",
+                )
+                // Simulate a chibi covering the entire bottom-right Races button region (x >= 720, y >= 1500).
+                val occluded =
+                    com.steve1316.uma_android_automation.utils.SparkPixelSampler { x, y ->
+                        if (x >= 720 && y >= 1500) 0xFF886644.toInt() else img.getRGB(x, y)
+                    }
+                assertTrue(
+                    com.steve1316.uma_android_automation.utils.grandConcertMainScreenThemePresent(occluded, img.width, img.height),
+                    "$name with Races button occluded must still prove Grand Concert",
+                )
+            }
+        }
+
+        @Test
+        fun `non-Grand-Concert main screens stay negative for the Grand Concert theme marker`() {
+            val negatives =
+                listOf(
+                    "fixtures/trainingselection/career_menu_after_back.png",
+                    "fixtures/grandconcert/quickmode_dont_use.png",
+                    "fixtures/grandmasters/main_turn_predebut.png",
+                    "fixtures/grandmasters/main_gm_phase_5turns.png",
+                    "fixtures/grandmasters/main_wisdom_ready_8slots.png",
+                    "fixtures/grandmasters/main_gm_finale_race_day.png",
+                )
+            for (path in negatives) {
+                val img = loadPng(path)
+                val sampler = com.steve1316.uma_android_automation.utils.SparkPixelSampler { x, y -> img.getRGB(x, y) }
+                assertFalse(
+                    com.steve1316.uma_android_automation.utils.grandConcertMainScreenThemePresent(sampler, img.width, img.height),
+                    "$path must not read as Grand Concert",
+                )
+            }
+        }
+
+        @Test
+        fun `halted resume stops do not record a career end`() {
+            assertFalse(
+                com.steve1316.uma_android_automation.bot.shouldRecordCareerEnd(
+                    com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_MANUALLY_STOPPED,
+                    "CAREER_SCENARIO_UNPROVEN",
+                ),
+            )
+            assertFalse(
+                com.steve1316.uma_android_automation.bot.shouldRecordCareerEnd(
+                    com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_MANUALLY_STOPPED,
+                    "CAREER_SCENARIO_MISMATCH",
+                ),
+            )
+            assertTrue(
+                com.steve1316.uma_android_automation.bot.shouldRecordCareerEnd(
+                    com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_MANUALLY_STOPPED,
+                    null,
+                ),
+            )
+            assertTrue(
+                com.steve1316.uma_android_automation.bot.shouldRecordCareerEnd(
+                    com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_COMPLETE,
+                    "CAREER_SCENARIO_UNPROVEN",
+                ),
+            )
+
+            val taskSrc = source("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Task.kt")
+            assertTrue(taskSrc.contains("if (shouldRecordCareerEnd(result.code, StartModule.queueStopKey)) {\n            careerEndLedgerLine(result)?.let { MessageLog.i(TAG, it) }\n        }"))
+            val campaignSrc = source("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Campaign.kt")
+            val onScreen = campaignSrc.substring(campaignSrc.indexOf("private fun scenariosOnScreen()"), campaignSrc.indexOf("private fun checkReEnteredCareerScenario()"))
+            assertTrue(onScreen.contains("grandConcertMainScreenThemePresent("))
         }
     }
 

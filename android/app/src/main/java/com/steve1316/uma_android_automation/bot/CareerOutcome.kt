@@ -6,6 +6,17 @@ import org.json.JSONObject
 /** The career the last `[CAREER_END]` record was written for, stored so a restarted process can tell its end screen was already recorded. */
 internal data class CareerEndKey(val trainee: String, val scenario: String, val fans: Int, val atMs: Long)
 
+/** Stop keys for a resumed career halted before playing a turn; the career stays running in the game's slot. */
+private val RESUME_HALT_STOP_KEYS = setOf("CAREER_SCENARIO_UNPROVEN", "CAREER_SCENARIO_MISMATCH")
+
+/**
+ * True when a task exit should write `[CAREER_END]` records and stash career-end facts. A halted
+ * resume (`CAREER_SCENARIO_UNPROVEN`, `CAREER_SCENARIO_MISMATCH`) leaves the career running in
+ * the game's slot and must not record a career end.
+ */
+internal fun shouldRecordCareerEnd(resultCode: TaskResultCode, queueStopKey: String?): Boolean =
+    !(resultCode == TaskResultCode.TASK_RESULT_MANUALLY_STOPPED && queueStopKey in RESUME_HALT_STOP_KEYS)
+
 /** The queueState row holding the [CareerEndKey]. */
 internal const val CAREER_END_KEY_SETTING = "careerEndKey"
 

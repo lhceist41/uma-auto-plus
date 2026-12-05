@@ -180,7 +180,10 @@ abstract class Task(game: Game) : DialogHandler(game) {
         }
 
         // One greppable outcome line per career run; campaigns emit it, non-career tasks return null.
-        careerEndLedgerLine(result)?.let { MessageLog.i(TAG, it) }
+        // A halted resume (scenario unproven/mismatch) leaves the career running in the game and must not record a career end.
+        if (shouldRecordCareerEnd(result.code, StartModule.queueStopKey)) {
+            careerEndLedgerLine(result)?.let { MessageLog.i(TAG, it) }
+        }
 
         // AFTER the ledger line is in the buffer, so the per-career file contains its own line.
         writePerCareerLog(result)
