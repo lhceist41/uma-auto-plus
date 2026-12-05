@@ -1030,6 +1030,42 @@ class GrandmastersTurnLoopTest {
             assertEquals("FINALE_LOST", classifyCareerQuality(gmOutcome, finaleRaces = 1, finaleWins = 0))
         }
 
+        @Test
+        fun `Grandmasters goddess choice title match requires OCR confidence at or above minimumConfidence`() {
+            assertFalse(
+                TrainingEvent.isGrandmastersGoddessTitleMatch(
+                    eventTitle = "Those Who Ran Before",
+                    confidence = 0.79,
+                    minimumConfidence = 0.80,
+                ),
+                "sub-threshold OCR match must not trigger goddess choice by title alone",
+            )
+            assertTrue(
+                TrainingEvent.isGrandmastersGoddessTitleMatch(
+                    eventTitle = "Those Who Ran Before",
+                    confidence = 0.80,
+                    minimumConfidence = 0.80,
+                ),
+                "title match at the confidence floor must pass",
+            )
+            assertFalse(
+                TrainingEvent.isGrandmastersGoddessTitleMatch(
+                    eventTitle = "Another Three-Option Event",
+                    confidence = 1.0,
+                    minimumConfidence = 0.80,
+                ),
+            )
+            val eventSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/TrainingEvent.kt").readText().replace("\r\n", "\n")
+            assertTrue(
+                eventSrc.contains("isGrandmastersGoddessTitleMatch(eventTitle, confidence, trainingEventRecognizer.minimumConfidence)"),
+                "isGrandmastersGoddessChoiceEvent must check confidence against trainingEventRecognizer.minimumConfidence",
+            )
+            assertTrue(
+                eventSrc.contains("isGrandmastersGoddessChoiceEvent(eventTitle, confidence)"),
+                "handleTrainingEvent must pass the recognizer confidence into isGrandmastersGoddessChoiceEvent",
+            )
+        }
+
         private fun findSourceFile(relativePath: String): File {
             var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
             repeat(8) {

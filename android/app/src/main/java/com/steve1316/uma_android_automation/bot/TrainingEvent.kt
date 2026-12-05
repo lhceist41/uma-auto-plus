@@ -211,6 +211,17 @@ class TrainingEvent(private val game: Game, private val campaign: Campaign) {
         }
 
         /**
+         * Require OCR confidence to meet the configured floor before matching the Grandmasters
+         * goddess choice event by title alone, so a weak misread on another 3-option event does
+         * not hijack option selection. The visual pixel probe stays independent of OCR confidence.
+         */
+        internal fun isGrandmastersGoddessTitleMatch(
+            eventTitle: String,
+            confidence: Double,
+            minimumConfidence: Double,
+        ): Boolean = confidence >= minimumConfidence && eventTitle.lowercase().contains("those who ran before")
+
+        /**
          * Unity Cup's 2-option Tutorial ends on its last option. Grand Concert follows "That's all, thank you." with "Are you sure?"
          * ("Yep!" / "On second thought..."), where the last option reopens the menu. In Grand Concert, a 2-option Tutorial already
          * answered with its last option this turn is that loop, whatever the read.
@@ -724,8 +735,8 @@ class TrainingEvent(private val game: Game, private val campaign: Campaign) {
      * This method performs OCR to identify the event and its associated rewards. It then evaluates the options based on user preferences and character specific overrides to select the best possible
      * outcome.
      */
-    private fun isGrandmastersGoddessChoiceEvent(eventTitle: String): Boolean {
-        if (eventTitle.lowercase().contains("those who ran before")) return true
+    private fun isGrandmastersGoddessChoiceEvent(eventTitle: String, confidence: Double): Boolean {
+        if (isGrandmastersGoddessTitleMatch(eventTitle, confidence, trainingEventRecognizer.minimumConfidence)) return true
         val bitmap = game.imageUtils.getSourceBitmap()
         return grandmastersThoseWhoRanBeforeScreenPresent(SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }, bitmap.width, bitmap.height)
     }
@@ -856,7 +867,7 @@ class TrainingEvent(private val game: Game, private val campaign: Campaign) {
             val teamNameOptionLocations: ArrayList<Point> = IconTrainingEventHorseshoe.findAll(game.imageUtils)
             optionSelected = selectUnityCupTeamNameEvent(teamNameOptionLocations)
             specialEventHandled = true
-        } else if (GrandmastersScenario.matches(game.scenario) && trainingOptionLocations.size == 3 && isGrandmastersGoddessChoiceEvent(eventTitle)) {
+        } else if (GrandmastersScenario.matches(game.scenario) && trainingOptionLocations.size == 3 && isGrandmastersGoddessChoiceEvent(eventTitle, confidence)) {
             val bitmap = game.imageUtils.getSourceBitmap()
             val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
             val charmedRows = grandmastersThoseWhoRanBeforeCharmedRows(sampler, bitmap.width, bitmap.height)
