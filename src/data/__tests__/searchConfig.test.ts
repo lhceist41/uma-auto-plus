@@ -306,7 +306,11 @@ describe("Preferred Terrain", () => {
     })
 
     it("explains standard-racing fallback, Racing Plan check-turn skipping, and on-screen B+ fallback", () => {
-        for (const text of [block, entry.description]) {
+        const descriptionProp = block.match(/description="([^"]+)"/)?.[1] ?? ""
+        const visibleBody = block.match(/<Text style=\{styles\.inputDescription\}>([\s\S]*?)<\/Text>/)?.[1] ?? ""
+        expect(descriptionProp.length).toBeGreaterThan(0)
+        expect(visibleBody.length).toBeGreaterThan(0)
+        for (const text of [visibleBody, descriptionProp, entry.description]) {
             const normalized = text.replace(/\s+/g, " ")
             expect(normalized).toMatch(/choose matching races first/i)
             expect(normalized).toMatch(/B\+/i)
@@ -334,7 +338,11 @@ describe("Preferred Race Distances", () => {
     })
 
     it("lists every standard-racing fallback trigger and distinguishes Racing Plan check-turn skipping from on-screen fallback", () => {
-        for (const text of [block, entry.description]) {
+        const descriptionProp = block.match(/description="([^"]+)"/)?.[1] ?? ""
+        const visibleBody = block.match(/<Text style=\{styles\.inputDescription\}>([\s\S]*?)<\/Text>/)?.[1] ?? ""
+        expect(descriptionProp.length).toBeGreaterThan(0)
+        expect(visibleBody.length).toBeGreaterThan(0)
+        for (const text of [visibleBody, descriptionProp, entry.description]) {
             const normalized = text.replace(/\s+/g, " ")
             expect(normalized).toMatch(/fan or trophy goals/i)
             expect(normalized).toMatch(/goal race points/i)
