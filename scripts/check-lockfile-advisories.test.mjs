@@ -81,6 +81,64 @@ test("non-vulnerable legacy minimatch 3.1.5 and documented glob exceptions pass 
     )
 })
 
+test("patched boundary versions pass while one patch below each fix fails", () => {
+    const fixedBoundary = [
+        'cross-spawn@^7.0.6:',
+        '  version "7.1.1"',
+        "",
+        'tar@^8.0.0:',
+        '  version "8.0.2"',
+        "",
+        'terser@^5.15.0:',
+        '  version "5.51.3"',
+        "",
+        'minimatch@^11.0.0:',
+        '  version "11.0.8"',
+        "",
+        'glob@^14.0.0:',
+        '  version "14.0.6"',
+        "",
+        'node-forge@^1.4.0:',
+        '  version "1.4.4"',
+        "",
+    ].join("\n")
+    assert.equal(checkLockfileAdvisories(fixedBoundary).ok, true)
+
+    const oneBelowBoundary = [
+        'cross-spawn@^7.0.6:',
+        '  version "7.1.0"',
+        "",
+        'tar@^8.0.0:',
+        '  version "8.0.1"',
+        "",
+        'terser@^5.15.0:',
+        '  version "5.51.2"',
+        "",
+        'minimatch@^11.0.0:',
+        '  version "11.0.7"',
+        "",
+        'glob@^14.0.0:',
+        '  version "14.0.5"',
+        "",
+        'node-forge@^1.4.0:',
+        '  version "1.4.3"',
+        "",
+    ].join("\n")
+    const below = checkLockfileAdvisories(oneBelowBoundary)
+    assert.equal(below.ok, false)
+    assert.deepEqual(
+        below.violations.map((v) => `${v.pkg}@${v.version}`).sort(),
+        [
+            "cross-spawn@7.1.0",
+            "glob@14.0.5",
+            "minimatch@11.0.7",
+            "node-forge@1.4.3",
+            "tar@8.0.1",
+            "terser@5.51.2",
+        ],
+    )
+})
+
 test("real repository yarn.lock passes with only the documented build-tooling exceptions", () => {
     const realLock = fs.readFileSync(path.join(REPO_ROOT, "yarn.lock"), "utf8")
     const result = checkLockfileAdvisories(realLock)

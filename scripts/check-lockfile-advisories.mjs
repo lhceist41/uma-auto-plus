@@ -83,7 +83,6 @@ export const ADVISORIES = [
     { pkg: "tar", maxExclusive: "8.0.2", fixedIn: "8.0.2" },
     { pkg: "terser", minInclusive: "5.0.0", maxExclusive: "5.51.3", fixedIn: "5.51.3" },
     { pkg: "minimatch", minInclusive: "7.4.0", maxInclusive: "11.0.7", fixedIn: "11.0.8" },
-    { pkg: "glob", minInclusive: "9.0.0", maxExclusive: "13.0.7", fixedIn: "13.0.7" },
     { pkg: "glob", maxInclusive: "14.0.5", fixedIn: "14.0.6" },
     { pkg: "node-forge", maxInclusive: "1.4.3", fixedIn: "1.4.4" },
 ]
