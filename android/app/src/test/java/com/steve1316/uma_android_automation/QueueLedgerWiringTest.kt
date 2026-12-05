@@ -292,7 +292,7 @@ class QueueLedgerWiringTest {
         @Test
         fun `each run refreshes the open record and remembers the stash sequence before it plays`() {
             val refresh = session.indexOf("ledger.currentRun = i")
-            val seq = session.indexOf("val careerEndSeqBeforeRun = lastCareerEndSeq")
+            val seq = session.indexOf("var careerEndSeqBeforeRun = lastCareerEndSeq")
             val run = session.indexOf("var result = runSingleGame()")
             assertTrue(refresh in 0 until run && seq in refresh until run)
             assertTrue(session.substring(refresh, run).contains("QueueLedger.refreshOpenSession("))

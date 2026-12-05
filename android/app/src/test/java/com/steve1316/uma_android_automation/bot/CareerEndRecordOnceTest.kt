@@ -194,9 +194,60 @@ class CareerEndRecordOnceTest {
             assertTrue(ledgerLine.contains("StartModule.lastCareerEndAlreadyRecorded = true"))
             val startSrc = source("StartModule.kt")
             assertTrue(startSrc.contains("isDuplicateCareerEndCredit(initialResult.code, careerEndSeqBeforeRun, lastCareerEndSeq, lastCareerEndAlreadyRecorded)"))
-            val dupIdx = startSrc.indexOf("result = resolveDuplicateCareerEndCredit(i, careerEndSeqBeforeRun, result, reuseLastLaunchSetup)")
+            val dupIdx = startSrc.indexOf("val dupResolution = resolveDuplicateCareerEndCredit(i, careerEndSeqBeforeRun, result, runCareerInFlight, reuseLastLaunchSetup)")
             val recordIdx = startSrc.indexOf("val runCareerEndSeq = recordRun(ledger, i, runStartedAt, careerEndSeqBeforeRun, effectiveResult.code, retried)")
             assertTrue(dupIdx in 0 until recordIdx, "duplicate career-end guard must run before recordRun and completedRuns++")
+
+            // Advancing the baseline past the duplicate stash prevents careerEndForRun from attributing
+            // the prior credited career's COMPLETED snapshot to run i if finalization or relaunch errors.
+            val priorDuplicateStash =
+                com.steve1316.uma_android_automation.CareerEndStash(
+                    seq = 5L,
+                    trainee = "King Halo",
+                    scenario = "Grandmasters",
+                    outcome = "COMPLETED",
+                    turn = 78,
+                )
+            val (failedBaseline, failedInFlight) =
+                com.steve1316.uma_android_automation.StartModule.duplicateCareerEndBaselineAndInFlight(
+                    duplicateDetected = true,
+                    seqBeforeRun = 4L,
+                    seqAfterDuplicate = 5L,
+                    initialCareerInFlight = true,
+                    relaunchCareerInFlight = false,
+                )
+            assertNull(
+                com.steve1316.uma_android_automation.careerEndForRun(failedBaseline, priorDuplicateStash),
+                "prior duplicate stash must not attach to run i when finalization fails",
+            )
+            assertFalse(failedInFlight, "failed duplicate finalization clears runCareerInFlight so navigationFailedBeforeCareer halts cleanly")
+            assertTrue(
+                com.steve1316.uma_android_automation.StartModule.navigationFailedBeforeCareer(
+                    TaskResult.Error(TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED, "stuck on credited end", careerStarted = false),
+                    failedInFlight,
+                ),
+            )
+
+            // When finalization succeeds and launches a fresh career, runCareerInFlight reflects the new career
+            // while still excluding the prior duplicate stash (seq 5) from recordRun until a fresh seq (6) arrives.
+            val (relaunchedBaseline, relaunchedInFlight) =
+                com.steve1316.uma_android_automation.StartModule.duplicateCareerEndBaselineAndInFlight(
+                    duplicateDetected = true,
+                    seqBeforeRun = 4L,
+                    seqAfterDuplicate = 5L,
+                    initialCareerInFlight = false,
+                    relaunchCareerInFlight = true,
+                )
+            assertTrue(relaunchedInFlight, "successful fresh launch after duplicate finalization sets runCareerInFlight = true")
+            assertNull(com.steve1316.uma_android_automation.careerEndForRun(relaunchedBaseline, priorDuplicateStash))
+            val freshStash = priorDuplicateStash.copy(seq = 6L, trainee = "Daiwa Scarlet")
+            assertEquals(freshStash, com.steve1316.uma_android_automation.careerEndForRun(relaunchedBaseline, freshStash))
+            assertFalse(
+                com.steve1316.uma_android_automation.StartModule.stopEndedRunLaunch(
+                    TaskResult.Error(TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED, "stopped", careerStarted = false),
+                    relaunchedInFlight,
+                ),
+            )
         }
 
         @Test
