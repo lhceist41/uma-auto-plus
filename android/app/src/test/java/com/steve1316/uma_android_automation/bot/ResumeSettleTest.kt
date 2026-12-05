@@ -290,7 +290,7 @@ class ResumeSettleTest {
             assertNull(step(ResumeScreen(dialogTitle = "Purchase Alarm Clock", cancel = true, allowAlarmClockPurchase = alwaysAllowed)))
 
             // Non-Always policies cancel even when retries are enabled.
-            for (policy in listOf("Never", "G1Only", "GoalOnly", "G1AndFinale")) {
+            for (policy in listOf("Never", "G1Only", "GoalRaces", "G1AndFinale")) {
                 val allowed = Game.allowsResumedAlarmClockPurchase(disableRaceRetries = false, alarmClockPolicy = policy)
                 assertEquals(false, allowed, policy)
                 assertEquals(
