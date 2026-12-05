@@ -186,6 +186,88 @@ class RaceEntryRobustnessTest {
         }
     }
 
+    @Nested
+    @DisplayName("skip-locked race stall detector")
+    inner class SkipLockedStall {
+        @Test
+        fun `restarts at most once when a skip-locked race stalls with Photo visible after Skip`() {
+            val tracker = Racing.SkipLockedRaceStallTracker()
+            tracker.onRaceStart(nowMs = 1_000L, restartAlreadyUsedForRace = false)
+            tracker.onSkipLockedDetected(nowMs = 2_000L)
+            tracker.onSkipPressed(nowMs = 5_000L)
+
+            // Before 15s: no Photo probe, no restart.
+            assertFalse(tracker.shouldProbePhoto(nowMs = 19_000L))
+            assertFalse(tracker.shouldRestartNow(nowMs = 19_000L))
+
+            // At 20s: Photo probe activates; Photo visible does not restart before 30s.
+            assertTrue(tracker.shouldProbePhoto(nowMs = 20_000L))
+            assertTrue(Racing.isRacePhotoOverlayText("Photo"))
+            assertTrue(Racing.isRacePhotoOverlayText("  PHOTO  "))
+            assertFalse(Racing.isRacePhotoOverlayText("Camera 1  Off"))
+            tracker.onPhotoVisible()
+            assertFalse(tracker.shouldRestartNow(nowMs = 34_999L))
+
+            // At 35s (30s after Skip): triggers closing restart.
+            assertTrue(tracker.shouldRestartNow(nowMs = 35_000L))
+            tracker.markRestartTriggered()
+            assertFalse(tracker.shouldRestartNow(nowMs = 90_000L), "must restart at most once per race")
+
+            // On a resumed attempt of the same race where a restart was already used, never triggers again.
+            tracker.onRaceStart(nowMs = 100_000L, restartAlreadyUsedForRace = true)
+            tracker.onSkipLockedDetected(nowMs = 101_000L)
+            tracker.onSkipPressed(nowMs = 102_000L)
+            tracker.onPhotoVisible()
+            assertFalse(tracker.shouldRestartNow(nowMs = 200_000L))
+        }
+
+        @Test
+        fun `never restarts a normal first-time race with a long intro or moving live race`() {
+            // Negative control 1: long intro before Skip ever appears (skipPresses == 0).
+            val intro = Racing.SkipLockedRaceStallTracker()
+            intro.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            intro.onSkipLockedDetected(nowMs = 1_000L)
+            intro.onPhotoVisible()
+            assertFalse(intro.shouldRestartNow(nowMs = 120_000L), "long intro before Skip must never trigger stall restart")
+
+            // Negative control 2: moving live race after 1 Skip (no Photo, frames changing).
+            val live = Racing.SkipLockedRaceStallTracker()
+            live.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            live.onSkipLockedDetected(nowMs = 1_000L)
+            live.onSkipPressed(nowMs = 3_000L)
+            live.recordNoControlFrame(IntArray(16) { 20 }, nowMs = 10_000L)
+            live.recordNoControlFrame(IntArray(16) { 80 }, nowMs = 20_000L)
+            live.recordNoControlFrame(IntArray(16) { 140 }, nowMs = 35_000L)
+            assertFalse(live.shouldRestartNow(nowMs = 40_000L), "moving live race without Photo must never trigger stall restart")
+
+            // Negative control 3: unlocked race (skipLocked == false).
+            val unlocked = Racing.SkipLockedRaceStallTracker()
+            unlocked.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            unlocked.onSkipPressed(nowMs = 2_000L)
+            unlocked.onPhotoVisible()
+            assertFalse(unlocked.shouldRestartNow(nowMs = 60_000L), "unlocked race must never trigger skip-locked stall restart")
+
+            // Negative control 4: own-UI hold pauses the stall clock.
+            val held = Racing.SkipLockedRaceStallTracker()
+            held.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            held.onSkipLockedDetected(nowMs = 1_000L)
+            held.onSkipPressed(nowMs = 5_000L)
+            held.onPhotoVisible()
+            held.onOwnUiHold(25_000L)
+            assertFalse(held.shouldRestartNow(nowMs = 40_000L), "time held for own UI must not count toward stall window")
+            assertTrue(held.shouldRestartNow(nowMs = 60_000L))
+        }
+
+        @Test
+        fun `runRaceWithRetries wires the stall tracker to closing reopenGame attempt 2`() {
+            val loop = methodBody("fun runRaceWithRetries(", "private fun tapRaceDayButton(")
+            assertTrue(loop.contains("stallTracker.onSkipLockedDetected("))
+            assertTrue(loop.contains("stallTracker.onSkipPressed("))
+            assertTrue(loop.contains("stallTracker.shouldRestartNow("))
+            assertTrue(loop.contains("game.reopenGame(attempt = 2)"))
+        }
+    }
+
     private fun mandatoryBody(): String = methodBody("private fun handleMandatoryRace(): Boolean {", "private fun selectMaidenRace(")
 
     private fun sourceFile(relative: String): File = File(kotlinRoot(), relative).also { require(it.isFile) { "missing ${it.path}" } }

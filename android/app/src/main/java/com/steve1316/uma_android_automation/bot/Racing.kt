@@ -184,6 +184,10 @@ class Racing(private val game: Game, private val campaign: Campaign) {
     /** The factor used to decay race scores over time. */
     private val timeDecayFactor = SettingsHelper.getDoubleSetting("racing", "timeDecayFactor")
 
+    /** Tracks at-most-once-per-race closing restart for skip-locked race stalls. */
+    private var skipLockedStallRestartTurn: Int = -1
+    private var skipLockedStallRestartCountThisTurn: Int = 0
+
     /** The minimum improvement required to prioritize a later race. */
     private val improvementThreshold = SettingsHelper.getDoubleSetting("racing", "improvementThreshold")
 
@@ -360,6 +364,102 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         val page: T,
         val tier: StandardRacingSurfaceTier,
     )
+
+    /**
+     * Tracks a skip-locked race for the game-side playback hang where Skip disappears after being
+     * pressed and no race control returns. Requires Skip to have been seen and pressed at least
+     * once plus either a visible Photo overlay or a frozen frame grid across the stall window, so a
+     * normal first-time race with a long intro or moving live animation is never restarted. Fires
+     * at most once per race.
+     */
+    internal class SkipLockedRaceStallTracker(
+        private val stallThresholdMs: Long = SKIP_LOCKED_STALL_MS,
+        private val photoProbeDelayMs: Long = SKIP_LOCKED_PHOTO_PROBE_DELAY_MS,
+    ) {
+        var skipLocked: Boolean = false
+            private set
+        var skipPresses: Int = 0
+            private set
+        var lastControlMs: Long = 0L
+            private set
+        var photoSeenSinceLastControl: Boolean = false
+            private set
+        var restartTriggered: Boolean = false
+            private set
+        private var stillReference: IntArray? = null
+        private var stillSinceMs: Long = 0L
+        private var stillCaptures: Int = 0
+
+        fun onRaceStart(nowMs: Long, restartAlreadyUsedForRace: Boolean) {
+            skipLocked = false
+            skipPresses = 0
+            lastControlMs = nowMs
+            photoSeenSinceLastControl = false
+            restartTriggered = restartAlreadyUsedForRace
+            resetStill()
+        }
+
+        fun onSkipLockedDetected(nowMs: Long) {
+            skipLocked = true
+            onControlActivity(nowMs)
+        }
+
+        fun onSkipPressed(nowMs: Long) {
+            skipPresses++
+            onControlActivity(nowMs)
+        }
+
+        fun onControlActivity(nowMs: Long) {
+            lastControlMs = nowMs
+            photoSeenSinceLastControl = false
+            resetStill()
+        }
+
+        fun onOwnUiHold(heldMs: Long) {
+            if (heldMs <= 0L) return
+            lastControlMs += heldMs
+            if (stillReference != null) stillSinceMs += heldMs
+        }
+
+        fun shouldProbePhoto(nowMs: Long): Boolean =
+            skipLocked && !restartTriggered && skipPresses >= 1 && !photoSeenSinceLastControl && nowMs - lastControlMs >= photoProbeDelayMs
+
+        fun onPhotoVisible() {
+            photoSeenSinceLastControl = true
+        }
+
+        fun recordNoControlFrame(grid: IntArray?, nowMs: Long) {
+            if (grid == null) return
+            val still = stillReference?.let { framesStill(it, grid) } ?: false
+            if (!still) {
+                stillReference = grid
+                stillSinceMs = nowMs
+                stillCaptures = 1
+            } else {
+                stillCaptures++
+            }
+        }
+
+        fun isSceneStill(nowMs: Long): Boolean =
+            stillCaptures >= FROZEN_MIN_CAPTURES && nowMs - stillSinceMs >= FROZEN_MIN_STILL_MS
+
+        fun shouldRestartNow(nowMs: Long): Boolean =
+            skipLocked &&
+                !restartTriggered &&
+                skipPresses >= 1 &&
+                nowMs - lastControlMs >= stallThresholdMs &&
+                (photoSeenSinceLastControl || isSceneStill(nowMs))
+
+        fun markRestartTriggered() {
+            restartTriggered = true
+        }
+
+        private fun resetStill() {
+            stillReference = null
+            stillSinceMs = 0L
+            stillCaptures = 0
+        }
+    }
 
     /** One suitable Trackblazer race row with the lookup provenance ([lookupTier] / [matchCount]) captured at its own lookup, since [lastLookupTier] is overwritten by later rows. */
     internal data class TrackblazerCandidate(
@@ -1062,6 +1162,18 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             val surfaceMatched = qualified.filter { matchesPreferredSurface(surfacePreference, it.trackSurface) }
             return surfaceMatched.ifEmpty { qualified }
         }
+
+        /** How long a skip-locked race must show zero controls after Skip before triggering one closing restart. */
+        internal const val SKIP_LOCKED_STALL_MS: Long = 30_000L
+
+        /** Wait before running bottom-bar Photo OCR during a skip-locked no-control stretch. */
+        internal const val SKIP_LOCKED_PHOTO_PROBE_DELAY_MS: Long = 15_000L
+
+        private val PHOTO_WORD_REGEX = Regex("\\bphoto\\b", RegexOption.IGNORE_CASE)
+
+        /** True when bottom-bar OCR during race playback contains the Photo button label. */
+        internal fun isRacePhotoOverlayText(ocrText: String?): Boolean =
+            !ocrText.isNullOrBlank() && PHOTO_WORD_REGEX.containsMatchIn(ocrText)
 
         /** True when [nextSmartRaceTurn] (absolute career turn) matches [currentTurn]. */
         internal fun isSmartRaceDay(nextSmartRaceTurn: Int?, currentTurn: Int): Boolean =
@@ -2666,6 +2778,13 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         // ~60-120s, which a fixed iteration cap outlasted before control fell to the campaign loop's unknown-screen stop. A genuinely hung race still bails.
         val raceStartMs = System.currentTimeMillis()
         val maxRaceDurationMs = 210_000L
+        val currentTurn = campaign.date.day
+        if (currentTurn != skipLockedStallRestartTurn) {
+            skipLockedStallRestartTurn = currentTurn
+            skipLockedStallRestartCountThisTurn = 0
+        }
+        val stallTracker = SkipLockedRaceStallTracker()
+        stallTracker.onRaceStart(raceStartMs, restartAlreadyUsedForRace = skipLockedStallRestartCountThisTurn >= 1)
 
         do {
             // Scale the budget per attempt: a retried first-time race may replay live again.
@@ -2676,6 +2795,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             }
 
             if (campaign.tryHandleAllDialogs()) {
+                stallTracker.onControlActivity(System.currentTimeMillis())
                 continue
             }
 
@@ -2707,6 +2827,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                                 MessageLog.i(TAG, "[RACE] Skip is locked. Running race manually.")
                                 // Clicking this button triggers connection to server.
                                 game.waitForLoading()
+                                stallTracker.onSkipLockedDetected(System.currentTimeMillis())
                             } else {
                                 MessageLog.w(TAG, "[WARN] runRaceWithRetries:: Skip is locked. Failed to click manual race button.")
                             }
@@ -2717,6 +2838,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                                 MessageLog.i(TAG, "[RACE] Clicked ViewResults button to skip race.")
                                 // Clicking this button triggers connection to server.
                                 game.waitForLoading()
+                                stallTracker.onControlActivity(System.currentTimeMillis())
                             } else {
                                 MessageLog.w(TAG, "[WARN] runRaceWithRetries:: Failed to click ViewResults button to skip race.")
                             }
@@ -2727,6 +2849,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                             if (ButtonRaceManual.click(game.imageUtils, sourceBitmap = bitmap)) {
                                 MessageLog.i(TAG, "[RACE] ViewResults template did not match at threshold; fell back to clicking the Race button manually.")
                                 game.waitForLoading()
+                                stallTracker.onControlActivity(System.currentTimeMillis())
                             } else {
                                 MessageLog.w(TAG, "[WARN] runRaceWithRetries:: At Race prep screen but failed to detect ViewResults button (and ButtonRaceManual fallback also failed to click).")
                             }
@@ -2736,14 +2859,17 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
                 ButtonRace.click(game.imageUtils, sourceBitmap = bitmap) -> {
                     MessageLog.i(TAG, "[RACE] Dismissed the list of participants.")
+                    stallTracker.onControlActivity(System.currentTimeMillis())
                 }
 
                 ButtonRaceExclamation.click(game.imageUtils, sourceBitmap = bitmap) -> {
                     MessageLog.i(TAG, "[RACE] Dismissed the list of participants.")
+                    stallTracker.onControlActivity(System.currentTimeMillis())
                 }
 
                 ButtonSkip.click(game.imageUtils, sourceBitmap = bitmap) -> {
                     MessageLog.i(TAG, "[RACE] Clicked skip button.")
+                    stallTracker.onSkipPressed(System.currentTimeMillis())
                 }
 
                 // Handle post-race Rival popups.
@@ -2751,10 +2877,12 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                     MessageLog.i(TAG, "[TRACKBLAZER] Closed post-race Rival popup.")
                     campaign.onRaceWin()
                     game.wait(1.0)
+                    stallTracker.onControlActivity(System.currentTimeMillis())
                 }
 
                 ButtonNext.check(game.imageUtils, sourceBitmap = bitmap) -> {
                     MessageLog.i(TAG, "[RACE] Reached race results screen. Exiting race retry loop...")
+                    skipLockedStallRestartCountThisTurn = 0
                     return true
                 }
 
@@ -2764,10 +2892,45 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         MessageLog.w(TAG, "[RACE] The game left the race for its Home screen or the career screen. Handing back to the career loop, which resumes the career.")
                         return false
                     }
+                    val nowMs = System.currentTimeMillis()
+                    if (stallTracker.skipLocked && stallTracker.skipPresses >= 1 && !stallTracker.restartTriggered) {
+                        stallTracker.recordNoControlFrame(game.frozenFrameGridOf(bitmap), nowMs)
+                        if (stallTracker.shouldProbePhoto(nowMs)) {
+                            val stripY = (bitmap.height * 0.85).toInt()
+                            val stripH = (bitmap.height - stripY).coerceAtLeast(1)
+                            val bottomText =
+                                try {
+                                    game.imageUtils.performOCROnRegion(bitmap, 0, stripY, bitmap.width, stripH)
+                                } catch (e: InterruptedException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    ""
+                                }
+                            if (isRacePhotoOverlayText(bottomText)) {
+                                stallTracker.onPhotoVisible()
+                            }
+                        }
+                        if (stallTracker.shouldRestartNow(nowMs)) {
+                            val idleSeconds = (nowMs - stallTracker.lastControlMs) / 1000L
+                            MessageLog.w(
+                                TAG,
+                                "[RACE] Skip-locked race stalled (${idleSeconds}s with no race controls after ${stallTracker.skipPresses} Skip tap(s); " +
+                                    "photo=${stallTracker.photoSeenSinceLastControl}, still=${stallTracker.isSceneStill(nowMs)}). Triggering closing restart.",
+                            )
+                            stallTracker.markRestartTriggered()
+                            skipLockedStallRestartTurn = campaign.date.day
+                            skipLockedStallRestartCountThisTurn = 1
+                            game.reopenGame(attempt = 2)
+                            return false
+                        }
+                    }
+                    val beforeHoldMs = System.currentTimeMillis()
                     if (!game.holdBlindInputForOwnUi()) {
                         Log.d(TAG, "[DEBUG] runRaceWithRetries:: No components detected. Tapping to progress...")
                         game.tap(350.0, 450.0, taps = 1)
                         game.wait(1.5, skipWaitingForLoading = true)
+                    } else {
+                        stallTracker.onOwnUiHold(System.currentTimeMillis() - beforeHoldMs)
                     }
                 }
             }
