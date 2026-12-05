@@ -7,12 +7,53 @@ import { checkLockfileAdvisories, compareSemver, parseYarnLock } from "./check-l
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 
-test("compareSemver orders major, minor, and patch numerically", () => {
+test("compareSemver orders major, minor, patch, and prereleases numerically", () => {
     assert.ok(compareSemver("7.0.6", "7.1.1") < 0)
     assert.ok(compareSemver("7.1.2", "7.1.1") > 0)
     assert.equal(compareSemver("11.0.8", "11.0.8"), 0)
     assert.ok(compareSemver("3.1.5", "7.4.0") < 0)
     assert.ok(compareSemver("14.0.7", "14.0.5") > 0)
+    assert.ok(compareSemver("7.1.1-rc.0", "7.1.1") < 0, "prerelease must sort below release")
+    assert.ok(compareSemver("7.1.1", "7.1.1-rc.0") > 0)
+})
+
+test("npm aliases, prereleases, undocumented glob specs, and empty lockfiles all fail closed", () => {
+    // Empty lockfile fails closed.
+    assert.equal(checkLockfileAdvisories("").ok, false)
+    assert.equal(checkLockfileAdvisories("# comment only\n").ok, false)
+
+    // npm: alias resolving to a vulnerable tracked package is caught.
+    const aliasedFixture = [
+        '"x@npm:minimatch@^10.0.0":',
+        '  version "10.2.5"',
+        "",
+        '"@babel/traverse--for-generate-function-map@npm:@babel/traverse@^7.25.3":',
+        '  version "7.28.4"',
+        "",
+    ].join("\n")
+    const parsedAliases = parseYarnLock(aliasedFixture)
+    assert.deepEqual(parsedAliases.map((e) => e.name), ["minimatch", "@babel/traverse"])
+    const aliasCheck = checkLockfileAdvisories(aliasedFixture)
+    assert.equal(aliasCheck.ok, false)
+    assert.deepEqual(aliasCheck.violations.map((v) => `${v.pkg}@${v.version}`), ["minimatch@10.2.5"])
+
+    // Prerelease of fixed version is still treated as vulnerable.
+    const prereleaseFixture = [
+        'cross-spawn@^7.0.6:',
+        '  version "7.1.1-rc.0"',
+        "",
+    ].join("\n")
+    assert.equal(checkLockfileAdvisories(prereleaseFixture).ok, false)
+
+    // A new undocumented consumer specifier resolving to glob@7.2.3 is NOT silently excepted.
+    const extraSpecFixture = [
+        'glob@^7.1.4, glob@^7.2.0:',
+        '  version "7.2.3"',
+        "",
+    ].join("\n")
+    const extraCheck = checkLockfileAdvisories(extraSpecFixture)
+    assert.equal(extraCheck.ok, false)
+    assert.deepEqual(extraCheck.violations.map((v) => `${v.pkg}@${v.version}`), ["glob@7.2.3"])
 })
 
 test("fixture lockfile with vulnerable versions fails and reports every offending package", () => {

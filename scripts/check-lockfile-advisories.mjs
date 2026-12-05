@@ -38,8 +38,12 @@ export function parseYarnLock(lockText) {
         const names = new Set(
             specs
                 .map((spec) => {
-                    const at = spec.lastIndexOf("@")
-                    return at > 0 ? spec.slice(0, at) : ""
+                    // Unwrap Yarn npm: aliases like `alias@npm:minimatch@^10.0.0` or
+                    // `@scope/alias@npm:@babel/traverse@^7.25.3` to the real package name.
+                    const npmAliasIdx = spec.indexOf("@npm:")
+                    const target = npmAliasIdx > 0 ? spec.slice(npmAliasIdx + "@npm:".length) : spec
+                    const at = target.lastIndexOf("@")
+                    return at > 0 ? target.slice(0, at) : target
                 })
                 .filter(Boolean),
         )
@@ -55,15 +59,24 @@ export function parseYarnLock(lockText) {
     return entries
 }
 
-/** Compares two `major.minor.patch` semver strings (ignoring any prerelease suffix for ordering). */
+/**
+ * Compares two semver strings (`major.minor.patch[-prerelease]`).
+ * A prerelease sorts strictly lower than its matching release (e.g. `7.1.1-rc.0 < 7.1.1`),
+ * so prerelease versions of a fixed release are never treated as patched.
+ */
 export function compareSemver(a, b) {
-    const pa = a.split("-")[0].split(".").map((n) => Number.parseInt(n, 10))
-    const pb = b.split("-")[0].split(".").map((n) => Number.parseInt(n, 10))
+    const [coreA, preA = ""] = a.split("-", 2)
+    const [coreB, preB = ""] = b.split("-", 2)
+    const pa = coreA.split(".").map((n) => Number.parseInt(n, 10))
+    const pb = coreB.split(".").map((n) => Number.parseInt(n, 10))
     for (let i = 0; i < 3; i++) {
         const diff = (pa[i] || 0) - (pb[i] || 0)
         if (diff !== 0) return diff
     }
-    return 0
+    if (preA === preB) return 0
+    if (preA === "") return 1
+    if (preB === "") return -1
+    return preA < preB ? -1 : 1
 }
 
 /** Returns true when `version` falls inside the advisory's `[min, max]` bounds. */
@@ -95,21 +108,30 @@ export const DOCUMENTED_EXCEPTIONS = [
     {
         pkg: "glob",
         version: "7.2.3",
+        allowedSpecs: ["glob@^7.1.1", "glob@^7.1.3", "glob@^7.1.4"],
         reason: "react-native, @react-native/codegen, test-exclude, and rimraf call the glob v7 callback API removed in v9+; dev/build tooling on local repo paths only",
     },
     {
         pkg: "glob",
         version: "9.3.5",
-        reason: "babel-plugin-module-resolver 5.0.3 (latest) calls _interopRequireDefault(require('glob')).default.hasMagic, which throws on glob 14's CJS __esModule wrapper; build-time Babel plugin on local repo paths only",
+        allowedSpecs: ["glob@^9.3.3"],
+        reason: "babel-plugin-module-resolver 5.0.2 (installed) calls _interopRequireDefault(require('glob')).default.hasMagic, which throws on glob 14's CJS __esModule wrapper; build-time Babel plugin on local repo paths only",
     },
 ]
 
 /**
  * Audits parsed yarn.lock entries against `advisories`, separating unexcepted violations from
- * explicitly documented exceptions.
+ * explicitly documented exceptions. Fails closed on an empty/unparseable lockfile.
  */
 export function checkLockfileAdvisories(lockText, advisories = ADVISORIES, exceptions = DOCUMENTED_EXCEPTIONS) {
     const entries = parseYarnLock(lockText)
+    if (entries.length === 0) {
+        return {
+            ok: false,
+            violations: [{ pkg: "<lockfile>", version: "none", specs: [], fixedIn: "valid non-empty yarn.lock" }],
+            excepted: [],
+        }
+    }
     const violations = []
     const excepted = []
 
@@ -117,7 +139,12 @@ export function checkLockfileAdvisories(lockText, advisories = ADVISORIES, excep
         const matchedRules = advisories.filter((rule) => rule.pkg === entry.name && matchesVulnerableRange(entry.version, rule))
         if (matchedRules.length === 0) continue
 
-        const exception = exceptions.find((ex) => ex.pkg === entry.name && ex.version === entry.version)
+        const exception = exceptions.find(
+            (ex) =>
+                ex.pkg === entry.name &&
+                ex.version === entry.version &&
+                (!ex.allowedSpecs || entry.specs.every((spec) => ex.allowedSpecs.includes(spec))),
+        )
         const fixedIn = matchedRules.map((r) => r.fixedIn).join(", ")
         if (exception) {
             excepted.push({ pkg: entry.name, version: entry.version, specs: entry.specs, fixedIn, reason: exception.reason })
