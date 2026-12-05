@@ -1,0 +1,92 @@
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import path from "node:path"
+import test from "node:test"
+import { fileURLToPath } from "node:url"
+import { checkLockfileAdvisories, compareSemver, parseYarnLock } from "./check-lockfile-advisories.mjs"
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+
+test("compareSemver orders major, minor, and patch numerically", () => {
+    assert.ok(compareSemver("7.0.6", "7.1.1") < 0)
+    assert.ok(compareSemver("7.1.2", "7.1.1") > 0)
+    assert.equal(compareSemver("11.0.8", "11.0.8"), 0)
+    assert.ok(compareSemver("3.1.5", "7.4.0") < 0)
+    assert.ok(compareSemver("14.0.7", "14.0.5") > 0)
+})
+
+test("fixture lockfile with vulnerable versions fails and reports every offending package", () => {
+    const vulnerableFixture = [
+        'cross-spawn@^7.0.3, cross-spawn@^7.0.6:',
+        '  version "7.0.6"',
+        "",
+        'tar@^7.4.3:',
+        '  version "8.0.0"',
+        "",
+        'terser@^5.15.0:',
+        '  version "5.44.0"',
+        "",
+        'minimatch@^10.2.2:',
+        '  version "10.2.5"',
+        "",
+        'glob@^10.5.0:',
+        '  version "10.5.0"',
+        "",
+        'node-forge@^1.3.1:',
+        '  version "1.4.3"',
+        "",
+    ].join("\n")
+
+    const result = checkLockfileAdvisories(vulnerableFixture)
+    assert.equal(result.ok, false)
+    const names = result.violations.map((v) => `${v.pkg}@${v.version}`).sort()
+    assert.deepEqual(names, [
+        "cross-spawn@7.0.6",
+        "glob@10.5.0",
+        "minimatch@10.2.5",
+        "node-forge@1.4.3",
+        "tar@8.0.0",
+        "terser@5.44.0",
+    ])
+})
+
+test("non-vulnerable legacy minimatch 3.1.5 and documented glob exceptions pass while undocumented glob fails", () => {
+    const fixture = [
+        'minimatch@^3.1.5:',
+        '  version "3.1.5"',
+        "",
+        'glob@^7.1.4:',
+        '  version "7.2.3"',
+        "",
+        'glob@^9.3.3:',
+        '  version "9.3.5"',
+        "",
+        'glob@^13.0.0:',
+        '  version "13.0.6"',
+        "",
+    ].join("\n")
+
+    const parsed = parseYarnLock(fixture)
+    assert.equal(parsed.length, 4)
+
+    const result = checkLockfileAdvisories(fixture)
+    assert.equal(result.ok, false)
+    assert.deepEqual(
+        result.violations.map((v) => `${v.pkg}@${v.version}`),
+        ["glob@13.0.6"],
+    )
+    assert.deepEqual(
+        result.excepted.map((e) => `${e.pkg}@${e.version}`).sort(),
+        ["glob@7.2.3", "glob@9.3.5"],
+    )
+})
+
+test("real repository yarn.lock passes with only the documented build-tooling exceptions", () => {
+    const realLock = fs.readFileSync(path.join(REPO_ROOT, "yarn.lock"), "utf8")
+    const result = checkLockfileAdvisories(realLock)
+    assert.equal(result.ok, true, `unexpected vulnerable entries: ${JSON.stringify(result.violations)}`)
+    assert.deepEqual(
+        result.excepted.map((e) => `${e.pkg}@${e.version}`).sort(),
+        ["glob@7.2.3", "glob@9.3.5"],
+    )
+})

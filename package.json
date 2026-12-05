@@ -24,6 +24,7 @@
         "test:coverage": "jest --coverage",
         "test:kt": "cd android && ./gradlew testDebugUnitTest testReleaseUnitTest",
         "test:hygiene": "node scripts/check-repo-hygiene.mjs",
+        "deps:check": "node scripts/check-lockfile-advisories.mjs",
         "test:settings-parity": "node scripts/check-settings-parity.mjs",
         "data:check": "node scripts/generate-veteran-identity-data.mjs --check && node scripts/generate-gc-fan-runtime-data.mjs --check && node scripts/generate-veteran-factor-domain.mjs --check"
     },

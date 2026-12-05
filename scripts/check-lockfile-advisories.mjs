@@ -1,0 +1,151 @@
+#!/usr/bin/env node
+/**
+ * Lockfile advisory guard.
+ *
+ * Parses yarn.lock and fails when any resolved version of a tracked transitive package sits inside
+ * a known vulnerable semver range, unless explicitly listed in DOCUMENTED_EXCEPTIONS with a reason
+ * why the consumer cannot safely upgrade and why the vulnerable path is unreachable in this repo.
+ */
+
+import fs from "node:fs"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+
+/**
+ * Parses a Yarn v1 lockfile into `{ header, specs, name, version }` entries.
+ * Each block's header lists one or more `name@range` specifiers resolved to a single `version`.
+ */
+export function parseYarnLock(lockText) {
+    const entries = []
+    const normalized = lockText.replace(/\r\n/g, "\n")
+    for (const block of normalized.split("\n\n")) {
+        const lines = block
+            .split("\n")
+            .map((line) => line.trimEnd())
+            .filter((line) => line.trim() !== "" && !line.trimStart().startsWith("#"))
+        if (lines.length === 0) continue
+        const header = lines[0]
+        if (!header.endsWith(":")) continue
+        const versionLine = lines.find((line) => /^\s+version\s+"[^"]+"/.test(line))
+        if (!versionLine) continue
+        const versionMatch = versionLine.match(/version\s+"([^"]+)"/)
+        if (!versionMatch) continue
+        const specs = header
+            .slice(0, -1)
+            .split(",")
+            .map((spec) => spec.trim().replace(/^"|"$/g, ""))
+            .filter(Boolean)
+        const names = new Set(
+            specs
+                .map((spec) => {
+                    const at = spec.lastIndexOf("@")
+                    return at > 0 ? spec.slice(0, at) : ""
+                })
+                .filter(Boolean),
+        )
+        for (const name of names) {
+            entries.push({
+                name,
+                version: versionMatch[1],
+                specs,
+                header,
+            })
+        }
+    }
+    return entries
+}
+
+/** Compares two `major.minor.patch` semver strings (ignoring any prerelease suffix for ordering). */
+export function compareSemver(a, b) {
+    const pa = a.split("-")[0].split(".").map((n) => Number.parseInt(n, 10))
+    const pb = b.split("-")[0].split(".").map((n) => Number.parseInt(n, 10))
+    for (let i = 0; i < 3; i++) {
+        const diff = (pa[i] || 0) - (pb[i] || 0)
+        if (diff !== 0) return diff
+    }
+    return 0
+}
+
+/** Returns true when `version` falls inside the advisory's `[min, max]` bounds. */
+export function matchesVulnerableRange(version, rule) {
+    if (rule.minInclusive && compareSemver(version, rule.minInclusive) < 0) return false
+    if (rule.maxExclusive && compareSemver(version, rule.maxExclusive) >= 0) return false
+    if (rule.maxInclusive && compareSemver(version, rule.maxInclusive) > 0) return false
+    return true
+}
+
+/**
+ * Tracked transitive npm advisories checked on every lockfile change.
+ * Keeping every rule declarative ensures both the CLI check and its unit tests share one source.
+ */
+export const ADVISORIES = [
+    { pkg: "cross-spawn", minInclusive: "7.0.0", maxExclusive: "7.1.1", fixedIn: "7.1.1" },
+    { pkg: "tar", maxExclusive: "8.0.2", fixedIn: "8.0.2" },
+    { pkg: "terser", minInclusive: "5.0.0", maxExclusive: "5.51.3", fixedIn: "5.51.3" },
+    { pkg: "minimatch", minInclusive: "7.4.0", maxInclusive: "11.0.7", fixedIn: "11.0.8" },
+    { pkg: "glob", minInclusive: "9.0.0", maxExclusive: "13.0.7", fixedIn: "13.0.7" },
+    { pkg: "glob", maxInclusive: "14.0.5", fixedIn: "14.0.6" },
+    { pkg: "node-forge", maxInclusive: "1.4.3", fixedIn: "1.4.4" },
+]
+
+/**
+ * Narrow, reasoned exceptions where forcing a cross-major upgrade breaks an upstream build-tool
+ * consumer and the package never ships in the Android JS bundle.
+ */
+export const DOCUMENTED_EXCEPTIONS = [
+    {
+        pkg: "glob",
+        version: "7.2.3",
+        reason: "react-native, @react-native/codegen, test-exclude, and rimraf call the glob v7 callback API removed in v9+; dev/build tooling on local repo paths only",
+    },
+    {
+        pkg: "glob",
+        version: "9.3.5",
+        reason: "babel-plugin-module-resolver 5.0.3 (latest) calls _interopRequireDefault(require('glob')).default.hasMagic, which throws on glob 14's CJS __esModule wrapper; build-time Babel plugin on local repo paths only",
+    },
+]
+
+/**
+ * Audits parsed yarn.lock entries against `advisories`, separating unexcepted violations from
+ * explicitly documented exceptions.
+ */
+export function checkLockfileAdvisories(lockText, advisories = ADVISORIES, exceptions = DOCUMENTED_EXCEPTIONS) {
+    const entries = parseYarnLock(lockText)
+    const violations = []
+    const excepted = []
+
+    for (const entry of entries) {
+        const matchedRules = advisories.filter((rule) => rule.pkg === entry.name && matchesVulnerableRange(entry.version, rule))
+        if (matchedRules.length === 0) continue
+
+        const exception = exceptions.find((ex) => ex.pkg === entry.name && ex.version === entry.version)
+        const fixedIn = matchedRules.map((r) => r.fixedIn).join(", ")
+        if (exception) {
+            excepted.push({ pkg: entry.name, version: entry.version, specs: entry.specs, fixedIn, reason: exception.reason })
+        } else {
+            violations.push({ pkg: entry.name, version: entry.version, specs: entry.specs, fixedIn })
+        }
+    }
+
+    return { ok: violations.length === 0, violations, excepted }
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isMain) {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+    const lockPath = path.join(repoRoot, "yarn.lock")
+    const lockText = fs.readFileSync(lockPath, "utf8")
+    const result = checkLockfileAdvisories(lockText)
+
+    for (const ex of result.excepted) {
+        console.log(`[deps:check] documented exception: ${ex.pkg}@${ex.version} (${ex.specs.join(", ")}) -> ${ex.reason}`)
+    }
+    if (!result.ok) {
+        console.error("[deps:check] FAILED: vulnerable lockfile entries found:")
+        for (const v of result.violations) {
+            console.error(`  - ${v.pkg}@${v.version} (${v.specs.join(", ")}): fixed in ${v.fixedIn}`)
+        }
+        process.exit(1)
+    }
+    console.log(`[deps:check] OK: zero unexcepted vulnerable entries (${result.excepted.length} documented exception(s)).`)
+}
