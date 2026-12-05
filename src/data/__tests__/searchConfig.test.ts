@@ -305,13 +305,15 @@ describe("Preferred Terrain", () => {
         expect(planPage).not.toContain('id="preferred-terrain"')
     })
 
-    it("explains that preferred terrain wins first, B+ off-surface serves as fallback in standard racing, and Racing Plan falls back to B+ aptitude-qualified races", () => {
+    it("explains standard-racing fallback, Racing Plan check-turn skipping, and on-screen B+ fallback", () => {
         for (const text of [block, entry.description]) {
-            expect(text).toMatch(/choose matching races first/i)
-            expect(text).toMatch(/B\+/i)
-            expect(text).toMatch(/fall back/i)
-            expect(text).toMatch(/Racing Plan prefers matching terrain and falls back to B\+ aptitude-qualified races/i)
-            expect(text).not.toMatch(/Racing Plan filters strictly/i)
+            const normalized = text.replace(/\s+/g, " ")
+            expect(normalized).toMatch(/choose matching races first/i)
+            expect(normalized).toMatch(/B\+/i)
+            expect(normalized).toMatch(/fall back/i)
+            expect(normalized).toMatch(/Racing Plan skips racing on a check turn if no race matches the filters/i)
+            expect(normalized).toMatch(/once on the race screen \(or in a fan emergency\), it prefers matching terrain and falls back to B\+ aptitude-qualified races/i)
+            expect(normalized).not.toMatch(/Racing Plan filters strictly/i)
         }
     })
 })
@@ -331,14 +333,16 @@ describe("Preferred Race Distances", () => {
         expect(planPage).not.toContain('id="preferred-race-distances"')
     })
 
-    it("lists every standard-racing fallback trigger and accurately describes Racing Plan fallback", () => {
+    it("lists every standard-racing fallback trigger and distinguishes Racing Plan check-turn skipping from on-screen fallback", () => {
         for (const text of [block, entry.description]) {
-            expect(text).toMatch(/fan or trophy goals/i)
-            expect(text).toMatch(/goal race points/i)
-            expect(text).toMatch(/fan emergencies/i)
-            expect(text).toMatch(/Force Racing/i)
-            expect(text).toMatch(/Racing Plan prefers matching distances and falls back to B\+ aptitude-qualified races/i)
-            expect(text).not.toMatch(/Racing Plan filters strictly/i)
+            const normalized = text.replace(/\s+/g, " ")
+            expect(normalized).toMatch(/fan or trophy goals/i)
+            expect(normalized).toMatch(/goal race points/i)
+            expect(normalized).toMatch(/fan emergencies/i)
+            expect(normalized).toMatch(/Force Racing/i)
+            expect(normalized).toMatch(/Racing Plan skips racing on a check turn if no race matches the filters/i)
+            expect(normalized).toMatch(/once on the race screen \(or in a fan emergency\), it prefers matching distances and falls back to B\+ aptitude-qualified races/i)
+            expect(normalized).not.toMatch(/Racing Plan filters strictly/i)
         }
     })
 })

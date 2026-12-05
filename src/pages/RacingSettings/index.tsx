@@ -417,14 +417,14 @@ const RacingSettings = () => {
                         <SearchableItem
                             id="preferred-terrain"
                             title="Preferred Terrain"
-                            description="Prefer Turf or Dirt when picking extra and fan races. Standard racing and fan emergencies choose matching races first and fall back to an off-surface race only if none match and the trainee has B+ aptitude on that surface (Force Racing overrides the lock if nothing else matches). Racing Plan prefers matching terrain and falls back to B+ aptitude-qualified races when none match."
+                            description="Prefer Turf or Dirt when picking extra and fan races. Standard racing and fan emergencies choose matching races first and fall back to an off-surface race only if none match and the trainee has B+ aptitude on that surface (Force Racing overrides the lock if nothing else matches). Racing Plan skips racing on a check turn if no race matches the filters; once on the race screen (or in a fan emergency), it prefers matching terrain and falls back to B+ aptitude-qualified races when none match."
                             style={styles.section}
                         >
                             <Text style={styles.sectionTitle}>Preferred Terrain</Text>
                             <Text style={styles.inputDescription}>
                                 Prefer Turf or Dirt when picking extra and fan races. Standard racing and fan emergencies choose matching races first and fall back to an off-surface race only if none
-                                match and the trainee has B+ aptitude on that surface (Force Racing overrides the lock if nothing else matches). Racing Plan prefers matching terrain and falls back to
-                                B+ aptitude-qualified races when none match.
+                                match and the trainee has B+ aptitude on that surface (Force Racing overrides the lock if nothing else matches). Racing Plan skips racing on a check turn if no race
+                                matches the filters; once on the race screen (or in a fan emergency), it prefers matching terrain and falls back to B+ aptitude-qualified races when none match.
                             </Text>
                             <View style={{ flexDirection: "row" }}>
                                 {["Any", "Turf", "Dirt"].map((terrain) => (
@@ -456,14 +456,14 @@ const RacingSettings = () => {
                         <SearchableItem
                             id="preferred-race-distances"
                             title="Preferred Race Distances"
-                            description="Prefer specific race distances for extra and fan races. Standard racing chooses matching distances first, skips off-distance voluntary races when none match, and falls back for required fan or trophy goals, goal race points requirements, fan emergencies, or Force Racing. Racing Plan prefers matching distances and falls back to B+ aptitude-qualified races when none match (and in fan emergencies)."
+                            description="Prefer specific race distances for extra and fan races. Standard racing chooses matching distances first, skips off-distance voluntary races when none match, and falls back for required fan or trophy goals, goal race points requirements, fan emergencies, or Force Racing. Racing Plan skips racing on a check turn if no race matches the filters; once on the race screen (or in a fan emergency), it prefers matching distances and falls back to B+ aptitude-qualified races when none match."
                             style={styles.section}
                         >
                             <Text style={styles.sectionTitle}>Preferred Race Distances</Text>
                             <Text style={styles.inputDescription}>
                                 Prefer specific race distances for extra and fan races. Standard racing chooses matching distances first, skips off-distance voluntary races when none match, and falls
-                                back for required fan or trophy goals, goal race points requirements, fan emergencies, or Force Racing. Racing Plan prefers matching distances and falls back to B+
-                                aptitude-qualified races when none match (and in fan emergencies).
+                                back for required fan or trophy goals, goal race points requirements, fan emergencies, or Force Racing. Racing Plan skips racing on a check turn if no race matches the
+                                filters; once on the race screen (or in a fan emergency), it prefers matching distances and falls back to B+ aptitude-qualified races when none match.
                             </Text>
                             <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
                                 {["Short", "Mile", "Medium", "Long"].map((distance) => (
