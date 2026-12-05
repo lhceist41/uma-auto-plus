@@ -1135,8 +1135,11 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 }
                 // If upward scroll-back drifted past or away from a usable fallback page onto a
                 // page with no usable row, swipe back down until a usable page is back on screen.
-                if (currentTier == StandardRacingSurfaceTier.NONE && lastUsableUpStep >= 0 && upSwipesSucceeded > lastUsableUpStep) {
-                    val maxRecoveryDownSwipes = (upSwipesSucceeded - lastUsableUpStep) + 1
+                // Also covers a mid-search empty-page stop where scroll-up overshot the best page
+                // without hitting any usable row on the way up (lastUsableUpStep == -1).
+                val recoveryBaseStep = lastUsableUpStep.coerceAtLeast(0)
+                if (currentTier == StandardRacingSurfaceTier.NONE && upSwipesSucceeded > recoveryBaseStep) {
+                    val maxRecoveryDownSwipes = (upSwipesSucceeded - recoveryBaseStep) + 1
                     var downSwipesSucceeded = 0
                     var downFailures = 0
                     while (downSwipesSucceeded < maxRecoveryDownSwipes && currentTier == StandardRacingSurfaceTier.NONE) {

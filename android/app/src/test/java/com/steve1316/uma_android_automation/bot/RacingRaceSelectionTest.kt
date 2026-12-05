@@ -2039,6 +2039,79 @@ class RacingRaceSelectionTest {
         assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_DISTANCE, res2.tier)
         assertEquals(3, downCalls2, "2 initial down swipes + 1 recovery down swipe")
         assertEquals(4, upCalls2, "1 up to Page 1 + 1 drifted up + 2 failed up swipes")
+
+        // Case 3: Mid-search empty-page stop with NO usable page seen on the way up.
+        // Page 0 = FALLBACK_B_PLUS, Page 1 = NONE (empty, stops down-search with currentTier = NONE).
+        // Scroll-up overshoots Page 0 onto driftedEmpty (lastUsableUpStep stays -1), then fails twice.
+        // Must still swipe back down to recover Page 0 instead of returning driftedEmpty.
+        val page1Empty = Page(1, emptyList(), emptyList())
+        var upCalls3 = 0
+        var downCalls3 = 0
+        val res3 =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = page0BPlus,
+                hasEnterableRows = { it.surfaces.isNotEmpty() },
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Turf",
+                        allowOffSurfaceFallback = { true },
+                        rowDistances = p.distances,
+                        preferredDistances = mileOnly,
+                        allowDistanceFallback = true,
+                    )
+                },
+                scrollDown = { from ->
+                    downCalls3++
+                    when (from.id) {
+                        0 -> page1Empty
+                        99 -> page0BPlus
+                        else -> from
+                    }
+                },
+                scrollUp = {
+                    upCalls3++
+                    if (upCalls3 == 1) driftedEmpty else null
+                },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(0, res3.page.id, "Must swipe back down after mid-search empty-page stop even when scroll-up never saw a usable page")
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, res3.tier)
+        assertEquals(2, downCalls3, "1 initial down swipe onto empty page + 1 recovery down swipe")
+        assertEquals(3, upCalls3, "1 drifted up swipe + 2 failed up swipes")
+
+        // Case 4: Mid-search empty-page stop where scroll-up immediately fails twice (upSwipesSucceeded == 0)
+        // must NOT issue pointless recovery down-swipes.
+        var upCalls4 = 0
+        var downCalls4 = 0
+        val res4 =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = page0BPlus,
+                hasEnterableRows = { it.surfaces.isNotEmpty() },
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Turf",
+                        allowOffSurfaceFallback = { true },
+                        rowDistances = p.distances,
+                        preferredDistances = mileOnly,
+                        allowDistanceFallback = true,
+                    )
+                },
+                scrollDown = { from ->
+                    downCalls4++
+                    if (from.id == 0) page1Empty else from
+                },
+                scrollUp = {
+                    upCalls4++
+                    null
+                },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(1, res4.page.id)
+        assertEquals(Racing.StandardRacingSurfaceTier.NONE, res4.tier)
+        assertEquals(1, downCalls4, "No recovery down-swipe when zero upward swipes succeeded")
+        assertEquals(2, upCalls4)
     }
 
     @Test
