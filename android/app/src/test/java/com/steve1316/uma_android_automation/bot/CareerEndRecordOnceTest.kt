@@ -144,6 +144,62 @@ class CareerEndRecordOnceTest {
         }
 
         @Test
+        fun `restarting on an already-credited career-end screen does not double-credit run i+1`() {
+            // Restart after finalize refusal or kill: careerEndAlreadyRecorded returns true on the re-entered screen,
+            // and isDuplicateCareerEndCredit identifies it so StartModule finalizes the prior career instead of crediting run i+1.
+            val saved = CareerEndKey("King Halo", "Grandmasters", fans = 120_000, atMs = 10_000L)
+            assertTrue(
+                careerEndAlreadyRecorded(saved, "King Halo", "Grandmasters", fans = 120_000, careerLaunched = false, completed = true, nowMs = 70_000L),
+            )
+            assertTrue(
+                com.steve1316.uma_android_automation.StartModule.isDuplicateCareerEndCredit(
+                    resultCode = com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_COMPLETE,
+                    careerEndSeqBeforeRun = 4L,
+                    careerEndSeqAfterRun = 5L,
+                    alreadyRecorded = true,
+                ),
+                "re-entered COMPLETE career already recorded must be flagged as duplicate credit",
+            )
+            assertFalse(
+                com.steve1316.uma_android_automation.StartModule.isDuplicateCareerEndCredit(
+                    resultCode = com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_COMPLETE,
+                    careerEndSeqBeforeRun = 4L,
+                    careerEndSeqAfterRun = 5L,
+                    alreadyRecorded = false,
+                ),
+                "freshly completed career must be credited normally",
+            )
+            assertFalse(
+                com.steve1316.uma_android_automation.StartModule.isDuplicateCareerEndCredit(
+                    resultCode = com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_COMPLETE,
+                    careerEndSeqBeforeRun = 5L,
+                    careerEndSeqAfterRun = 5L,
+                    alreadyRecorded = true,
+                ),
+                "stale alreadyRecorded from an earlier run (no seq bump) must not block a fresh run",
+            )
+            assertFalse(
+                com.steve1316.uma_android_automation.StartModule.isDuplicateCareerEndCredit(
+                    resultCode = com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION,
+                    careerEndSeqBeforeRun = 4L,
+                    careerEndSeqAfterRun = 5L,
+                    alreadyRecorded = true,
+                ),
+                "non-COMPLETE result is not a duplicate COMPLETE credit",
+            )
+
+            // Wiring: Campaign sets StartModule.lastCareerEndAlreadyRecorded on the dedupe branch,
+            // and StartModule checks isDuplicateCareerEndCredit before recordRun / completedRuns++.
+            assertTrue(ledgerLine.contains("StartModule.lastCareerEndAlreadyRecorded = false"))
+            assertTrue(ledgerLine.contains("StartModule.lastCareerEndAlreadyRecorded = true"))
+            val startSrc = source("StartModule.kt")
+            assertTrue(startSrc.contains("isDuplicateCareerEndCredit(initialResult.code, careerEndSeqBeforeRun, lastCareerEndSeq, lastCareerEndAlreadyRecorded)"))
+            val dupIdx = startSrc.indexOf("result = resolveDuplicateCareerEndCredit(i, careerEndSeqBeforeRun, result, reuseLastLaunchSetup)")
+            val recordIdx = startSrc.indexOf("val runCareerEndSeq = recordRun(ledger, i, runStartedAt, careerEndSeqBeforeRun, effectiveResult.code, retried)")
+            assertTrue(dupIdx in 0 until recordIdx, "duplicate career-end guard must run before recordRun and completedRuns++")
+        }
+
+        @Test
         fun `the record and the line report skill points only when they were read`() {
             assertTrue(ledgerLine.contains("val skillPts = reportedSkillPoints(trainee.skillPoints, trainee.skillPointsReads)"))
             assertTrue(ledgerLine.contains("put(\"skillPts\", skillPts)"))

@@ -4447,7 +4447,9 @@ abstract class Campaign(game: Game) : Task(game) {
         val completed = result.code == TaskResultCode.TASK_RESULT_COMPLETE
         val nowMs = System.currentTimeMillis()
         val recordedKey = parseCareerEndKey(StartModule.queueStateValue(game.myContext, CAREER_END_KEY_SETTING))
+        StartModule.lastCareerEndAlreadyRecorded = false
         if (careerEndAlreadyRecorded(recordedKey, resolvedName, scenarioToken, trainee.fans, game.careerLaunched, completed, nowMs)) {
+            StartModule.lastCareerEndAlreadyRecorded = true
             return "[CAREER_END] Already recorded for this career ($resolvedName, $scenarioToken); not recording it again. Re-read: fans=${trainee.fans} " +
                 "spd=${st.speed} sta=${st.stamina} pwr=${st.power} grt=${st.guts} wit=${st.wit} skillPts=$skillPts estScore=${trainee.estimatedRank?.totalScore ?: "none"}"
         }
