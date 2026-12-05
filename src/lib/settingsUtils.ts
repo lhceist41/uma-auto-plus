@@ -173,10 +173,10 @@ export const applyMigrations = (settings: any): { settings: any; anyMigrated: bo
             const sep = oldKey.indexOf("|")
             if (sep <= 0) continue
             const oldCard = oldKey.slice(0, sep)
+            if (!Object.hasOwn(supportCardRenames, oldCard)) continue
             const newCard = supportCardRenames[oldCard]
-            if (!newCard) continue
             const newKey = `${newCard}${oldKey.slice(sep)}`
-            if (!(newKey in supportOverrides)) {
+            if (!Object.hasOwn(supportOverrides, newKey)) {
                 supportOverrides[newKey] = supportOverrides[oldKey]
             }
             delete supportOverrides[oldKey]

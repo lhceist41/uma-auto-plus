@@ -314,6 +314,7 @@ describe("prepareSettingsForImport and compareImportedSettings", () => {
                     "Ancestors & Guides|Guided Path": 0,
                     "Progenitors and Guides|Guided Path": 2,
                     "Kitasan Black|Paying It Forward": 0,
+                    "toString|Prototype Key": 1,
                 },
             },
         }
@@ -323,6 +324,7 @@ describe("prepareSettingsForImport and compareImportedSettings", () => {
             "Progenitors and Guides|A New Horizon": 1,
             "Progenitors and Guides|Guided Path": 2,
             "Kitasan Black|Paying It Forward": 0,
+            "toString|Prototype Key": 1,
         })
     })
 })
