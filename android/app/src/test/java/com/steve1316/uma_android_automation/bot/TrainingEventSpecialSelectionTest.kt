@@ -1217,18 +1217,103 @@ class TrainingEventSpecialSelectionTest {
             }
             assertEquals(emptyList<String>(), supportCollisions, "first-line scoring must not create any new collision")
 
-            // Also confirm findMostSimilarString wires all three catalogs through scoreEventTitle.
+            // Also confirm findMostSimilarString delegates to findBestEventMatch (which scores all three catalogs via scoreEventTitle).
             val recognizerSource =
                 loadRepoFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/TrainingEventRecognizer.kt")
             val findBody =
                 recognizerSource
                     .substringAfter("fun findMostSimilarString(")
                     .substringBefore("private fun logSpecialSelectionVerdict(")
+            assertTrue(findBody.contains("findBestEventMatch("), "findMostSimilarString must delegate to findBestEventMatch")
+            val bestBody =
+                recognizerSource
+                    .substringAfter("internal fun findBestEventMatch(")
+                    .substringBefore("fun gradeVariantToken(")
             assertEquals(
                 3,
-                Regex("scoreEventTitle\\(processedResult, eventName, stringSimilarityService\\)").findAll(findBody).count(),
-                "scenario, character, and support loops in findMostSimilarString must all score via scoreEventTitle",
+                Regex("scoreEventTitle\\(processedResult, eventName, similarity\\)").findAll(bestBody).count(),
+                "scenario, character, and support loops in findBestEventMatch must all score via scoreEventTitle",
             )
+            assertFalse(bestBody.contains("score >= minimumConfidence"), "findBestEventMatch must not early-return on the first key above minimumConfidence")
+        }
+
+        @Test
+        fun `best-score pool search routes Monarch's Weak Point to Tokai Teio and Invitation to the SWBC to SWBC`() {
+            val similarity = StringSimilarityServiceImpl(JaroWinklerStrategy())
+
+            // Regression 1: Tokai Teio's "The Monarch's Weak Point" (2 options) must NOT be captured
+            // by Heirs to the Throne's earlier "The Monarch's Pride\nTokai Teio" (1 option, 0.906).
+            val weakPoint =
+                TrainingEventRecognizer.findBestEventMatch(
+                    ocrResult = "The Monarch's Weak Point",
+                    scenario = "Grandmasters",
+                    scenarioEventData = shippedScenarios,
+                    characterEventData = shippedCharacters,
+                    supportEventData = shippedSupports,
+                    similarity = similarity,
+                )
+            assertEquals("support", weakPoint.category)
+            assertEquals("Tokai Teio", weakPoint.supportCardTitle)
+            assertTrue(weakPoint.eventTitle.contains("The Monarch's Weak Point"), "got ${weakPoint.eventTitle}")
+            assertEquals(2, weakPoint.eventOptionRewards.size, "Tokai Teio's event has 2 options, not 1")
+            assertEquals(1.0, weakPoint.confidence, 1e-9)
+
+            // Regression 2: Grandmasters "Invitation to the SWBC" must NOT be captured by earlier "Invitation to the WBC".
+            val swbc =
+                TrainingEventRecognizer.findBestEventMatch(
+                    ocrResult = "Invitation to the SWBC",
+                    scenario = "Grandmasters",
+                    scenarioEventData = shippedScenarios,
+                    characterEventData = shippedCharacters,
+                    supportEventData = shippedSupports,
+                    similarity = similarity,
+                )
+            assertEquals("Invitation to the SWBC", swbc.eventTitle)
+            assertEquals("Grandmasters", swbc.character)
+            assertEquals(1.0, swbc.confidence, 1e-9)
+
+            val wbc =
+                TrainingEventRecognizer.findBestEventMatch(
+                    ocrResult = "Invitation to the WBC",
+                    scenario = "Grandmasters",
+                    scenarioEventData = shippedScenarios,
+                    characterEventData = shippedCharacters,
+                    supportEventData = shippedSupports,
+                    similarity = similarity,
+                )
+            assertEquals("Invitation to the WBC", wbc.eventTitle)
+            assertEquals("Grandmasters", wbc.character)
+            assertEquals(1.0, wbc.confidence, 1e-9)
+
+            // Full real-function scan across EVERY support card event in supports.json:
+            // querying each event's first title line through findBestEventMatch must resolve to a 1.0 match
+            // whose cleaned title or first line matches the queried title (never hijacked by an earlier <1.0 fuzzy match).
+            val misrouted = mutableListOf<String>()
+            for (supportName in shippedSupports.keys()) {
+                val events = shippedSupports.getJSONObject(supportName)
+                for (eventKey in events.keys()) {
+                    val query = TrainingEventRecognizer.firstTitleLine(eventKey)
+                    val queryCleaned = TrainingEventRecognizer.cleanTitle(query)
+                    if (queryCleaned.isEmpty()) continue
+                    val matched =
+                        TrainingEventRecognizer.findBestEventMatch(
+                            ocrResult = query,
+                            scenario = "URA Finale",
+                            scenarioEventData = null,
+                            characterEventData = null,
+                            supportEventData = shippedSupports,
+                            similarity = similarity,
+                        )
+                    val matchedFirstCleaned = TrainingEventRecognizer.cleanTitle(TrainingEventRecognizer.firstTitleLine(matched.eventTitle))
+                    val matchedFullCleaned = TrainingEventRecognizer.cleanTitle(matched.eventTitle)
+                    if (matched.confidence < 1.0 - 1e-9 ||
+                        (!matchedFirstCleaned.equals(queryCleaned, ignoreCase = true) && !matchedFullCleaned.equals(queryCleaned, ignoreCase = true))
+                    ) {
+                        misrouted.add("$supportName:${readable(eventKey)} -> ${matched.supportCardTitle}:${readable(matched.eventTitle)} (${matched.confidence})")
+                    }
+                }
+            }
+            assertEquals(emptyList<String>(), misrouted, "no support event title may be hijacked by a lower-scoring earlier key")
         }
 
         @Test
@@ -1240,19 +1325,16 @@ class TrainingEventSpecialSelectionTest {
             assertTrue(gm.has("Those Who Ran Before"), "Grandmasters must include Those Who Ran Before")
             assertEquals(3, gm.getJSONArray("Those Who Ran Before").length(), "Those Who Ran Before has three goddess choices")
 
-            val similarity = StringSimilarityServiceImpl(JaroWinklerStrategy())
-            val swbcOcr = TrainingEventRecognizer.cleanTitle("Invitation to the SWBC")
-            var bestTitle = ""
-            var bestScore = 0.0
-            for (eventKey in gm.keys()) {
-                val score = TrainingEventRecognizer.scoreEventTitle(swbcOcr, eventKey, similarity)
-                if (score > bestScore) {
-                    bestScore = score
-                    bestTitle = eventKey
-                }
-            }
-            assertEquals("Invitation to the SWBC", bestTitle)
-            assertEquals(1.0, bestScore, 1e-9)
+            val swbc =
+                TrainingEventRecognizer.findBestEventMatch(
+                    ocrResult = "Invitation to the SWBC",
+                    scenario = "Grandmasters",
+                    scenarioEventData = shippedScenarios,
+                    characterEventData = null,
+                    supportEventData = null,
+                )
+            assertEquals("Invitation to the SWBC", swbc.eventTitle)
+            assertEquals(1.0, swbc.confidence, 1e-9)
         }
     }
 

@@ -112,7 +112,7 @@ class TrainingEventRecognizer(private val game: Game, private val imageUtils: Cu
      * @property character The name of the character if it is a character event.
      * @property special Whether the result came from the special event selection (pattern-pinned identity).
      */
-    private data class MatchingResult(
+    internal data class MatchingResult(
         val confidence: Double,
         val category: String,
         val eventTitle: String,
@@ -248,6 +248,134 @@ class TrainingEventRecognizer(private val game: Game, private val imageUtils: Cu
             val firstLineCleaned = cleanTitle(firstTitleLine(eventName))
             if (firstLineCleaned.isEmpty() || firstLineCleaned == fullCleaned) return fullScore
             return maxOf(fullScore, similarity.score(processedOcrTitle, firstLineCleaned))
+        }
+
+        internal fun isBetterEventMatch(
+            candidateScore: Double,
+            candidateExactFull: Boolean,
+            bestScore: Double,
+            bestExactFull: Boolean,
+        ): Boolean =
+            candidateScore > bestScore || (candidateScore == bestScore && candidateExactFull && !bestExactFull)
+
+        /**
+         * Scores [ocrResult] across the scenario, character, and support catalogs and returns the
+         * highest-scoring match across the whole pool rather than returning the first key over the
+         * confidence floor. Ties prefer an exact full-key match over a first-line-only match, then
+         * catalog order (scenario, character, support).
+         */
+        internal fun findBestEventMatch(
+            ocrResult: String,
+            scenario: String,
+            scenarioEventData: JSONObject?,
+            characterEventData: JSONObject?,
+            supportEventData: JSONObject?,
+            activeTraineeName: String = "",
+            visibleOptionCount: Int? = null,
+            singleOwnerSpecialFamilyKeys: Set<String> = emptySet(),
+            similarity: StringSimilarityServiceImpl = specialSelectionSimilarityService,
+            onScore: ((pool: String, owner: String, eventName: String, cleanedEventName: String, score: Double) -> Unit)? = null,
+        ): MatchingResult {
+            var confidence = 0.0
+            var bestExactFull = false
+            var category = ""
+            var eventTitle = ""
+            var supportCardTitle = ""
+            var eventOptionRewards: ArrayList<String> = arrayListOf()
+            var character = ""
+
+            val processedResult = cleanTitle(ocrResult)
+
+            fun readOptions(eventsObj: JSONObject, eventName: String): ArrayList<String> {
+                val arr = eventsObj.getJSONArray(eventName)
+                val list = ArrayList<String>(arr.length())
+                for (i in 0 until arr.length()) {
+                    list.add(arr.getString(i))
+                }
+                return list
+            }
+
+            // Scenario catalog.
+            scenarioEventData?.optJSONObject(scenario)?.let { scenarioEvents ->
+                val keys = scenarioEvents.keys()
+                while (keys.hasNext()) {
+                    val eventName = keys.next()
+                    val cleanedEventName = cleanTitle(eventName)
+                    val score = scoreEventTitle(processedResult, eventName, similarity)
+                    onScore?.invoke("SCENARIO", scenario, eventName, cleanedEventName, score)
+                    val exactFull = processedResult.isNotEmpty() && cleanedEventName == processedResult
+                    if (isBetterEventMatch(score, exactFull, confidence, bestExactFull)) {
+                        confidence = score
+                        bestExactFull = exactFull
+                        eventTitle = eventName
+                        supportCardTitle = ""
+                        eventOptionRewards = readOptions(scenarioEvents, eventName)
+                        category = "character"
+                        character = scenario
+                        if (exactFull && score >= 1.0) {
+                            return MatchingResult(confidence, category, eventTitle, supportCardTitle, eventOptionRewards, character)
+                        }
+                    }
+                }
+            }
+
+            // Character catalog.
+            characterEventData?.keys()?.forEach { characterKey ->
+                val characterEvents = characterEventData.getJSONObject(characterKey)
+                val keys = characterEvents.keys()
+                while (keys.hasNext()) {
+                    val eventName = keys.next()
+                    val eventOptions = readOptions(characterEvents, eventName)
+                    if (eventName in singleOwnerSpecialFamilyKeys &&
+                        !singleOwnerCopyIsCountConfirmed(characterKey, activeTraineeName, eventOptions.size, visibleOptionCount)
+                    ) {
+                        continue
+                    }
+                    val cleanedEventName = cleanTitle(eventName)
+                    val score = scoreEventTitle(processedResult, eventName, similarity)
+                    onScore?.invoke("CHARACTER", characterKey, eventName, cleanedEventName, score)
+                    val exactFull = processedResult.isNotEmpty() && cleanedEventName == processedResult
+                    if (isBetterEventMatch(score, exactFull, confidence, bestExactFull)) {
+                        confidence = score
+                        bestExactFull = exactFull
+                        eventTitle = eventName
+                        supportCardTitle = ""
+                        eventOptionRewards = eventOptions
+                        category = "character"
+                        character = characterKey
+                        if (exactFull && score >= 1.0) {
+                            return MatchingResult(confidence, category, eventTitle, supportCardTitle, eventOptionRewards, character)
+                        }
+                    }
+                }
+            }
+
+            // Support catalog.
+            supportEventData?.keys()?.forEach { supportName ->
+                val supportEvents = supportEventData.getJSONObject(supportName)
+                val keys = supportEvents.keys()
+                while (keys.hasNext()) {
+                    val eventName = keys.next()
+                    val cleanedEventName = cleanTitle(eventName)
+                    val score = scoreEventTitle(processedResult, eventName, similarity)
+                    onScore?.invoke("SUPPORT", supportName, eventName, cleanedEventName, score)
+                    val exactFull = processedResult.isNotEmpty() && cleanedEventName == processedResult
+                    if (isBetterEventMatch(score, exactFull, confidence, bestExactFull)) {
+                        confidence = score
+                        bestExactFull = exactFull
+                        eventTitle = eventName
+                        supportCardTitle = supportName
+                        eventOptionRewards = readOptions(supportEvents, eventName)
+                        category = "support"
+                        character = ""
+                        if (exactFull && score >= 1.0) {
+                            return MatchingResult(confidence, category, eventTitle, supportCardTitle, eventOptionRewards, character)
+                        }
+                    }
+                }
+            }
+
+            return MatchingResult(confidence, category, eventTitle, supportCardTitle, eventOptionRewards, character)
         }
 
         /**
@@ -537,134 +665,36 @@ class TrainingEventRecognizer(private val game: Game, private val imageUtils: Cu
         }
 
         // Initialize result variables with default values.
-        var confidence = 0.0
-        var category = ""
-        var eventTitle = ""
-        var supportCardTitle = ""
-        var eventOptionRewards: ArrayList<String> = arrayListOf()
-        var character = ""
-
-        // Standardize the OCR result for comparison by removing progression symbols, newlines, and whitespaces.
-        val processedResult = cleanTitle(ocrResult)
-
-        // Search for the most similar string within the scenario event data specifically for the current scenario.
-        scenarioEventData?.optJSONObject(game.scenario)?.let { scenarioEvents ->
-            scenarioEvents.keys().forEach { eventName ->
-                val eventOptionsArray = scenarioEvents.getJSONArray(eventName)
-                val eventOptions = ArrayList<String>()
-                for (i in 0 until eventOptionsArray.length()) {
-                    eventOptions.add(eventOptionsArray.getString(i))
-                }
-
-                // Calculate similarity score between standardized OCR result and known event name.
-                val cleanedEventName = cleanTitle(eventName)
-                val score = scoreEventTitle(processedResult, eventName, stringSimilarityService)
-                if (!hideComparisonResults) {
-                    MessageLog.i(
-                        TAG,
-                        "[SCENARIO] ${game.scenario} \"${processedResult}\" vs. \"${cleanedEventName}\" (from \"${eventName}\") confidence: ${game.decimalFormat.format(score)}",
-                    )
-                }
-
-                if (score >= confidence) {
-                    confidence = score
-                    eventTitle = eventName
-                    eventOptionRewards = eventOptions
-                    category = "character"
-                    character = game.scenario
-
-                    // Return early if we find a match that meets the minimum confidence criteria.
-                    if (score >= minimumConfidence) {
-                        val result = MatchingResult(confidence, category, eventTitle, supportCardTitle, eventOptionRewards, character)
-                        ocrMatchingCache[ocrResult] = result
-                        return result
-                    }
-                }
-            }
-        }
-
-        // Search for the most similar string within the character event data.
-        characterEventData?.keys()?.forEach { characterKey ->
-            val characterEvents = characterEventData.getJSONObject(characterKey)
-            characterEvents.keys().forEach { eventName ->
-                val eventOptionsArray = characterEvents.getJSONArray(eventName)
-                val eventOptions = ArrayList<String>()
-                for (i in 0 until eventOptionsArray.length()) {
-                    eventOptions.add(eventOptionsArray.getString(i))
-                }
-
-                // A card-specific variant needs affirmative evidence here: this path runs on titles the pre-filter could not place, so a
-                // garble plus an unreadable screen must not land on the one-option copy. Rejected ones still compete as normal fuzzy
-                // candidates; the confidence floor in TrainingEvent catches weak matches.
-                if (eventName in singleOwnerSpecialFamilyKeys &&
-                    !singleOwnerCopyIsCountConfirmed(characterKey, activeTraineeName, eventOptions.size, visibleOptionCount)
-                ) {
-                    return@forEach
-                }
-
-                // Calculate similarity score between standardized OCR result and known event name.
-                val cleanedEventName = cleanTitle(eventName)
-                val score = scoreEventTitle(processedResult, eventName, stringSimilarityService)
-                if (!hideComparisonResults) {
-                    MessageLog.i(TAG, "[CHARACTER] $characterKey \"${processedResult}\" vs. \"${cleanedEventName}\" (from \"${eventName}\") confidence: ${game.decimalFormat.format(score)}")
-                }
-
-                if (score >= confidence) {
-                    confidence = score
-                    eventTitle = eventName
-                    eventOptionRewards = eventOptions
-                    category = "character"
-                    character = characterKey
-
-                    // Return early if we find a match that meets the minimum confidence criteria.
-                    if (score >= minimumConfidence) {
-                        val result = MatchingResult(confidence, category, eventTitle, supportCardTitle, eventOptionRewards, character)
-                        ocrMatchingCache[ocrResult] = result
-                        return result
-                    }
-                }
-            }
-        }
-
-        // Search for the most similar string within the support card event data.
-        supportEventData?.keys()?.forEach { supportName ->
-            val supportEvents = supportEventData.getJSONObject(supportName)
-            supportEvents.keys().forEach { eventName ->
-                val eventOptionsArray = supportEvents.getJSONArray(eventName)
-                val eventOptions = ArrayList<String>()
-                for (i in 0 until eventOptionsArray.length()) {
-                    eventOptions.add(eventOptionsArray.getString(i))
-                }
-
-                // Calculate similarity score between standardized OCR result and known event name.
-                val cleanedEventName = cleanTitle(eventName)
-                val score = scoreEventTitle(processedResult, eventName, stringSimilarityService)
-                if (!hideComparisonResults) {
-                    MessageLog.i(TAG, "[SUPPORT] $supportName \"${processedResult}\" vs. \"${cleanedEventName}\" (from \"${eventName}\") confidence: $score")
-                }
-
-                if (score >= confidence) {
-                    confidence = score
-                    eventTitle = eventName
-                    supportCardTitle = supportName
-                    eventOptionRewards = eventOptions
-                    category = "support"
-
-                    // Return early if we find a match that meets the minimum confidence criteria.
-                    if (score >= minimumConfidence) {
-                        val result = MatchingResult(confidence, category, eventTitle, supportCardTitle, eventOptionRewards, character)
-                        ocrMatchingCache[ocrResult] = result
-                        return result
-                    }
-                }
-            }
-        }
+        val result =
+            findBestEventMatch(
+                ocrResult = ocrResult,
+                scenario = game.scenario,
+                scenarioEventData = scenarioEventData,
+                characterEventData = characterEventData,
+                supportEventData = supportEventData,
+                activeTraineeName = activeTraineeName,
+                visibleOptionCount = visibleOptionCount,
+                singleOwnerSpecialFamilyKeys = singleOwnerSpecialFamilyKeys,
+                similarity = stringSimilarityService,
+                onScore =
+                    if (hideComparisonResults) {
+                        null
+                    } else {
+                        { pool, owner, eventName, cleanedEventName, score ->
+                            val processed = cleanTitle(ocrResult)
+                            val formatted = if (pool == "SUPPORT") score.toString() else game.decimalFormat.format(score)
+                            MessageLog.i(
+                                TAG,
+                                "[$pool] $owner \"$processed\" vs. \"$cleanedEventName\" (from \"$eventName\") confidence: $formatted",
+                            )
+                        }
+                    },
+            )
 
         MessageLog.i(TAG, "${if (!hideComparisonResults) "\n" else ""}[TRAINING_EVENT_RECOGNIZER] Finished process to find similar string.")
-        MessageLog.i(TAG, "[TRAINING_EVENT_RECOGNIZER] Event data fetched for \"${eventTitle}\".")
+        MessageLog.i(TAG, "[TRAINING_EVENT_RECOGNIZER] Event data fetched for \"${result.eventTitle}\".")
 
         // Cache the result before returning.
-        val result = MatchingResult(confidence, category, eventTitle, supportCardTitle, eventOptionRewards, character)
         ocrMatchingCache[ocrResult] = result
         return result
     }
