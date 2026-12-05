@@ -745,6 +745,43 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         @Volatile
         private var pendingTpRestoreItem: TpRestoreItem? = null
 
+        /**
+         * Positive career signals for the queue's cold-start probe. Only states that prove a career
+         * is already open or finishing in the game's slot put run 1 into in-flight mode. Setup
+         * screens (Scenario, Trainee, Legacy, Support Deck, Final Confirmation), lobby/title
+         * screens, unknown screens, and a launch Quick Mode dialog all return false so run 1
+         * launches in launch mode and keeps the run pending on pre-start failure.
+         */
+        internal fun isPositiveCareerSignalState(
+            state: LaunchScreenState?,
+            quickModeDialogVisible: Boolean = false,
+        ): Boolean =
+            when (state) {
+                LaunchScreenState.ACTIVE_TRAINING_MENU,
+                LaunchScreenState.TRAINING_SELECTION_SCREEN,
+                LaunchScreenState.CAREER_SUMMARY,
+                LaunchScreenState.CAREER_END_SKILL_SCREEN,
+                LaunchScreenState.COMPLETE_CAREER_CONFIRMATION,
+                LaunchScreenState.CAREER_COMPLETE_DIALOG,
+                LaunchScreenState.CONTINUE_CAREER_DIALOG,
+                LaunchScreenState.SPARKS_SCREEN,
+                LaunchScreenState.CONFIRM_REROLL_DIALOG,
+                LaunchScreenState.SPARKS_REROLLED_RESULT,
+                LaunchScreenState.SPARK_SELECTION_INTRO,
+                LaunchScreenState.SPARK_SELECTION_PAGER,
+                LaunchScreenState.SPARK_SELECTION_CONFIRMATION,
+                LaunchScreenState.SPARKS_KEEP_CONFIRMATION,
+                LaunchScreenState.SKILL_EVOLUTION_DIALOG,
+                LaunchScreenState.SKILL_EVOLUTION_CUT_IN,
+                LaunchScreenState.TAP_TO_CONTINUE,
+                -> true
+                // A cold-start probe runs with launch flags false, so a bare in-career Skip pill
+                // classifies as QUICK_MODE_PROMPT; only treat it as an open career when the Quick
+                // Mode Settings dialog itself is NOT on screen.
+                LaunchScreenState.QUICK_MODE_PROMPT -> !quickModeDialogVisible
+                else -> false
+            }
+
         /** Resets the session-scoped TP restore counter and derives the session's cap from the
          * configured queue length. Called when a new bot session starts. */
         internal fun resetTpRestoresForSession(totalRuns: Int = 1) {
@@ -1195,10 +1232,26 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
      * career loop. Returns false on any initialisation or detection problem - the queue
      * then behaves exactly as it did before this probe existed.
      */
+    /** Last state observed by [isOnHomeScreen]; null when the probe could not initialise or threw. */
+    @Volatile
+    internal var lastHomeProbeState: LaunchScreenState? = null
+
+    /** True when [lastHomeProbeState] was [LaunchScreenState.QUICK_MODE_PROMPT] with the Quick Mode dialog actually up. */
+    @Volatile
+    internal var lastHomeProbeQuickModeDialog: Boolean = false
+
     fun isOnHomeScreen(): Boolean {
+        lastHomeProbeState = null
+        lastHomeProbeQuickModeDialog = false
         if (!ensureInitialised()) return false
         return try {
             val state = detectScreenState(deepHomeProbe = true)
+            lastHomeProbeState = state
+            if (state == LaunchScreenState.QUICK_MODE_PROMPT) {
+                val bmp = iu.getSourceBitmap()
+                lastHomeProbeQuickModeDialog =
+                    quickModeDialogPresent(SparkPixelSampler { x, y -> bmp.getPixel(x, y) }.onScreen(ScreenBand.DIALOG, bmp.width, bmp.height))
+            }
             if (state == LaunchScreenState.UNKNOWN) {
                 // Every caller of this probe EXPECTS the lobby (cold start, daily-reset bounce,
                 // post-restart recovery), so a screen no detector recognises is exactly what a

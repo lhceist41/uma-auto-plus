@@ -3137,7 +3137,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 }
                                 queueStopRequested = true
                             } else {
-                                coldStartConfirmedCareer = true
+                                coldStartConfirmedCareer = navResult.careerLaunched || navResult.careerResumed
                                 // Resume re-entered a career already in the slot, so the first run carries it on.
                                 if (navResult.careerResumed) resumeReEntersCareer = true
                                 nextRunCareerLaunched = navResult.careerLaunched
@@ -3145,11 +3145,16 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 nextRunPickedScenario = navResult.pickedScenario
                             }
                         } else if (coldStartNavigator != null) {
-                            // Not confirmed on Home: assume a career already exists, as the unconditional
-                            // true this replaced always did. isOnHomeScreen() == false does not prove the
-                            // training menu specifically - it also covers a screen the probe did not
-                            // recognize - but it is still evidence against an empty Home lobby.
-                            coldStartConfirmedCareer = true
+                            // Only treat a non-Home cold start as an open career on a positive
+                            // career signal (training menu, career-end screen, or in-career pill).
+                            // Setup screens (Scenario, Trainee, Legacy, Support Deck, Final
+                            // Confirmation) and unrecognized screens stay in launch mode so run 1
+                            // handles Quick Mode properly and stays pending on pre-start failure.
+                            coldStartConfirmedCareer =
+                                CareerLaunchNavigator.isPositiveCareerSignalState(
+                                    coldStartNavigator.lastHomeProbeState,
+                                    coldStartNavigator.lastHomeProbeQuickModeDialog,
+                                )
                         }
                     } catch (e: InterruptedException) {
                         // A bot stop while the probe builds its Game: the loop's first stop check exits and the post-loop branch reports it.

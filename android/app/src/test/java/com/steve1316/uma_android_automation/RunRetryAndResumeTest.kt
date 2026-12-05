@@ -404,6 +404,105 @@ class RunRetryAndResumeTest {
         }
 
         @Test
+        fun `cold start only sets coldStartConfirmedCareer on a positive career signal, never on setup or unknown screens`() {
+            // Setup, lobby, dialog, and unknown screens must NOT confirm an open career.
+            val nonCareerStates =
+                listOf(
+                    null,
+                    CareerLaunchNavigator.LaunchScreenState.HOME_SCREEN,
+                    CareerLaunchNavigator.LaunchScreenState.TITLE_SCREEN,
+                    CareerLaunchNavigator.LaunchScreenState.SCENARIO_SELECT,
+                    CareerLaunchNavigator.LaunchScreenState.TRAINEE_SELECT_SCREEN,
+                    CareerLaunchNavigator.LaunchScreenState.LEGACY_SELECT_SCREEN,
+                    CareerLaunchNavigator.LaunchScreenState.SUPPORT_DECK_SCREEN,
+                    CareerLaunchNavigator.LaunchScreenState.PRE_RUN_CONFIRMATION,
+                    CareerLaunchNavigator.LaunchScreenState.CINEMATIC_INTRO,
+                    CareerLaunchNavigator.LaunchScreenState.TP_RESTORE_DIALOG,
+                    CareerLaunchNavigator.LaunchScreenState.RECOVER_TP_QUANTITY,
+                    CareerLaunchNavigator.LaunchScreenState.VETERAN_UMAMUSUME_MAX,
+                    CareerLaunchNavigator.LaunchScreenState.POST_RUN_RESULTS,
+                    CareerLaunchNavigator.LaunchScreenState.DIALOG_HANDLED,
+                    CareerLaunchNavigator.LaunchScreenState.UNKNOWN,
+                )
+            for (state in nonCareerStates) {
+                assertFalse(
+                    CareerLaunchNavigator.isPositiveCareerSignalState(state),
+                    "$state is not a positive career signal",
+                )
+            }
+            assertFalse(
+                CareerLaunchNavigator.isPositiveCareerSignalState(
+                    CareerLaunchNavigator.LaunchScreenState.QUICK_MODE_PROMPT,
+                    quickModeDialogVisible = true,
+                ),
+                "Quick Mode Settings dialog during launch must stay in launch mode",
+            )
+
+            // Positive career signals: training menu, training selection, career-end screens, Continue Career, in-career pill.
+            val positiveStates =
+                listOf(
+                    CareerLaunchNavigator.LaunchScreenState.ACTIVE_TRAINING_MENU,
+                    CareerLaunchNavigator.LaunchScreenState.TRAINING_SELECTION_SCREEN,
+                    CareerLaunchNavigator.LaunchScreenState.CAREER_SUMMARY,
+                    CareerLaunchNavigator.LaunchScreenState.CAREER_END_SKILL_SCREEN,
+                    CareerLaunchNavigator.LaunchScreenState.COMPLETE_CAREER_CONFIRMATION,
+                    CareerLaunchNavigator.LaunchScreenState.CAREER_COMPLETE_DIALOG,
+                    CareerLaunchNavigator.LaunchScreenState.CONTINUE_CAREER_DIALOG,
+                    CareerLaunchNavigator.LaunchScreenState.SPARKS_SCREEN,
+                    CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE,
+                )
+            for (state in positiveStates) {
+                assertTrue(
+                    CareerLaunchNavigator.isPositiveCareerSignalState(state),
+                    "$state is a positive career signal",
+                )
+            }
+            assertTrue(
+                CareerLaunchNavigator.isPositiveCareerSignalState(
+                    CareerLaunchNavigator.LaunchScreenState.QUICK_MODE_PROMPT,
+                    quickModeDialogVisible = false,
+                ),
+                "bare in-career Skip pill without Quick Mode dialog is a positive career signal",
+            )
+
+            // Restarting on the Support Deck screen keeps run 1 in launch mode: Quick Mode prompt is NOT
+            // misclassified as TAP_TO_CONTINUE, and a failure before Start Career halts with run 1 pending.
+            val supportDeckConfirmed =
+                CareerLaunchNavigator.isPositiveCareerSignalState(CareerLaunchNavigator.LaunchScreenState.SUPPORT_DECK_SCREEN)
+            val run1InFlight =
+                StartModule.runEnteredWithCareerInFlight(
+                    runCareerInFlight = false,
+                    runIndex = 1,
+                    startFromRun = 1,
+                    coldStartConfirmedCareer = supportDeckConfirmed,
+                )
+            assertFalse(run1InFlight, "restarting on Support Deck must launch run 1 in launch mode")
+            assertTrue(
+                com.steve1316.uma_android_automation.utils.isLaunchQuickModePrompt(
+                    resumingInProgressCareer = run1InFlight,
+                    skipToggleAlreadyDone = false,
+                    previousCareerScreensAhead = false,
+                ),
+                "launch Quick Mode prompt stays reachable when restarting from Support Deck",
+            )
+            val preStartFailure = TaskResult.Error(TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED, "deck validation failed", careerStarted = false)
+            assertTrue(
+                StartModule.navigationFailedBeforeCareer(preStartFailure, run1InFlight),
+                "failure before Start Career after Support Deck restart must halt with run 1 pending",
+            )
+
+            // Wiring: StartModule uses isPositiveCareerSignalState in the non-Home branch, never unconditional true.
+            assertTrue(
+                startModule.contains("CareerLaunchNavigator.isPositiveCareerSignalState("),
+                "cold-start non-Home branch must require a positive career signal",
+            )
+            assertTrue(
+                startModule.contains("coldStartConfirmedCareer = navResult.careerLaunched || navResult.careerResumed"),
+                "cold-start Home launch confirms career only when a career launched or resumed",
+            )
+        }
+
+        @Test
         fun `runEnteredWithCareerInFlight matches its full truth table`() {
             for (runCareerInFlight in listOf(false, true)) {
                 for (onStartRun in listOf(false, true)) {
