@@ -176,21 +176,34 @@ class StartAfterMidLaunchStopTest {
 
         @Test
         fun `a failed outer navigation after Start Career was tapped reports a career left in the slot`() {
-            for (state in listOf("PRE_RUN_CONFIRMATION", "UNKNOWN", "TAP_TO_CONTINUE", "QUICK_MODE_PROMPT", "WEDGED", "INTERRUPTED")) {
+            for (state in listOf(
+                "SCENARIO_SELECT",
+                "TRAINEE_SELECT_SCREEN",
+                "LEGACY_SELECT_SCREEN",
+                "SUPPORT_DECK_SCREEN",
+                "PRE_RUN_CONFIRMATION",
+                "UNKNOWN",
+                "TAP_TO_CONTINUE",
+                "QUICK_MODE_PROMPT",
+                "WEDGED",
+                "INTERRUPTED",
+            )) {
                 val tapped = NavigationResult(success = false, lastDetectedState = state, careerStartTapped = true)
                 val untapped = NavigationResult(success = false, lastDetectedState = state, careerStartTapped = false)
                 assertTrue(navigationLeftCareer(careerExpected = false, nav = tapped), "$state after Start Career tap leaves a career in flight")
                 assertFalse(navigationLeftCareer(careerExpected = false, nav = untapped), "$state before Start Career tap leaves no career in flight")
             }
-            // A Final Confirmation refusal never reports a career in flight even if careerExpected was true.
+            // A Final Confirmation refusal never reports a career in flight even if careerExpected or careerStartTapped was true.
             for (key in FINAL_CONFIRMATION_REFUSAL_KEYS) {
-                assertFalse(
-                    navigationLeftCareer(
-                        careerExpected = true,
-                        nav = NavigationResult(success = false, lastDetectedState = "PRE_RUN_CONFIRMATION", reasonKey = key, careerStartTapped = false),
-                    ),
-                    key,
-                )
+                for (tapped in listOf(false, true)) {
+                    assertFalse(
+                        navigationLeftCareer(
+                            careerExpected = true,
+                            nav = NavigationResult(success = false, lastDetectedState = "PRE_RUN_CONFIRMATION", reasonKey = key, careerStartTapped = tapped),
+                        ),
+                        "$key (careerStartTapped=$tapped)",
+                    )
+                }
             }
         }
 

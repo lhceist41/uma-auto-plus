@@ -404,6 +404,29 @@ class RunRetryAndResumeTest {
         }
 
         @Test
+        fun `runEnteredWithCareerInFlight matches its full truth table`() {
+            for (runCareerInFlight in listOf(false, true)) {
+                for (onStartRun in listOf(false, true)) {
+                    for (coldStartConfirmed in listOf(false, true)) {
+                        val startFromRun = 2
+                        val runIndex = if (onStartRun) startFromRun else startFromRun + 1
+                        val expected = runCareerInFlight || (onStartRun && coldStartConfirmed)
+                        assertEquals(
+                            expected,
+                            StartModule.runEnteredWithCareerInFlight(
+                                runCareerInFlight = runCareerInFlight,
+                                runIndex = runIndex,
+                                startFromRun = startFromRun,
+                                coldStartConfirmedCareer = coldStartConfirmed,
+                            ),
+                            "runCareerInFlight=$runCareerInFlight onStartRun=$onStartRun coldStartConfirmed=$coldStartConfirmed",
+                        )
+                    }
+                }
+            }
+        }
+
+        @Test
         fun `a saved queue can be resumed for a day`() {
             assertTrue(startModule.contains("private const val QUEUE_STATE_STALE_MS: Long = 24 * 60 * 60 * 1000L"))
         }

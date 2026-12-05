@@ -2112,6 +2112,49 @@ class RacingRaceSelectionTest {
         assertEquals(Racing.StandardRacingSurfaceTier.NONE, res4.tier)
         assertEquals(1, downCalls4, "No recovery down-swipe when zero upward swipes succeeded")
         assertEquals(2, upCalls4)
+
+        // Case 5: Recovery swipe budget tracks the last usable upward step (lastUsableUpStep = 1),
+        // not step 0: after stepping up to usable Page 1 (step 1) and drifting through 2 empty pages
+        // (steps 2 and 3, exhausting maxUpSwipes = 3), recovery caps at (3 - 1) + 1 = 3 down-swipes.
+        val driftedEmpty2 = Page(98, emptyList(), emptyList())
+        var stage5 = 0
+        var downCalls5 = 0
+        var recoveryDownIdx = 0
+        val recoveryEmptyPages = (200..210).map { Page(it, emptyList(), emptyList()) }
+        val res5 =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = page0BPlus,
+                hasEnterableRows = { it.surfaces.isNotEmpty() },
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Turf",
+                        allowOffSurfaceFallback = { true },
+                        rowDistances = p.distances,
+                        preferredDistances = mileOnly,
+                        allowDistanceFallback = true,
+                    )
+                },
+                scrollDown = { from ->
+                    downCalls5++
+                    when (from.id) {
+                        0 -> page1Dist
+                        1 -> page2Empty
+                        else -> recoveryEmptyPages[recoveryDownIdx++]
+                    }
+                },
+                scrollUp = {
+                    when (stage5++) {
+                        0 -> page1Dist
+                        1 -> driftedEmpty
+                        else -> driftedEmpty2
+                    }
+                },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(Racing.StandardRacingSurfaceTier.NONE, res5.tier)
+        assertEquals(3, recoveryDownIdx, "recovery budget must be (upSwipesSucceeded - lastUsableUpStep) + 1 = 3, not 4")
+        assertEquals(5, downCalls5, "2 initial down swipes + 3 bounded recovery down swipes")
     }
 
     @Test
