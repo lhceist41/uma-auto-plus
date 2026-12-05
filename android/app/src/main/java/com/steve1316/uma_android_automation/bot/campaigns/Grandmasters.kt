@@ -283,8 +283,10 @@ class Grandmasters(game: Game) : Campaign(game) {
                         MessageLog.i(TAG, "[GRANDMASTERS] [ABSORB] Closed reopened Active Insight Tree.")
                     PostAbsorbTreeCloseOutcome.DID_NOT_REOPEN ->
                         MessageLog.i(TAG, "[GRANDMASTERS] [ABSORB] Insight Tree did not reopen; main screen already visible.")
-                    PostAbsorbTreeCloseOutcome.TIMED_OUT ->
-                        MessageLog.w(TAG, "[GRANDMASTERS] [ABSORB] Neither reopened Insight Tree nor main screen appeared after absorb; continuing.")
+                    PostAbsorbTreeCloseOutcome.TIMED_OUT -> {
+                        MessageLog.w(TAG, "[GRANDMASTERS] [ABSORB] Post-absorb Insight Tree close timed out; skipping energy/mood refresh.")
+                        return false
+                    }
                 }
                 lastWisdomHeldDay = -1
                 return true
@@ -573,6 +575,9 @@ internal fun closeInsightTreeAfterAbsorb(
             tapCloseTree()
             if (isInsightTreeOpen()) {
                 tapCloseTree()
+                if (isInsightTreeOpen()) {
+                    return PostAbsorbTreeCloseOutcome.TIMED_OUT
+                }
             }
             return PostAbsorbTreeCloseOutcome.CLOSED_REOPENED_TREE
         }

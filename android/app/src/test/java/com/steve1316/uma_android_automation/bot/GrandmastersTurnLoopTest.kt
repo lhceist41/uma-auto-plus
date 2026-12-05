@@ -841,6 +841,19 @@ class GrandmastersTurnLoopTest {
             assertEquals(3, timeoutPolls)
             assertEquals(0, timeoutCloses)
 
+            // Case 5: Tree stays open even after two Close taps -> reports TIMED_OUT instead of CLOSED_REOPENED_TREE.
+            var stuckCloseTaps = 0
+            val stuckOpenOutcome =
+                closeInsightTreeAfterAbsorb(
+                    initialWait = {},
+                    pollWait = {},
+                    isInsightTreeOpen = { true },
+                    isMainOrRaceDayVisible = { false },
+                    tapCloseTree = { stuckCloseTaps++ },
+                )
+            assertEquals(PostAbsorbTreeCloseOutcome.TIMED_OUT, stuckOpenOutcome, "tree still open after two Close taps must report TIMED_OUT")
+            assertEquals(2, stuckCloseTaps, "must attempt Close twice before reporting TIMED_OUT")
+
             // Wiring: both training-day (onMainScreenEntry) and race-day (maybeAbsorbWisdomOnRaceDay) paths
             // route through absorbFromOpenInsightTree(), which calls closeInsightTreeAfterAbsorb() after confirmation.
             val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText().replace("\r\n", "\n")
@@ -858,9 +871,15 @@ class GrandmastersTurnLoopTest {
             val absorbFn = gmSrc.substringAfter("private fun absorbFromOpenInsightTree(): Boolean").substringBefore("private fun closeInsightTree(")
             val confirmTapIdx = absorbFn.indexOf("ABSORB_CONFIRM_ACCEPT_X")
             val closeCallIdx = absorbFn.indexOf("closeInsightTreeAfterAbsorb(")
+            val timedOutReturnIdx = absorbFn.indexOf("PostAbsorbTreeCloseOutcome.TIMED_OUT ->")
             val returnTrueIdx = absorbFn.indexOf("return true")
             assertTrue(confirmTapIdx in 0 until closeCallIdx, "must poll and close the reopened Insight Tree after confirming absorb")
             assertTrue(closeCallIdx < returnTrueIdx, "must close the reopened Insight Tree before returning true")
+            assertTrue(
+                timedOutReturnIdx in closeCallIdx until returnTrueIdx &&
+                    absorbFn.substring(timedOutReturnIdx, returnTrueIdx).contains("return false"),
+                "TIMED_OUT must return false so callers do not read energy/mood over an unclosed modal",
+            )
             assertTrue(absorbFn.contains("grandmastersInsightTreePresent("), "must probe for reopened Active Insight Tree")
             assertTrue(absorbFn.contains("checkMainScreen() || super.checkMandatoryRacePrepScreen()"), "must stop polling early when training or race-day main screen is already visible")
         }
