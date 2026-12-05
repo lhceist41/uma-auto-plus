@@ -1230,6 +1230,30 @@ class TrainingEventSpecialSelectionTest {
                 "scenario, character, and support loops in findMostSimilarString must all score via scoreEventTitle",
             )
         }
+
+        @Test
+        fun `Grandmasters scenario event data includes Invitation to the SWBC and Those Who Ran Before`() {
+            val gm = shippedScenarios.optJSONObject("Grandmasters")
+            assertNotNull(gm, "scenarios.json must contain a Grandmasters entry")
+            assertTrue(gm!!.length() > 0, "Grandmasters scenario event data must not be empty")
+            assertTrue(gm.has("Invitation to the SWBC"), "Grandmasters must include Invitation to the SWBC")
+            assertTrue(gm.has("Those Who Ran Before"), "Grandmasters must include Those Who Ran Before")
+            assertEquals(3, gm.getJSONArray("Those Who Ran Before").length(), "Those Who Ran Before has three goddess choices")
+
+            val similarity = StringSimilarityServiceImpl(JaroWinklerStrategy())
+            val swbcOcr = TrainingEventRecognizer.cleanTitle("Invitation to the SWBC")
+            var bestTitle = ""
+            var bestScore = 0.0
+            for (eventKey in gm.keys()) {
+                val score = TrainingEventRecognizer.scoreEventTitle(swbcOcr, eventKey, similarity)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestTitle = eventKey
+                }
+            }
+            assertEquals("Invitation to the SWBC", bestTitle)
+            assertEquals(1.0, bestScore, 1e-9)
+        }
     }
 
     private fun loadRepoFile(relativePath: String): String {

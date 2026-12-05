@@ -141,5 +141,20 @@
         ]
     },
     "Grand Concert": {},
-    "Grandmasters": {}
+    "Grandmasters": {
+        "Invitation to the WBC": [
+            "Nothing happens"
+        ],
+        "Invitation to the SWBC": [
+            "Nothing happens"
+        ],
+        "All Set for the Grandmasters!": [
+            "Nothing happens"
+        ],
+        "Those Who Ran Before": [
+            "※ Godolphin Barb (Insight Lvl 4+)\nAll stats +10\nSkill points +40\nWisdom of the Sea hint +1\n----------\n※ Insight Lvl 1-3\nSea's Blessing hint +1",
+            "※ Darley Arabian (Insight Lvl 4+)\nAll stats +10\nSkill points +40\nWisdom of the Sun hint +1\n----------\n※ Insight Lvl 1-3\nSun's Blessing hint +1",
+            "※ Byerley Turk (Insight Lvl 4+)\nAll stats +10\nSkill points +40\nWisdom of the Earth hint +1\n----------\n※ Insight Lvl 1-3\nEarth's Blessing hint +1"
+        ]
+    }
 }
