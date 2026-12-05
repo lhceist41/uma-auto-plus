@@ -531,6 +531,7 @@ internal val STUCK_SCREEN_LABELS: Map<String, String> =
         "SKILL_EVOLUTION_DIALOG" to "the Skill Evolution dialog",
         "SKILL_EVOLUTION_CUT_IN" to "the Skill Evolution animation",
         "QUIT_GAME_DIALOG" to "the quit game dialog",
+        "UNMATCHED_CONFIRM_DIALOG" to "an unrecognised confirmation dialog",
         "SPARKS_SCREEN" to "the Sparks screen",
         "CONFIRM_REROLL_DIALOG" to "the Confirm Reroll dialog",
         "SPARKS_REROLLED_RESULT" to "the Sparks Rerolled screen",

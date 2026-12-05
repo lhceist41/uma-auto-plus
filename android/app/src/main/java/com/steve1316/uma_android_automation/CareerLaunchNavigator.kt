@@ -421,7 +421,9 @@ internal fun isQuitGameDialogText(text: String?): Boolean {
 
 /**
  * Classifies the generic advance-button branch in [CareerLaunchNavigator.detectScreenState],
- * ensuring the game's "quit the game?" confirmation dialog is never classified as POST_RUN_RESULTS.
+ * ensuring the game's "quit the game?" confirmation dialog is never classified as POST_RUN_RESULTS,
+ * and that an unmatched OK+Cancel confirmation dialog between runs (unread title, banner template
+ * miss, or unmapped title) never falls through to generic OK where it could spend Carats.
  * OCR ([readQuitDialogText]) is only evaluated when OK or Cancel is visible.
  */
 internal fun classifyPostRunOrQuitState(
@@ -429,12 +431,16 @@ internal fun classifyPostRunOrQuitState(
     hasOk: Boolean,
     hasCancel: Boolean,
     hasOtherAdvanceButton: Boolean,
+    careerLaunchInitiated: Boolean = false,
     readQuitDialogText: () -> String?,
 ): CareerLaunchNavigator.LaunchScreenState? {
     if (hasOk || hasCancel) {
         if (isQuitGameDialogText(readQuitDialogText())) {
             return CareerLaunchNavigator.LaunchScreenState.QUIT_GAME_DIALOG
         }
+    }
+    if (!careerLaunchInitiated && hasOk && hasCancel) {
+        return CareerLaunchNavigator.LaunchScreenState.UNMATCHED_CONFIRM_DIALOG
     }
     return if (hasNext || hasOk || hasOtherAdvanceButton) {
         CareerLaunchNavigator.LaunchScreenState.POST_RUN_RESULTS
@@ -771,6 +777,9 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
 
         /** The game's "quit the game?" confirmation dialog (Cancel / OK); dismissed with Cancel, never OK. */
         QUIT_GAME_DIALOG,
+
+        /** An unmatched OK+Cancel confirmation dialog between runs (unread or unmapped title); dismissed with Cancel, never OK. */
+        UNMATCHED_CONFIRM_DIALOG,
 
         /** Career-end SPARKS screen: the generated spark set with "Reroll Sparks" + Confirm. */
         SPARKS_SCREEN,
@@ -2190,12 +2199,24 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             else -> Unit
         }
 
-        // The game's "quit the game?" confirmation dialog (Cancel / OK) must never fall through
-        // to POST_RUN_RESULTS, whose handler clicks OK and closes the game.
+        // The game's "quit the game?" confirmation dialog (Cancel / OK) and any unmatched
+        // between-run OK+Cancel dialog (unread title, banner template miss, or unmapped title)
+        // must never fall through to POST_RUN_RESULTS, whose handler clicks OK (closing the game
+        // or spending Carats on Purchase Daily Race Ticket / Purchase Alarm Clock).
         val hasOk = ButtonOk.check(iu, sourceBitmap = bitmap)
         val hasCancel = ButtonCancel.check(iu, sourceBitmap = bitmap)
-        if (classifyPostRunOrQuitState(hasNext = false, hasOk = hasOk, hasCancel = hasCancel, hasOtherAdvanceButton = false) { readQuitDialogText(bitmap) } == LaunchScreenState.QUIT_GAME_DIALOG) {
-            return LaunchScreenState.QUIT_GAME_DIALOG
+        when (
+            classifyPostRunOrQuitState(
+                hasNext = false,
+                hasOk = hasOk,
+                hasCancel = hasCancel,
+                hasOtherAdvanceButton = false,
+                careerLaunchInitiated = careerLaunchInitiated,
+            ) { readQuitDialogText(bitmap) }
+        ) {
+            LaunchScreenState.QUIT_GAME_DIALOG -> return LaunchScreenState.QUIT_GAME_DIALOG
+            LaunchScreenState.UNMATCHED_CONFIRM_DIALOG -> return LaunchScreenState.UNMATCHED_CONFIRM_DIALOG
+            else -> Unit
         }
 
         // POST_RUN_RESULTS - generic post-run / between-screens dialog with Next, OK, Confirm,
@@ -2510,6 +2531,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             LaunchScreenState.SKILL_EVOLUTION_DIALOG -> handleSkillEvolutionDialog()
             LaunchScreenState.SKILL_EVOLUTION_CUT_IN -> handleSkillEvolutionCutIn()
             LaunchScreenState.QUIT_GAME_DIALOG -> handleQuitGameDialog()
+            LaunchScreenState.UNMATCHED_CONFIRM_DIALOG -> handleUnmatchedConfirmDialog()
             LaunchScreenState.POST_RUN_RESULTS -> handlePostRunResults()
             LaunchScreenState.VETERAN_UMAMUSUME_MAX -> handleVeteranUmamusumeMax()
             LaunchScreenState.CAREER_COMPLETE_DIALOG -> handleCareerCompleteDialog()
@@ -2845,6 +2867,40 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             waitSafe(1.5)
         } else {
             MessageLog.w(TAG, "[NAV] Quit Game dialog Cancel button missed; re-detecting (refusing to tap OK).")
+            waitSafe(1.0)
+        }
+        return TransitionResult.Continue
+    }
+
+    /**
+     * UNMATCHED_CONFIRM_DIALOG: an OK+Cancel confirmation dialog between runs whose title was
+     * unreadable (empty OCR or missed dialog banner) or matched no mapped [BetweenRunDialog].
+     * Always dismisses with Cancel and never taps generic OK so a misread purchase dialog
+     * (Purchase Daily Race Ticket, Purchase Alarm Clock, etc.) cannot spend Carats.
+     */
+    private fun handleUnmatchedConfirmDialog(): TransitionResult {
+        val bitmap = iu.getSourceBitmap()
+        val bannerUp = DialogUtils.check(iu, sourceBitmap = bitmap)
+        val title =
+            if (bannerUp) {
+                try {
+                    DialogUtils.getTitle(iu, bitmap, logOnMiss = false)
+                } catch (e: InterruptedException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            } else {
+                null
+            }
+        MessageLog.w(
+            TAG,
+            "[NAV] Unmatched between-run OK+Cancel dialog (banner=$bannerUp, title=${title ?: "<unreadable>"}); dismissing with Cancel (never generic OK).",
+        )
+        if (ButtonCancel.click(iu, sourceBitmap = bitmap)) {
+            waitSafe(1.5)
+        } else {
+            MessageLog.w(TAG, "[NAV] Unmatched OK+Cancel dialog Cancel button missed; re-detecting (refusing to tap generic OK).")
             waitSafe(1.0)
         }
         return TransitionResult.Continue
@@ -5375,6 +5431,12 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         // capture, dismiss it with Cancel rather than clicking OK and closing the game.
         if (ButtonOk.check(iu, sourceBitmap = bitmap) && isQuitGameDialogText(readQuitDialogText(bitmap))) {
             return handleQuitGameDialog()
+        }
+
+        // Defense in depth: if an unmatched OK+Cancel confirmation dialog appeared between
+        // detection and this capture between runs, dismiss it with Cancel rather than clicking OK.
+        if (!careerLaunchInitiated && ButtonOk.check(iu, sourceBitmap = bitmap) && ButtonCancel.check(iu, sourceBitmap = bitmap)) {
+            return handleUnmatchedConfirmDialog()
         }
 
         var clickedButton = ""

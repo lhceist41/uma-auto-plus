@@ -789,14 +789,88 @@ class BetweenRunDialogsTest {
                 CareerLaunchNavigator.LaunchScreenState.POST_RUN_RESULTS,
                 classifyPostRunOrQuitState(hasNext = false, hasOk = true, hasCancel = false, hasOtherAdvanceButton = false) { "Bond Level Up" },
             )
+            // Between runs, an unmatched OK+Cancel dialog (empty title, banner miss, or unmapped title)
+            // must NEVER classify as POST_RUN_RESULTS so generic OK cannot spend Carats.
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.UNMATCHED_CONFIRM_DIALOG,
+                classifyPostRunOrQuitState(hasNext = false, hasOk = true, hasCancel = true, hasOtherAdvanceButton = false, careerLaunchInitiated = false) { "" },
+                "empty title on OK+Cancel between runs must route to UNMATCHED_CONFIRM_DIALOG",
+            )
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.UNMATCHED_CONFIRM_DIALOG,
+                classifyPostRunOrQuitState(hasNext = false, hasOk = true, hasCancel = true, hasOtherAdvanceButton = false, careerLaunchInitiated = false) { null },
+                "null/unreadable title on OK+Cancel between runs must route to UNMATCHED_CONFIRM_DIALOG",
+            )
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.UNMATCHED_CONFIRM_DIALOG,
+                classifyPostRunOrQuitState(hasNext = false, hasOk = true, hasCancel = true, hasOtherAdvanceButton = false, careerLaunchInitiated = false) { "Unmapped Purchase Prompt" },
+                "unmatched title on OK+Cancel between runs must route to UNMATCHED_CONFIRM_DIALOG",
+            )
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.UNMATCHED_CONFIRM_DIALOG,
+                classifyPostRunOrQuitState(hasNext = true, hasOk = true, hasCancel = true, hasOtherAdvanceButton = false, careerLaunchInitiated = false) { "Unmapped Prompt" },
+                "OK+Cancel modal over a dimmed Next between runs must still route to UNMATCHED_CONFIRM_DIALOG",
+            )
+            // After Start Career (careerLaunchInitiated = true), the between-run guard stands down.
             assertEquals(
                 CareerLaunchNavigator.LaunchScreenState.POST_RUN_RESULTS,
-                classifyPostRunOrQuitState(hasNext = false, hasOk = true, hasCancel = true, hasOtherAdvanceButton = false) { "Mission Complete" },
+                classifyPostRunOrQuitState(hasNext = false, hasOk = true, hasCancel = true, hasOtherAdvanceButton = false, careerLaunchInitiated = true) { "Mission Complete" },
             )
             // A non-quit dialog showing only Cancel (no Next/OK/Confirm/Close) falls through to later detectors.
             assertNull(
                 classifyPostRunOrQuitState(hasNext = false, hasOk = false, hasCancel = true, hasOtherAdvanceButton = false) { "Restore TP?" },
             )
+        }
+
+        @Test
+        fun `unmatched between-run OK+Cancel dialogs never reach generic OK while legitimate dialogs keep working`() {
+            // Unread or unmatched between-run dialog returns null from readBetweenRunDialog and is caught as UNMATCHED_CONFIRM_DIALOG.
+            assertNull(readBetweenRunDialog(careerLaunchInitiated = false, bannerUp = { true }, title = { "" }))
+            assertNull(readBetweenRunDialog(careerLaunchInitiated = false, bannerUp = { true }, title = { null }))
+            assertNull(readBetweenRunDialog(careerLaunchInitiated = false, bannerUp = { false }, title = { "Purchase Daily Race Ticket" }))
+            assertNull(readBetweenRunDialog(careerLaunchInitiated = false, bannerUp = { true }, title = { "Garbled Title" }))
+
+            // Legitimate single-button OK between-run screens (no Cancel) still advance via POST_RUN_RESULTS.
+            for (label in listOf("Date Changed", "Special Missions", "Confirmation", "Bond Level Up", "")) {
+                assertEquals(
+                    CareerLaunchNavigator.LaunchScreenState.POST_RUN_RESULTS,
+                    classifyPostRunOrQuitState(hasNext = false, hasOk = true, hasCancel = false, hasOtherAdvanceButton = false, careerLaunchInitiated = false) { label },
+                    "single-button OK dialog '$label' must still classify as POST_RUN_RESULTS",
+                )
+            }
+
+            // Legitimate Next/Confirm/Close screens (no OK) still advance via POST_RUN_RESULTS.
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.POST_RUN_RESULTS,
+                classifyPostRunOrQuitState(hasNext = true, hasOk = false, hasCancel = false, hasOtherAdvanceButton = false, careerLaunchInitiated = false) { "" },
+            )
+            assertEquals(
+                CareerLaunchNavigator.LaunchScreenState.POST_RUN_RESULTS,
+                classifyPostRunOrQuitState(hasNext = false, hasOk = false, hasCancel = false, hasOtherAdvanceButton = true, careerLaunchInitiated = false) { "" },
+            )
+
+            // Wiring: RECOVER_TP_QUANTITY and mapped BetweenRunDialog (e.g. Data Download) precede UNMATCHED_CONFIRM_DIALOG,
+            // and UNMATCHED_CONFIRM_DIALOG precedes POST_RUN_RESULTS and never touches ButtonOk.
+            val detect = body(navigator, "private fun detectScreenState(")
+            val tpQtyIdx = detect.indexOf("return LaunchScreenState.RECOVER_TP_QUANTITY")
+            val dialogIdx = detect.indexOf("return LaunchScreenState.DIALOG_HANDLED")
+            val quitIdx = detect.indexOf("return LaunchScreenState.QUIT_GAME_DIALOG")
+            val unmatchedIdx = detect.indexOf("return LaunchScreenState.UNMATCHED_CONFIRM_DIALOG")
+            val postRunIdx = detect.indexOf("return LaunchScreenState.POST_RUN_RESULTS")
+            assertTrue(tpQtyIdx in 0 until dialogIdx, "RECOVER_TP_QUANTITY must precede BetweenRunDialog")
+            assertTrue(dialogIdx in 0 until quitIdx, "BetweenRunDialog must precede QUIT_GAME_DIALOG")
+            assertTrue(quitIdx in 0 until unmatchedIdx, "QUIT_GAME_DIALOG must precede UNMATCHED_CONFIRM_DIALOG")
+            assertTrue(unmatchedIdx in 0 until postRunIdx, "UNMATCHED_CONFIRM_DIALOG must precede POST_RUN_RESULTS")
+            assertTrue(navigator.contains("LaunchScreenState.UNMATCHED_CONFIRM_DIALOG -> handleUnmatchedConfirmDialog()"))
+
+            val unmatchedHandler = body(navigator, "private fun handleUnmatchedConfirmDialog(")
+            assertTrue(unmatchedHandler.contains("ButtonCancel.click(iu"), "UNMATCHED_CONFIRM_DIALOG must dismiss with Cancel")
+            assertFalse(unmatchedHandler.contains("ButtonOk"), "UNMATCHED_CONFIRM_DIALOG must never touch ButtonOk")
+
+            val postRunHandler = body(navigator, "private fun handlePostRunResults(")
+            val unmatchedGuardIdx = postRunHandler.indexOf("return handleUnmatchedConfirmDialog()")
+            val okClickIdx = postRunHandler.indexOf("ButtonOk.click(iu, sourceBitmap = bitmap)")
+            assertTrue(unmatchedGuardIdx in 0 until okClickIdx, "handlePostRunResults must guard against unmatched OK+Cancel dialogs before clicking OK")
         }
 
         @Test
