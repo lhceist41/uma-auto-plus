@@ -614,11 +614,12 @@ export const trainerAdvisories: Record<string, { recommended?: string[]; avoid?:
         ],
     },
     "Ines Fujin": {
-        // Turf=A, Mile=A/Medium=A, Front=A (Pace C/Late G/End G - Front is LOCKED); Speed+15%/
+        // Turf=A, Mile=A/Medium=A, Front=A (Pace C/Late G/End G; Front is LOCKED); Speed+15%/
         // Guts+15%. Dense 9-goal chain, no fan-count objective; cleanest of the batch. Presets
-        // keep Long out of preferredDistances so the hidden Classic-Arima + Tenno-Autumn-win
-        // combo can never redirect her Japan Cup final to Arima Kinen (Long C). Kikuka t44 is
-        // participate-only, survivable.
+        // keep Long out of preferredDistances (also limiting voluntary standard races outside
+        // Grandmasters on both outfits, which is intended) so the hidden Classic-Arima +
+        // Tenno-Autumn-win combo can never redirect her Japan Cup final to Arima Kinen (Long C).
+        // Kikuka t44 is participate-only, survivable.
         recommended: ["Trackblazer", "URA Finale"],
     },
     "Mejiro Ardan": {
@@ -943,6 +944,7 @@ export const trainerAdvisories: Record<string, { recommended?: string[]; avoid?:
         // t29 5000-fan goal, a t57 "top 3 in 3 G3 or higher races" goal (turns 43-57 window), and a t72 Arima Kinen 25000-fan
         // entry gate; URA ships an 8-race Mile/Medium G1/G2 plan clearing all three plus her Satsuki Sho and Japanese Derby
         // secret events, while Unity Cup and Grand Concert rely on Racing.kt's trophy-criteria detector on Turf Mile/Medium G3+.
+        // Locking preferredDistances to Mile/Medium also limits voluntary standard races outside Grandmasters (intended: Sprint G / Long E).
         recommended: [],
     },
 }
