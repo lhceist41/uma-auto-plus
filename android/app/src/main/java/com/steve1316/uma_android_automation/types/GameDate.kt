@@ -83,14 +83,16 @@ class GameDate {
      * Constructor that takes a day argument (turn number) to calculate the year/month/phase.
      *
      * @param day The turn number to convert.
+     * @param scenario Optional active scenario name for scenario-specific Finale labels in [toString].
      */
-    constructor(day: Int) {
+    constructor(day: Int, scenario: String? = null) {
         // Calculate the components based on the turn number.
-        val tmpDate = fromDay(day)
+        val tmpDate = fromDay(day, scenario)
         this.year = tmpDate.year
         this.month = tmpDate.month
         this.phase = tmpDate.phase
         this.day = day
+        this.scenario = scenario
 
         // Update season flags.
         bIsPreDebut = this.day < 12
@@ -126,16 +128,17 @@ class GameDate {
          * Converts a day (or turn number) into a [GameDate] object.
          *
          * @param day The day number (turn number) to convert.
+         * @param scenario Optional active scenario name for scenario-specific Finale labels in [toString].
          * @return The [GameDate] object generated from the day number.
          */
-        fun fromDay(day: Int): GameDate {
+        fun fromDay(day: Int, scenario: String? = null): GameDate {
             // Clamp minimum day to 1 (Junior Year Early Jan).
             if (day < 1) {
                 return GameDate(
                     year = DateYear.JUNIOR,
                     month = DateMonth.JANUARY,
                     phase = DatePhase.EARLY,
-                )
+                ).also { it.scenario = scenario }
             }
 
             // Values over 72 will break the division-based formula below, so we return a capped Senior Year Late Dec object.
@@ -143,6 +146,7 @@ class GameDate {
                 val tmpDate = GameDate(year = DateYear.SENIOR, month = DateMonth.DECEMBER, phase = DatePhase.LATE)
                 tmpDate.day = day
                 tmpDate.bIsFinaleSeason = true
+                tmpDate.scenario = scenario
                 return tmpDate
             }
 
@@ -160,7 +164,7 @@ class GameDate {
                 year = year,
                 month = month,
                 phase = phase,
-            )
+            ).also { it.scenario = scenario }
         }
 
         /**
@@ -566,7 +570,7 @@ class GameDate {
      * @return The next turn's [GameDate] object.
      */
     fun getNextDate(): GameDate {
-        return fromDay(this.day + 1)
+        return fromDay(this.day + 1, this.scenario)
     }
 
     /**

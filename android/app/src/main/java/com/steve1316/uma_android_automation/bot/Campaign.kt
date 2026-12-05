@@ -714,7 +714,7 @@ abstract class Campaign(game: Game) : Task(game) {
     }
 
     /** Required instance of the GameDate class. */
-    var date: GameDate = GameDate(day = 1)
+    var date: GameDate = GameDate(day = 1, scenario = game.scenario)
 
     /** Operator opt-in for the lightweight per-turn decision corpus (decision_trace + career_state), independent of Debug Mode. */
     private val recordDecisionData: Boolean = SettingsHelper.getBooleanSetting("misc", "recordDecisionData", true)

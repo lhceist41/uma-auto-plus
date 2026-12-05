@@ -1592,11 +1592,11 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         /** The race name a lookup resolved; a lookup that stayed ambiguous names every candidate, and an empty one names none. */
         internal fun plainRaceNames(matches: List<RaceData>): String? = matches.map { it.name }.distinct().joinToString(" or ").ifEmpty { null }
 
-        internal fun plainGoalRaceReason(turn: Int): String = "it is the mandatory career goal race on ${GameDate(turn)}"
+        internal fun plainGoalRaceReason(turn: Int, scenario: String? = null): String = "it is the mandatory career goal race on ${GameDate(turn, scenario)}"
 
-        internal fun plainAgendaReason(turn: Int): String = "it is a scheduled race (from your in-game race agenda or a career goal) on ${GameDate(turn)}"
+        internal fun plainAgendaReason(turn: Int, scenario: String? = null): String = "it is a scheduled race (from your in-game race agenda or a career goal) on ${GameDate(turn, scenario)}"
 
-        internal fun plainPlannedReason(turn: Int): String = "your racing plan lists it for ${GameDate(turn)}"
+        internal fun plainPlannedReason(turn: Int, scenario: String? = null): String = "your racing plan lists it for ${GameDate(turn, scenario)}"
 
         internal fun plainSmartReason(score: String, candidates: Int): String = "smart racing scored it highest of $candidates candidate(s), with a score of $score"
 
@@ -4260,7 +4260,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         // Let the campaign handle any pre-race logic (e.g. using race items in Trackblazer).
         campaign.onScheduledRacePrepScreen()
 
-        logPlainRace(mandatoryRaceName, lastRaceGrade, lastRaceFans, plainGoalRaceReason(campaign.date.day))
+        logPlainRace(mandatoryRaceName, lastRaceGrade, lastRaceFans, plainGoalRaceReason(campaign.date.day, game.scenario))
 
         // If there is a popup warning about racing too many times, confirm the popup to continue as this is a mandatory race.
         if (ButtonOk.click(game.imageUtils, region = game.imageUtils.regionMiddle)) {
@@ -4733,7 +4733,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             // Let the campaign handle any necessary logic on the scheduled race's Race Prep screen (e.g. using race items).
             campaign.onScheduledRacePrepScreen()
 
-            logPlainRace(scheduledRaceName, lastRaceGrade, lastRaceFans, plainAgendaReason(campaign.date.day))
+            logPlainRace(scheduledRaceName, lastRaceGrade, lastRaceFans, plainAgendaReason(campaign.date.day, game.scenario))
             MessageLog.v(TAG, "[RACE] Confirming the scheduled race dialog...")
             ButtonRace.click(game.imageUtils, tries = 30)
             game.wait(game.dialogWaitDelay)
@@ -4871,7 +4871,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 lastRaceGrade = resolved.grade
                 lastRaceFans = resolved.fans
                 stagedExtraRaceEntry = resolved.enteredRace
-                stageRaceLine(resolved.displayName, resolved.grade, resolved.fans, plainPlannedReason(campaign.date.day))
+                stageRaceLine(resolved.displayName, resolved.grade, resolved.fans, plainPlannedReason(campaign.date.day, game.scenario))
                 return true
             }
 

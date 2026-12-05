@@ -747,5 +747,35 @@ class GameDateTest {
             assertEquals("Finale Finals (Turn 75)", GameDate(75).apply { scenario = "URA Finale" }.toString())
             assertEquals("INVALID FINALE DAY (> 75): 76", GameDate(76).apply { scenario = "URA Finale" }.toString())
         }
+
+        @Test
+        fun `scenario propagates through constructor, fromDay, getNextDate, and plain race reasons`() {
+            val gm72 = GameDate(72, scenario = "Grandmasters")
+            assertEquals("Grandmasters", gm72.scenario)
+            val gm73 = gm72.getNextDate()
+            assertEquals("Grandmasters", gm73.scenario)
+            assertEquals("Grandmasters Phase (Turn 73)", gm73.toString())
+
+            val gm77 = GameDate.fromDay(77, scenario = "Grandmasters")
+            assertEquals("Grandmasters Phase (Turn 77)", gm77.toString())
+            val gm78 = gm77.getNextDate()
+            assertEquals("Grandmasters Finale (Turn 78)", gm78.toString())
+
+            val clamped = GameDate.fromDay(0, scenario = "Grandmasters")
+            assertEquals("Grandmasters", clamped.scenario)
+
+            assertTrue(
+                com.steve1316.uma_android_automation.bot.Racing.plainGoalRaceReason(78, "Grandmasters").endsWith("Grandmasters Finale (Turn 78)"),
+                "plainGoalRaceReason must format Grandmasters turn 78 without INVALID FINALE DAY",
+            )
+            assertTrue(
+                com.steve1316.uma_android_automation.bot.Racing.plainAgendaReason(76, "Grandmasters").endsWith("Grandmasters Phase (Turn 76)"),
+                "plainAgendaReason must format Grandmasters turn 76 without INVALID FINALE DAY",
+            )
+            assertTrue(
+                com.steve1316.uma_android_automation.bot.Racing.plainPlannedReason(77, "Grandmasters").endsWith("Grandmasters Phase (Turn 77)"),
+                "plainPlannedReason must format Grandmasters turn 77 without INVALID FINALE DAY",
+            )
+        }
     }
 }

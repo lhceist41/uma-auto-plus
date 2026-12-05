@@ -1009,7 +1009,7 @@ class RacingRaceSelectionTest {
         assertTrue(block.contains("lastRaceGrade = resolved.grade"))
         assertTrue(block.contains("lastRaceFans = resolved.fans"))
         assertTrue(block.contains("stagedExtraRaceEntry = resolved.enteredRace"))
-        assertTrue(block.contains("stageRaceLine(resolved.displayName, resolved.grade, resolved.fans, plainPlannedReason(campaign.date.day))"))
+        assertTrue(block.contains("stageRaceLine(resolved.displayName, resolved.grade, resolved.fans, plainPlannedReason(campaign.date.day, game.scenario))"))
         assertEquals(4, Regex("return selectMandatoryRace\\(").findAll(block).count(), "all 4 selection branches must route through selectMandatoryRace")
         // Only selectMandatoryRace itself should contain bare `return true`.
         assertEquals(1, Regex("\\breturn true\\b").findAll(block).count())
