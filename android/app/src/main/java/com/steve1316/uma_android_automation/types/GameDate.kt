@@ -51,8 +51,11 @@ class GameDate {
     /** Whether the game is in the Pre-Debut phase (Turns 1-11). */
     var bIsPreDebut: Boolean = false
 
-    /** Whether the game is in the Finale season (Turns 73-75). */
+    /** Whether the game is in the Finale season (Turns 73-75, or 73-78 in Grandmasters). */
     var bIsFinaleSeason: Boolean = false
+
+    /** Active scenario name, used to format scenario-specific Finale labels in [toString]. */
+    var scenario: String? = null
 
     /**
      * Constructor that takes year/month/phase arguments to calculate the day.
@@ -576,6 +579,13 @@ class GameDate {
     override fun toString(): String {
         // Special strings for the Finale season.
         if (bIsFinaleSeason) {
+            if (GrandmastersScenario.matches(scenario)) {
+                return when (this.day) {
+                    in 73..77 -> "Grandmasters Phase (Turn ${this.day})"
+                    78 -> "Grandmasters Finale (Turn ${this.day})"
+                    else -> "INVALID FINALE DAY (> 78): ${this.day}"
+                }
+            }
             return when (this.day) {
                 73 -> "Finale Qualifier (Turn ${this.day})"
                 74 -> "Finale Semi-Final (Turn ${this.day})"
@@ -612,6 +622,7 @@ class GameDate {
      * @return True if the date was updated successfully, false otherwise.
      */
     fun update(imageUtils: CustomImageUtils, scenario: String? = null, isOnMainScreen: Boolean = false): Boolean {
+        if (!scenario.isNullOrBlank()) this.scenario = scenario
         val dayBefore = day
         // First try to detect if we're in the Finale season.
         val finalsRead = getFinalsDayWithExactness(imageUtils, isOnMainScreen = isOnMainScreen, scenario = scenario)

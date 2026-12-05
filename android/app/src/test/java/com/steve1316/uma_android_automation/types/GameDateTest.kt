@@ -728,5 +728,24 @@ class GameDateTest {
             assertTrue(date.dayObserved)
             assertTrue(date.lastUpdateSucceeded)
         }
+
+        @Test
+        fun `Grandmasters finale turns 73 to 78 format with Grandmasters labels instead of URA names`() {
+            for (day in 73..77) {
+                val gmDate = GameDate(day).apply { scenario = "Grandmasters" }
+                assertEquals("Grandmasters Phase (Turn $day)", gmDate.toString())
+            }
+            val gmFinale = GameDate(78).apply { scenario = "Grandmasters" }
+            assertEquals("Grandmasters Finale (Turn 78)", gmFinale.toString())
+
+            val gmInvalid = GameDate(79).apply { scenario = "Grandmasters" }
+            assertEquals("INVALID FINALE DAY (> 78): 79", gmInvalid.toString())
+
+            // Non-Grandmasters scenarios keep the URA Finale labels unchanged.
+            assertEquals("Finale Qualifier (Turn 73)", GameDate(73).apply { scenario = "URA Finale" }.toString())
+            assertEquals("Finale Semi-Final (Turn 74)", GameDate(74).apply { scenario = "URA Finale" }.toString())
+            assertEquals("Finale Finals (Turn 75)", GameDate(75).apply { scenario = "URA Finale" }.toString())
+            assertEquals("INVALID FINALE DAY (> 75): 76", GameDate(76).apply { scenario = "URA Finale" }.toString())
+        }
     }
 }
