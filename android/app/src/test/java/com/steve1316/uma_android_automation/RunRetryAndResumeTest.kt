@@ -307,16 +307,47 @@ class RunRetryAndResumeTest {
             assertFalse(StartModule.runLeftCareerInFlight(complete, enteredWithCareerInFlight = true), "completed career clears the slot")
             assertTrue(StartModule.runLeftCareerInFlight(skipped, enteredWithCareerInFlight = false), "mid-run skip keeps the career in flight")
 
-            // Halt path (stopOnError and gameLoadingStalled): must use runLeftCareerInFlight, never bare true.
+            // A fresh queue started mid-career confirms a career on run 1 (coldStartConfirmedCareer);
+            // if run 1 fails before career attachment, both halt and continue must treat it as in flight,
+            // while later runs do not inherit run 1's cold-start flag.
+            val run1ColdStartEntered =
+                StartModule.runEnteredWithCareerInFlight(
+                    runCareerInFlight = false,
+                    runIndex = 1,
+                    startFromRun = 1,
+                    coldStartConfirmedCareer = true,
+                )
+            assertTrue(run1ColdStartEntered, "run 1 with coldStartConfirmedCareer entered with a career in flight")
+            assertTrue(StartModule.runLeftCareerInFlight(preStartError, run1ColdStartEntered), "run 1 pre-start error still leaves the cold-start career in flight")
+            val run2AfterColdStart =
+                StartModule.runEnteredWithCareerInFlight(
+                    runCareerInFlight = false,
+                    runIndex = 2,
+                    startFromRun = 1,
+                    coldStartConfirmedCareer = true,
+                )
+            assertFalse(run2AfterColdStart, "run 2 must not inherit run 1's coldStartConfirmedCareer")
+            assertFalse(StartModule.runLeftCareerInFlight(preStartError, run2AfterColdStart), "run 2 pre-start error leaves no career in flight")
+            assertFalse(
+                StartModule.runEnteredWithCareerInFlight(
+                    runCareerInFlight = false,
+                    runIndex = 1,
+                    startFromRun = 1,
+                    coldStartConfirmedCareer = false,
+                ),
+            )
+
+            // Halt path (stopOnError and gameLoadingStalled): must use enteredWithCareerInFlight, never bare true.
+            assertTrue(loop.contains("val enteredWithCareerInFlight = runEnteredWithCareerInFlight(runCareerInFlight, i, startFromRun, coldStartConfirmedCareer)"))
             val loadingBranch = loop.substringAfter("if (gameLoadingStalled) {").substringBefore("if (stopOnError) {")
-            assertTrue(loadingBranch.contains("queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, runCareerInFlight)"), "gameLoadingStalled must read careerStarted via runLeftCareerInFlight")
+            assertTrue(loadingBranch.contains("queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)"), "gameLoadingStalled must read enteredWithCareerInFlight")
             val stopOnErrorBranch = loop.substringAfter("if (stopOnError) {").substringBefore("} else {")
-            assertTrue(stopOnErrorBranch.contains("queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, runCareerInFlight)"), "stopOnError halt must read careerStarted via runLeftCareerInFlight")
+            assertTrue(stopOnErrorBranch.contains("queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)"), "stopOnError halt must read enteredWithCareerInFlight")
             assertFalse(stopOnErrorBranch.contains("queueHaltCareerInFlight = true"))
 
             // Continue path (stopOnError = false -> LAUNCH_NEXT): previousRunLeftCareer and between-run nav use careerInSlot.
             val launchNext = loop.substringAfter("if (postCareerAction == PostCareerAction.LAUNCH_NEXT) {")
-            assertTrue(launchNext.contains("val careerInSlot = runLeftCareerInFlight(effectiveResult, runCareerInFlight)"))
+            assertTrue(launchNext.contains("val careerInSlot = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)"))
             assertTrue(launchNext.contains("previousRunLeftCareer = careerInSlot"))
             assertTrue(launchNext.contains("navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished, careerInFlight = careerInSlot)"))
         }

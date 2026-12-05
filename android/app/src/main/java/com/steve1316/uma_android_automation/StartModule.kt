@@ -703,6 +703,18 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 else -> true
             }
 
+        /**
+         * True when run [runIndex] entered with a career already in the game's slot, including a
+         * fresh queue started while the game was already mid-career ([coldStartConfirmedCareer] on
+         * the first run of the loop).
+         */
+        fun runEnteredWithCareerInFlight(
+            runCareerInFlight: Boolean,
+            runIndex: Int,
+            startFromRun: Int,
+            coldStartConfirmedCareer: Boolean,
+        ): Boolean = runCareerInFlight || (runIndex == startFromRun && coldStartConfirmedCareer)
+
         /** Judged from the run's own result: an earlier errored or skipped run is not counted as completed. */
         fun finishesLastCareer(runIndex: Int, totalRuns: Int, resultCode: TaskResultCode): Boolean =
             runIndex == totalRuns && resultCode == TaskResultCode.TASK_RESULT_COMPLETE
@@ -3101,6 +3113,8 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         break
                     }
 
+                    val enteredWithCareerInFlight = runEnteredWithCareerInFlight(runCareerInFlight, i, startFromRun, coldStartConfirmedCareer)
+
                     // Evaluate the result.
                     when (effectiveResult.code) {
                         TaskResultCode.TASK_RESULT_MANUALLY_STOPPED -> {
@@ -3187,7 +3201,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 ledger.reasonKey = "GAME_LOADING_STALLED"
                                 queueHaltResultCode = effectiveResult.code.name
                                 queueHaltRun = i
-                                queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, runCareerInFlight)
+                                queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)
                                 break
                             }
                             if (stopOnError) {
@@ -3196,7 +3210,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 ledger.haltEnd = SessionEnd.STOP_ON_ERROR
                                 queueHaltResultCode = effectiveResult.code.name
                                 queueHaltRun = i
-                                queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, runCareerInFlight)
+                                queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)
                                 break
                             } else {
                                 if (enableRunQueue) {
@@ -3289,7 +3303,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         }
                         ledger.completedRuns = completedRuns
                         QueueLedger.refreshOpenSession(context, ledger.sessionId, ledger.openJson())
-                        val careerInSlot = runLeftCareerInFlight(effectiveResult, runCareerInFlight)
+                        val careerInSlot = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)
                         previousRunLeftCareer = careerInSlot
 
                         // The player's stop after this career: run i finished and the resume record
