@@ -184,9 +184,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
     /** The factor used to decay race scores over time. */
     private val timeDecayFactor = SettingsHelper.getDoubleSetting("racing", "timeDecayFactor")
 
-    /** Tracks at-most-once-per-race closing restart for skip-locked race stalls. */
-    private var skipLockedStallRestartTurn: Int = -1
-    private var skipLockedStallRestartCountThisTurn: Int = 0
+    /** Preserves [retriesThisRace] when re-entering [runRaceWithRetries] for a resumed special race. */
+    private var preserveRetriesOnNextStandaloneRun: Boolean = false
 
     /** The minimum improvement required to prioritize a later race. */
     private val improvementThreshold = SettingsHelper.getDoubleSetting("racing", "improvementThreshold")
@@ -501,8 +500,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
      * policy may spend Carats on them. The Grandmasters finale race at turn 78 goes through
      * [handleMandatoryRace] and gets [RaceGrade.FINALE].
      */
-    fun resetForSpecialRace() {
-        resetStateForSpecialRace(attemptState)
+    fun resetForSpecialRace(preserveRetries: Boolean = false) {
+        resetStateForSpecialRace(attemptState, preserveRetries = preserveRetries)
+        preserveRetriesOnNextStandaloneRun = preserveRetries
     }
 
     /** The fan count the goal text named at the last eligibility check, for the reason line; null when it named none. */
@@ -678,11 +678,44 @@ class Racing(private val game: Game, private val campaign: Campaign) {
     companion object {
         private val TAG: String = "[${MainActivity.loggerTag}]Racing"
 
-        internal fun resetStateForSpecialRace(state: RaceAttemptState) {
+        /**
+         * Process-wide once-per-race-turn budget for skip-locked stall restarts, keyed by
+         * `(queueRun, scenario, turn)`. Survives Try Again, [Campaign.reloadTraineeConfig] Racing
+         * rebuilds, and same-run queue retries so one race turn can trigger at most one stall restart.
+         */
+        internal class StallRestartTurnBudget {
+            private var lastQueueRun: Int? = null
+            private var lastScenario: String? = null
+            private var lastTurn: Int = Int.MIN_VALUE
+
+            @Synchronized
+            fun hasRestartedThisTurn(queueRun: Int?, scenario: String, turn: Int): Boolean =
+                lastTurn == turn && lastQueueRun == queueRun && lastScenario == scenario
+
+            @Synchronized
+            fun recordRestart(queueRun: Int?, scenario: String, turn: Int) {
+                lastQueueRun = queueRun
+                lastScenario = scenario
+                lastTurn = turn
+            }
+
+            @Synchronized
+            fun reset() {
+                lastQueueRun = null
+                lastScenario = null
+                lastTurn = Int.MIN_VALUE
+            }
+        }
+
+        internal val stallRestartTurnBudget = StallRestartTurnBudget()
+
+        internal fun resetStateForSpecialRace(state: RaceAttemptState, preserveRetries: Boolean = false) {
             state.lastRaceGrade = null
             state.lastRaceFans = 0
             state.bAlarmClockPolicySkippedThisRace = false
-            state.retriesThisRace = 0
+            if (!preserveRetries) {
+                state.retriesThisRace = 0
+            }
             state.bRunningGoalRace = false
             state.bRetryingLostGoalRace = false
             state.pendingRaceLine = null
@@ -2828,8 +2861,12 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
         // Flag used to prevent us from attempting to select a running style after we've already successfully selected a running style once.
         var bDidSelectRaceStrategy = false
-        // Reset the shared per-race retry counter at the start of the button-based loop (covers direct callers like UnityCup that bypass handleRaceEvents' gate).
-        retriesThisRace = 0
+        // Reset the shared per-race retry counter on fresh race entry; preserve it when resuming
+        // an in-progress special race on the same Game so retry caps cannot be exceeded by +1.
+        val preserveRetries = preserveRetriesOnNextStandaloneRun.also { preserveRetriesOnNextStandaloneRun = false }
+        if (!preserveRetries) {
+            retriesThisRace = 0
+        }
         bRetryingLostGoalRace = false
 
         // Wall-clock budget, not an iteration count: a first-time race has no View Results/Skip (both unlock after the first playthrough), so it must be watched live for
@@ -2837,12 +2874,12 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         val raceStartMs = System.currentTimeMillis()
         val maxRaceDurationMs = 210_000L
         val currentTurn = campaign.date.day
-        if (currentTurn != skipLockedStallRestartTurn) {
-            skipLockedStallRestartTurn = currentTurn
-            skipLockedStallRestartCountThisTurn = 0
-        }
+        val currentQueueRun = CareerFinalizeGate.context?.queueRun
         val stallTracker = SkipLockedRaceStallTracker()
-        stallTracker.onRaceStart(raceStartMs, restartAlreadyUsedForRace = skipLockedStallRestartCountThisTurn >= 1)
+        stallTracker.onRaceStart(
+            raceStartMs,
+            restartAlreadyUsedForRace = stallRestartTurnBudget.hasRestartedThisTurn(currentQueueRun, game.scenario, currentTurn),
+        )
 
         do {
             // Scale the budget per attempt: a retried first-time race may replay live again.
@@ -2940,7 +2977,6 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
                 ButtonNext.check(game.imageUtils, sourceBitmap = bitmap) -> {
                     MessageLog.i(TAG, "[RACE] Reached race results screen. Exiting race retry loop...")
-                    skipLockedStallRestartCountThisTurn = 0
                     return true
                 }
 
@@ -2976,8 +3012,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                                     "skipLocked=${stallTracker.skipLocked}, photo=${stallTracker.photoSeenSinceLastControl}, still=${stallTracker.isSceneStill(nowMs)}). Triggering closing restart.",
                             )
                             stallTracker.markRestartTriggered()
-                            skipLockedStallRestartTurn = campaign.date.day
-                            skipLockedStallRestartCountThisTurn = 1
+                            stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, campaign.date.day)
                             game.reopenGame(attempt = 2)
                             return false
                         }

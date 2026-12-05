@@ -164,7 +164,7 @@ class Grandmasters(game: Game) : Campaign(game) {
     override fun handleStandaloneRace(): Boolean {
         if (inSpecialRace) {
             MessageLog.i(TAG, "[GRANDMASTERS] Resuming in-progress special race (GR/WBC/SWBC); keeping special-race retry handling active.")
-            racing.resetForSpecialRace()
+            racing.resetForSpecialRace(preserveRetries = true)
         }
         val succeeded = super.handleStandaloneRace()
         if (inSpecialRace && succeeded) {

@@ -938,6 +938,54 @@ class GrandmastersTurnLoopTest {
         }
 
         @Test
+        fun `resumed special race preserves retriesThisRace so retry cap cannot be exceeded by one`() {
+            val state =
+                Racing.RaceAttemptState(
+                    lastRaceGrade = RaceGrade.G1,
+                    lastRaceFans = 30_000,
+                    bAlarmClockPolicySkippedThisRace = true,
+                    retriesThisRace = 1,
+                    bRunningGoalRace = true,
+                    bRetryingLostGoalRace = true,
+                    pendingRaceLine = "stale",
+                )
+            // Resumed special race clears stale grade/fans/goal flags while keeping retriesThisRace.
+            Racing.resetStateForSpecialRace(state, preserveRetries = true)
+            assertEquals(1, state.retriesThisRace, "resumed special race must keep retriesThisRace so maxRetriesPerRace is not exceeded")
+            assertNull(state.lastRaceGrade)
+            assertEquals(0, state.lastRaceFans)
+            assertFalse(state.bRunningGoalRace)
+            assertFalse(state.bAlarmClockPolicySkippedThisRace)
+
+            // With maxRetriesPerRace = 1 and retriesThisRace preserved at 1, Try Again must decline.
+            val decision =
+                decideGrandmastersTryAgain(
+                    isNonFatalScenarioRace = true,
+                    disableRaceRetries = false,
+                    enableFreeRaceRetry = false,
+                    freeRetryShown = false,
+                    alarmClockPolicySkipped = false,
+                    retriesThisRace = state.retriesThisRace,
+                    raceRetriesRemaining = 3,
+                    maxRetriesPerRace = 1,
+                )
+            assertEquals(GrandmastersTryAgainAction.CANCEL_AND_CONTINUE, decision)
+
+            // Fresh special race resets retriesThisRace to 0.
+            Racing.resetStateForSpecialRace(state, preserveRetries = false)
+            assertEquals(0, state.retriesThisRace)
+
+            // Wiring: Grandmasters.handleStandaloneRace passes preserveRetries = true and runRaceWithRetries honors it.
+            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText().replace("\r\n", "\n")
+            val standalone = gmSrc.substringAfter("override fun handleStandaloneRace(): Boolean").substringBefore("private fun maybeAbsorbWisdomOnRaceDay")
+            assertTrue(standalone.contains("racing.resetForSpecialRace(preserveRetries = true)"))
+            val racingSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt").readText().replace("\r\n", "\n")
+            val runLoop = racingSrc.substringAfter("fun runRaceWithRetries(): Boolean {").substringBefore("private fun tapRaceDayButton(")
+            assertTrue(runLoop.contains("val preserveRetries = preserveRetriesOnNextStandaloneRun.also { preserveRetriesOnNextStandaloneRun = false }"))
+            assertTrue(runLoop.contains("if (!preserveRetries) {\n            retriesThisRace = 0\n        }"))
+        }
+
+        @Test
         fun `Grandmasters runs the injury check on finale turns 73 to 77 instead of skipping for finals`() {
             for (day in 73..77) {
                 assertFalse(

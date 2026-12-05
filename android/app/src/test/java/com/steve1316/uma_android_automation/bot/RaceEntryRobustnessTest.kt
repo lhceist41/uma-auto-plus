@@ -270,6 +270,22 @@ class RaceEntryRobustnessTest {
             assertTrue(loop.contains("game.reopenGame(attempt = 2)"))
             assertTrue(loop.contains("isLetterboxedRaceScene("))
             assertTrue(loop.contains("raceFallbackTapPoint(isLetterboxed = true"))
+            // Per-turn stall-restart budget is wired to companion StallRestartTurnBudget and never cleared on ButtonNext.
+            assertTrue(loop.contains("restartAlreadyUsedForRace = stallRestartTurnBudget.hasRestartedThisTurn(currentQueueRun, game.scenario, currentTurn)"))
+            assertTrue(loop.contains("stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, campaign.date.day)"))
+            val nextBranch = loop.substringAfter("ButtonNext.check(game.imageUtils, sourceBitmap = bitmap) -> {").substringBefore("return true")
+            assertFalse(nextBranch.contains("stallRestartTurnBudget"), "ButtonNext must not clear the once-per-race-turn stall-restart cap")
+
+            // Companion budget enforces once per race turn across Try Again, Racing rebuilds, and same-run retries.
+            val budget = Racing.Companion.StallRestartTurnBudget()
+            assertFalse(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turn = 48))
+            budget.recordRestart(queueRun = 2, scenario = "Grandmasters", turn = 48)
+            assertTrue(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turn = 48), "same run and turn stays capped")
+            assertFalse(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turn = 72), "later turn gets its own budget")
+            assertFalse(budget.hasRestartedThisTurn(queueRun = 3, scenario = "Grandmasters", turn = 48), "later queue run gets its own budget")
+            assertFalse(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grand Concert", turn = 48), "different scenario gets its own budget")
+            budget.reset()
+            assertFalse(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turn = 48))
         }
 
         @Test
