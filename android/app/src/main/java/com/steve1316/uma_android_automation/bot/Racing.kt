@@ -844,27 +844,6 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         internal fun isRestrictiveDistancePreference(preferredDistances: Set<TrackDistance>): Boolean =
             preferredDistances.isNotEmpty() && preferredDistances.size < TrackDistance.entries.size
 
-        /**
-         * Filters candidate row indices in standard racing against [preferredDistances].
-         * Rows with an empty/unresolved distance lookup fail open so OCR misses never block racing.
-         * When no row matches [preferredDistances], falls back to the pool only if [allowFallback]
-         * is true (fan or trophy requirement active); voluntary extra races skip off-distance rows.
-         */
-        internal fun selectStandardRacingDistanceIndices(
-            rowDistances: List<Set<TrackDistance>>,
-            preferredDistances: Set<TrackDistance>,
-            allowFallback: Boolean,
-        ): List<Int> {
-            if (!isRestrictiveDistancePreference(preferredDistances)) return rowDistances.indices.toList()
-            val matchingOrUnknown =
-                rowDistances.indices.filter { idx ->
-                    val distances = rowDistances[idx]
-                    distances.isEmpty() || distances.any { it in preferredDistances }
-                }
-            if (matchingOrUnknown.isNotEmpty()) return matchingOrUnknown
-            return if (allowFallback) rowDistances.indices.toList() else emptyList()
-        }
-
         private fun evaluateStandardRacingPreferences(
             rowSurfaces: List<Set<TrackSurface>>,
             surfacePreference: String,
@@ -981,31 +960,6 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             ).second
 
         /**
-         * True when standard racing should scroll past the current page looking for [surfacePreference].
-         * Does not scroll away from an unreadable (empty-surface) row or from a page that already has
-         * a preferred-surface race (meeting the goal grade when [requireGoalGrade] is true). A visible
-         * off-surface goal row (whether below B aptitude or B+ fallback) still allows searching down
-         * for a preferred-surface goal race; [searchStandardRacingPagesForSurface] returns to the best
-         * B+ fallback page if none is found.
-         */
-        internal fun shouldScrollStandardRacingForSurface(
-            rowSurfaces: List<Set<TrackSurface>>,
-            surfacePreference: String,
-            rowMeetsGoalGrade: List<Boolean> = emptyList(),
-            requireGoalGrade: Boolean = false,
-            allowOffSurfaceFallback: (Set<TrackSurface>) -> Boolean = { true },
-        ): Boolean {
-            if (!isRestrictiveSurfacePreference(surfacePreference) || rowSurfaces.isEmpty()) return false
-            return classifyStandardRacingSurfacePage(
-                rowSurfaces = rowSurfaces,
-                surfacePreference = surfacePreference,
-                rowMeetsGoalGrade = rowMeetsGoalGrade,
-                requireGoalGrade = requireGoalGrade,
-                allowOffSurfaceFallback = allowOffSurfaceFallback,
-            ) != StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN
-        }
-
-        /**
          * Searches pages of the standard race list for a preferred-surface race starting at [initialPage].
          * If scrolling down finds no preferred-surface page and moves past a higher-tier fallback page
          * (such as a B+ off-surface race), scrolls back up until that best tier is restored so a usable
@@ -1069,35 +1023,6 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 }
             }
             return SurfaceSearchResult(currentPage, currentTier)
-        }
-
-        /**
-         * Filters candidate row indices in standard racing against [surfacePreference].
-         * Rows with an empty/unresolved surface lookup fail open so OCR misses never block racing.
-         * Preferred-surface rows always outrank positively off-surface rows; if only off-surface rows
-         * remain, they are admitted only when [allowOffSurfaceFallback] returns true (surface aptitude B+).
-         */
-        internal fun selectStandardRacingSurfaceIndices(
-            rowSurfaces: List<Set<TrackSurface>>,
-            surfacePreference: String,
-            rowMeetsGoalGrade: List<Boolean> = emptyList(),
-            allowOffSurfaceFallback: (Set<TrackSurface>) -> Boolean,
-        ): List<Int> {
-            if (!isRestrictiveSurfacePreference(surfacePreference)) return rowSurfaces.indices.toList()
-            val goalIndices =
-                if (rowMeetsGoalGrade.size == rowSurfaces.size) {
-                    rowSurfaces.indices.filter { rowMeetsGoalGrade[it] }
-                } else {
-                    emptyList()
-                }
-            val pool = goalIndices.ifEmpty { rowSurfaces.indices.toList() }
-            val matchingOrUnknown =
-                pool.filter { idx ->
-                    val surfaces = rowSurfaces[idx]
-                    surfaces.isEmpty() || surfaces.any { matchesPreferredSurface(surfacePreference, it) }
-                }
-            if (matchingOrUnknown.isNotEmpty()) return matchingOrUnknown
-            return pool.filter { idx -> allowOffSurfaceFallback(rowSurfaces[idx]) }
         }
 
         /**

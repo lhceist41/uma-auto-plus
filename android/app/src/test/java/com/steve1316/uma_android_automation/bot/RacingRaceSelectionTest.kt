@@ -754,35 +754,73 @@ class RacingRaceSelectionTest {
 
         // Mixed Turf + Dirt rows with preferredTerrain = "Dirt": keeps only Dirt.
         assertEquals(
-            listOf(1),
-            Racing.selectStandardRacingSurfaceIndices(
-                listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
-                "Dirt",
-            ) { true },
+            Racing.StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN,
+            Racing.classifyStandardRacingSurfacePage(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
+                surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { true },
+            ),
         )
-        // Only Turf visible for a pure Dirt trainee (Turf E-G): rejects off-surface instead of flipping GR to Turf.
+        assertEquals(
+            listOf(1),
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
+                surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { true },
+            ),
+        )
+        // Only Turf visible for a pure Dirt trainee (Turf E-G): rejects off-surface in both live helpers.
+        assertEquals(
+            Racing.StandardRacingSurfaceTier.NONE,
+            Racing.classifyStandardRacingSurfacePage(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { surfaces -> TrackSurface.DIRT in surfaces },
+            ),
+            "classifyStandardRacingSurfacePage must reject off-surface rows below B aptitude",
+        )
         assertEquals(
             emptyList<Int>(),
-            Racing.selectStandardRacingSurfaceIndices(
-                listOf(setOf(TrackSurface.TURF)),
-                "Dirt",
-            ) { surfaces -> TrackSurface.DIRT in surfaces },
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { surfaces -> TrackSurface.DIRT in surfaces },
+            ),
+            "selectStandardRacingPreferenceIndices must reject off-surface rows below B aptitude",
         )
-        // Only Turf visible for a dual-surface trainee (Turf B+): allows fallback.
+        // Only Turf visible for a dual-surface trainee (Turf B+): allows fallback in both live helpers.
+        assertEquals(
+            Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS,
+            Racing.classifyStandardRacingSurfacePage(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { true },
+            ),
+        )
         assertEquals(
             listOf(0),
-            Racing.selectStandardRacingSurfaceIndices(
-                listOf(setOf(TrackSurface.TURF)),
-                "Dirt",
-            ) { true },
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { true },
+            ),
         )
         // Unresolved OCR row fails open so an unreadable race name never blocks racing.
         assertEquals(
+            Racing.StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN,
+            Racing.classifyStandardRacingSurfacePage(
+                rowSurfaces = listOf(emptySet()),
+                surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { false },
+            ),
+        )
+        assertEquals(
             listOf(0),
-            Racing.selectStandardRacingSurfaceIndices(
-                listOf(emptySet()),
-                "Dirt",
-            ) { false },
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(emptySet()),
+                surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { false },
+            ),
         )
 
         // Pin that processStandardRacing wires selectStandardRacingPreferenceIndices.
@@ -978,23 +1016,25 @@ class RacingRaceSelectionTest {
     }
 
     @Test
-    @DisplayName("standard racing preferred-terrain scroll keeps searching past off-surface goal rows and does not scroll past preferred or unreadable rows")
+    @DisplayName("standard racing preferred-terrain page classifier rejects unusable off-surface goal rows and admits preferred or unreadable rows")
     fun standardRacingSurfaceScrollRespectsGoalGradeAndUnreadableRows() {
-        // Unusable (< B aptitude) off-surface goal-grade row MUST NOT stop the search: a Dirt G1
-        // further down must still be reachable for a Turf E-G dirt specialist.
-        assertTrue(
-            Racing.shouldScrollStandardRacingForSurface(
+        // Unusable (< B aptitude) off-surface goal-grade row MUST classify as NONE so a Dirt G1
+        // further down stays reachable for a Turf E-G dirt specialist.
+        assertEquals(
+            Racing.StandardRacingSurfaceTier.NONE,
+            Racing.classifyStandardRacingSurfacePage(
                 rowSurfaces = listOf(setOf(TrackSurface.TURF)),
                 surfacePreference = "Dirt",
                 rowMeetsGoalGrade = listOf(true),
                 requireGoalGrade = true,
                 allowOffSurfaceFallback = { false },
             ),
-            "Turf G1 with < B Turf aptitude must not stop Dirt G1 search",
+            "Turf G1 with < B Turf aptitude must classify as NONE, not stop Dirt G1 search",
         )
-        // A non-goal Dirt OP next to an unusable Turf G1 must also keep scrolling for a Dirt G1.
-        assertTrue(
-            Racing.shouldScrollStandardRacingForSurface(
+        // A non-goal Dirt OP next to an unusable Turf G1 must also classify as NONE.
+        assertEquals(
+            Racing.StandardRacingSurfaceTier.NONE,
+            Racing.classifyStandardRacingSurfacePage(
                 rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
                 surfacePreference = "Dirt",
                 rowMeetsGoalGrade = listOf(true, false),
@@ -1003,9 +1043,35 @@ class RacingRaceSelectionTest {
             ),
             "non-goal Dirt OP must not satisfy a G1 goal page",
         )
-        // A visible Dirt G1 satisfies both goal grade and preferred surface: stop immediately.
-        assertFalse(
-            Racing.shouldScrollStandardRacingForSurface(
+        // A page where NO row meets the required goal grade must admit nothing, never falling back to all rows.
+        assertEquals(
+            Racing.StandardRacingSurfaceTier.NONE,
+            Racing.classifyStandardRacingSurfacePage(
+                rowSurfaces = listOf(setOf(TrackSurface.DIRT), setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                rowMeetsGoalGrade = listOf(false, false),
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { true },
+                allowForceFallback = true,
+            ),
+            "requireGoalGrade = true must return NONE when zero rows meet goal grade",
+        )
+        assertEquals(
+            emptyList<Int>(),
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.DIRT), setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                rowMeetsGoalGrade = listOf(false, false),
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { true },
+                allowForceFallback = true,
+            ),
+            "goal pool must admit goal-grade rows only and never fall back to non-goal rows",
+        )
+        // A visible Dirt G1 satisfies both goal grade and preferred surface: PREFERRED_OR_UNKNOWN.
+        assertEquals(
+            Racing.StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN,
+            Racing.classifyStandardRacingSurfacePage(
                 rowSurfaces = listOf(setOf(TrackSurface.DIRT)),
                 surfacePreference = "Dirt",
                 rowMeetsGoalGrade = listOf(true),
@@ -1013,25 +1079,31 @@ class RacingRaceSelectionTest {
                 allowOffSurfaceFallback = { false },
             ),
         )
-        // OCR miss (empty lookup) when no goal grade is required: fail open and do not scroll away.
-        assertFalse(
-            Racing.shouldScrollStandardRacingForSurface(
+        // OCR miss (empty lookup) when no goal grade is required: fail open as PREFERRED_OR_UNKNOWN.
+        assertEquals(
+            Racing.StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN,
+            Racing.classifyStandardRacingSurfacePage(
                 rowSurfaces = listOf(emptySet(), setOf(TrackSurface.TURF)),
                 surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { false },
             ),
         )
-        // Known off-surface page with no goal grade: scroll to look for Dirt.
-        assertTrue(
-            Racing.shouldScrollStandardRacingForSurface(
+        // Known off-surface page with B+ aptitude and no goal grade: FALLBACK_B_PLUS (still scrolls to look for Dirt).
+        assertEquals(
+            Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS,
+            Racing.classifyStandardRacingSurfacePage(
                 rowSurfaces = listOf(setOf(TrackSurface.TURF)),
                 surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { true },
             ),
         )
-        // Preferred surface already visible: no scroll needed.
-        assertFalse(
-            Racing.shouldScrollStandardRacingForSurface(
+        // Preferred surface already visible: PREFERRED_OR_UNKNOWN (no scroll needed).
+        assertEquals(
+            Racing.StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN,
+            Racing.classifyStandardRacingSurfacePage(
                 rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
                 surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { false },
             ),
         )
     }
@@ -1127,6 +1199,41 @@ class RacingRaceSelectionTest {
             )
         assertEquals(0, res3.page.id, "Dual-surface trainee must return to page 0 Turf G1 when no Dirt G1 sits further down")
         assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, res3.tier)
+
+        // Case 4 (3 pages): page 0 is Turf < B (NONE), page 1 is B+ Turf (FALLBACK_B_PLUS), page 2 is Turf < B (NONE).
+        // Must scroll back up to middle best page 1, not stay on page 2 and not overshoot to page 0.
+        val pagesBestMiddle =
+            listOf(
+                FakePage(0, listOf(setOf(TrackSurface.TURF)), listOf(false)),
+                FakePage(1, listOf(setOf(TrackSurface.TURF)), listOf(true)),
+                FakePage(2, listOf(setOf(TrackSurface.TURF)), listOf(false)),
+            )
+        idx = 0
+        var middleScrollUps = 0
+        val res4 =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = pagesBestMiddle[0],
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Dirt",
+                        rowMeetsGoalGrade = p.goalFlags,
+                        requireGoalGrade = true,
+                        allowOffSurfaceFallback = { true },
+                    )
+                },
+                scrollDown = {
+                    if (idx + 1 < pagesBestMiddle.size) pagesBestMiddle[++idx] else pagesBestMiddle[idx]
+                },
+                scrollUp = {
+                    middleScrollUps++
+                    if (idx > 0) pagesBestMiddle[--idx] else pagesBestMiddle[idx]
+                },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(1, res4.page.id, "Must scroll back up to the best fallback page (page 1)")
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, res4.tier)
+        assertEquals(1, middleScrollUps)
 
         // Pin that processStandardRacing wires searchStandardRacingPagesForSurface with scrollDown=false recovery.
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
@@ -1227,40 +1334,48 @@ class RacingRaceSelectionTest {
         assertFalse(Racing.isRestrictiveDistancePreference(Racing.normalizedPreferredDistanceSet("""["Short","Mile","Medium","Long"]""")))
         assertFalse(Racing.isRestrictiveDistancePreference(Racing.normalizedPreferredDistanceSet("[]")))
 
-        // Voluntary race (allowFallback = false): keeps Short, drops Medium/Long; skips when only off-distance rows exist.
+        // Voluntary race (allowDistanceFallback = false): keeps Short, drops Medium/Long; skips when only off-distance rows exist.
         assertEquals(
             listOf(1),
-            Racing.selectStandardRacingDistanceIndices(
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.TURF)),
+                surfacePreference = "Any",
                 rowDistances = listOf(setOf(TrackDistance.MEDIUM), setOf(TrackDistance.SPRINT)),
                 preferredDistances = shortOnly,
-                allowFallback = false,
+                allowDistanceFallback = false,
             ),
         )
         assertEquals(
             emptyList<Int>(),
-            Racing.selectStandardRacingDistanceIndices(
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.TURF)),
+                surfacePreference = "Any",
                 rowDistances = listOf(setOf(TrackDistance.MEDIUM), setOf(TrackDistance.LONG)),
                 preferredDistances = shortOnly,
-                allowFallback = false,
+                allowDistanceFallback = false,
             ),
             "Voluntary extra races must skip off-distance rows when a distance lock is active",
         )
-        // Hard requirement active (allowFallback = true): falls back so a fan or trophy goal is never missed.
+        // Hard requirement active (allowDistanceFallback = true): falls back so a fan or trophy goal is never missed.
         assertEquals(
             listOf(0, 1),
-            Racing.selectStandardRacingDistanceIndices(
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.TURF)),
+                surfacePreference = "Any",
                 rowDistances = listOf(setOf(TrackDistance.MEDIUM), setOf(TrackDistance.LONG)),
                 preferredDistances = shortOnly,
-                allowFallback = true,
+                allowDistanceFallback = true,
             ),
         )
         // OCR miss (empty distance set) fails open.
         assertEquals(
             listOf(0),
-            Racing.selectStandardRacingDistanceIndices(
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.TURF)),
+                surfacePreference = "Any",
                 rowDistances = listOf(emptySet(), setOf(TrackDistance.MEDIUM)),
                 preferredDistances = shortOnly,
-                allowFallback = false,
+                allowDistanceFallback = false,
             ),
         )
 
@@ -1311,6 +1426,17 @@ class RacingRaceSelectionTest {
         assertFalse(
             standardBody.contains("val requirementActive ="),
             "processStandardRacing must use member requirementActive so bFanEmergencyActive enables off-distance fallback",
+        )
+        val reqActiveGetter =
+            requireNotNull(racingSource)
+                .substringAfter("private val requirementActive: Boolean")
+                .substringBefore("private fun requirementReason(")
+        assertTrue(
+            reqActiveGetter.contains("fanRequirementForcesRace") &&
+                reqActiveGetter.contains("hasTrophyRequirement") &&
+                reqActiveGetter.contains("hasInsufficientGoalRacePtsRequirement") &&
+                reqActiveGetter.contains("bFanEmergencyActive"),
+            "Racing.requirementActive must include fanRequirementForcesRace, hasTrophyRequirement, hasInsufficientGoalRacePtsRequirement, and bFanEmergencyActive",
         )
     }
 
@@ -1682,30 +1808,54 @@ class RacingRaceSelectionTest {
         // Row 0 is a Turf G1 (meets goal), Row 1 is a Dirt OP (does not meet goal).
         // A dual-surface trainee (Turf A, Dirt A) with preferredTerrain = "Dirt" must keep Row 0
         // rather than letting Row 1 drop the only goal-grade race on screen.
-        val dualSurface =
-            Racing.selectStandardRacingSurfaceIndices(
+        val dualSurfaceTier =
+            Racing.classifyStandardRacingSurfacePage(
                 rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
                 surfacePreference = "Dirt",
                 rowMeetsGoalGrade = listOf(true, false),
-            ) { surfaces -> TrackSurface.TURF in surfaces || TrackSurface.DIRT in surfaces }
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { surfaces -> TrackSurface.TURF in surfaces || TrackSurface.DIRT in surfaces },
+            )
+        val dualSurface =
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
+                surfacePreference = "Dirt",
+                rowMeetsGoalGrade = listOf(true, false),
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { surfaces -> TrackSurface.TURF in surfaces || TrackSurface.DIRT in surfaces },
+            )
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, dualSurfaceTier)
         assertEquals(listOf(0), dualSurface, "B+ off-surface goal-grade row must not be dropped for a non-goal preferred-surface row")
 
         // When both Turf G1 and Dirt G1 meet the goal grade, Dirt G1 still wins.
         val bothGoalGrade =
-            Racing.selectStandardRacingSurfaceIndices(
+            Racing.selectStandardRacingPreferenceIndices(
                 rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
                 surfacePreference = "Dirt",
                 rowMeetsGoalGrade = listOf(true, true),
-            ) { true }
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { true },
+            )
         assertEquals(listOf(1), bothGoalGrade, "preferred surface still wins among goal-grade rows")
 
         // A Turf E-G dirt specialist must still reject the off-surface Turf G1 when aptitude is below B.
-        val dirtOnly =
-            Racing.selectStandardRacingSurfaceIndices(
+        val dirtOnlyTier =
+            Racing.classifyStandardRacingSurfacePage(
                 rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
                 surfacePreference = "Dirt",
                 rowMeetsGoalGrade = listOf(true, false),
-            ) { surfaces -> TrackSurface.DIRT in surfaces }
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { surfaces -> TrackSurface.DIRT in surfaces },
+            )
+        val dirtOnly =
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
+                surfacePreference = "Dirt",
+                rowMeetsGoalGrade = listOf(true, false),
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { surfaces -> TrackSurface.DIRT in surfaces },
+            )
+        assertEquals(Racing.StandardRacingSurfaceTier.NONE, dirtOnlyTier, "off-surface goal row below B aptitude must classify as NONE")
         assertEquals(emptyList<Int>(), dirtOnly, "off-surface row below B aptitude is never entered")
     }
 }
