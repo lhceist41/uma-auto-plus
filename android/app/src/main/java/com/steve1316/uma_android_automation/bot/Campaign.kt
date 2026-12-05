@@ -2575,6 +2575,12 @@ abstract class Campaign(game: Game) : Task(game) {
         return date.bIsFinaleSeason
     }
 
+    /**
+     * Whether to skip the Infirmary injury check during the Finale season. Most scenarios have no
+     * Infirmary during Finale turns; Grandmasters turns 73-77 are normal training turns with one.
+     */
+    protected open fun shouldSkipInjuryCheckForFinals(): Boolean = checkFinals()
+
     /** [balances] is what the training panel showed this turn; non-Grand Concert campaigns return null, which disarms the bias. */
     open fun grandConcertPointContext(balances: Map<PerformancePointType, Int?>?): GrandConcertPointContext? = null
 
@@ -4244,9 +4250,9 @@ abstract class Campaign(game: Game) : Task(game) {
             }
         }
 
-        val isFinals = checkFinals()
+        val skipInjuryForFinals = shouldSkipInjuryCheckForFinals()
         val hasInjury =
-            if (isFinals) {
+            if (skipInjuryForFinals) {
                 MessageLog.i(TAG, "[INFO] Skipping injury check due to it being the Finals.")
                 false
             } else {

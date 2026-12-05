@@ -888,6 +888,31 @@ class GrandmastersTurnLoopTest {
             assertTrue(gmSrc.substringAfter("override fun handleRaceEvents(").substringBefore("override fun handleStandaloneRace").contains("inSpecialRace = false"))
         }
 
+        @Test
+        fun `Grandmasters runs the injury check on finale turns 73 to 77 instead of skipping for finals`() {
+            for (day in 73..77) {
+                assertFalse(
+                    Grandmasters.shouldSkipInjuryCheckForDay(day),
+                    "Grandmasters turn $day has an Infirmary and must run the injury check",
+                )
+            }
+            assertTrue(
+                Grandmasters.shouldSkipInjuryCheckForDay(78),
+                "Grandmasters turn 78 is the finale race day with no Infirmary",
+            )
+
+            val campaignSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Campaign.kt").readText()
+            assertTrue(campaignSrc.contains("protected open fun shouldSkipInjuryCheckForFinals(): Boolean = checkFinals()"))
+            val injuryBlock =
+                campaignSrc
+                    .substringAfter("val skipInjuryForFinals = shouldSkipInjuryCheckForFinals()")
+                    .substringBefore("if (hasInjury) {")
+            assertTrue(injuryBlock.contains("if (skipInjuryForFinals) {") && injuryBlock.contains("checkInjury(sourceBitmap)"))
+
+            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText()
+            assertTrue(gmSrc.contains("override fun shouldSkipInjuryCheckForFinals(): Boolean = shouldSkipInjuryCheckForDay(date.day)"))
+        }
+
         private fun findSourceFile(relativePath: String): File {
             var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
             repeat(8) {

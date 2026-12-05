@@ -58,6 +58,8 @@ class Grandmasters(game: Game) : Campaign(game) {
     /** Bounds consecutive failed GR/WBC/SWBC Race Details entries so a stuck special race stops cleanly. */
     private val specialRaceEntryGuard: SpecialRaceEntryGuard = SpecialRaceEntryGuard()
 
+    override fun shouldSkipInjuryCheckForFinals(): Boolean = shouldSkipInjuryCheckForDay(date.day)
+
     override fun checkMandatoryRacePrepScreen(): Boolean {
         val bitmap = game.imageUtils.getSourceBitmap()
         val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
@@ -443,6 +445,9 @@ class Grandmasters(game: Game) : Campaign(game) {
         /** Survives a mid-special-race run retry so a resumed Grandmasters instance keeps special-race Try Again handling. */
         @Volatile
         internal var pendingSpecialRace: Boolean = false
+
+        /** Grandmasters turns 73-77 are normal training turns with an Infirmary; only turn 78 (finale race day) skips it. */
+        internal fun shouldSkipInjuryCheckForDay(day: Int): Boolean = day >= 78
     }
 }
 
