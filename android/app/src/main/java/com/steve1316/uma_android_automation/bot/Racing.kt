@@ -421,8 +421,17 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             if (stillReference != null) stillSinceMs += heldMs
         }
 
+        /**
+         * True when the stall detector is armed: either on a skip-locked race after at least one
+         * Skip press (frozen empty-track hang), or after a multi-Skip sequence (2+ Skip presses,
+         * e.g. a finished race/retry that landed on a still letterboxed scene even if the paddock
+         * was bypassed). Never armed during a normal intro before Skip (skipPresses == 0) or on
+         * an unlocked View Results skip.
+         */
+        fun isEligibleForStallProbe(): Boolean = (skipLocked && skipPresses >= 1) || skipPresses >= 2
+
         fun shouldProbePhoto(nowMs: Long): Boolean =
-            skipLocked && !restartTriggered && skipPresses >= 1 && !photoSeenSinceLastControl && nowMs - lastControlMs >= photoProbeDelayMs
+            isEligibleForStallProbe() && !restartTriggered && !photoSeenSinceLastControl && nowMs - lastControlMs >= photoProbeDelayMs
 
         fun onPhotoVisible() {
             photoSeenSinceLastControl = true
@@ -444,9 +453,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             stillCaptures >= FROZEN_MIN_CAPTURES && nowMs - stillSinceMs >= FROZEN_MIN_STILL_MS
 
         fun shouldRestartNow(nowMs: Long): Boolean =
-            skipLocked &&
+            isEligibleForStallProbe() &&
                 !restartTriggered &&
-                skipPresses >= 1 &&
                 nowMs - lastControlMs >= stallThresholdMs &&
                 (photoSeenSinceLastControl || isSceneStill(nowMs))
 
@@ -1174,6 +1182,53 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         /** True when bottom-bar OCR during race playback contains the Photo button label. */
         internal fun isRacePhotoOverlayText(ocrText: String?): Boolean =
             !ocrText.isNullOrBlank() && PHOTO_WORD_REGEX.containsMatchIn(ocrText)
+
+        /**
+         * True when the frame shows a letterboxed cutscene: pure-black top and bottom bars
+         * (covering the standard fallback tap bands around y = 23% and y = 68%) framing a non-black
+         * middle picture band. Rejects pure-black transition fades and normal bright results screens.
+         */
+        internal fun isLetterboxedRaceScene(sampler: SparkPixelSampler, width: Int, height: Int): Boolean {
+            if (width < 360 || height < 640) return false
+            val xs = intArrayOf((width * 0.20).toInt(), (width * 0.35).toInt(), (width * 0.50).toInt(), (width * 0.65).toInt(), (width * 0.80).toInt())
+            val topYs = intArrayOf((height * 0.18).toInt(), (height * 0.23).toInt())
+            val botYs = intArrayOf((height * 0.68).toInt(), (height * 0.74).toInt())
+            val midYs = intArrayOf((height * 0.44).toInt(), (height * 0.50).toInt(), (height * 0.56).toInt())
+
+            fun maxChannel(x: Int, y: Int): Int {
+                val argb = sampler.argb(x, y)
+                val r = (argb ushr 16) and 0xFF
+                val g = (argb ushr 8) and 0xFF
+                val b = argb and 0xFF
+                return maxOf(r, g, b)
+            }
+
+            for (y in topYs) {
+                for (x in xs) {
+                    if (maxChannel(x, y) > 18) return false
+                }
+            }
+            for (y in botYs) {
+                for (x in xs) {
+                    if (maxChannel(x, y) > 18) return false
+                }
+            }
+            var litMiddlePoints = 0
+            for (y in midYs) {
+                for (x in xs) {
+                    if (maxChannel(x, y) >= 28) litMiddlePoints++
+                }
+            }
+            return litMiddlePoints >= 3
+        }
+
+        /**
+         * Fallback tap coordinates during race playback when no control matches: taps the picture
+         * centre (540, 960 on 1080x1920) on letterboxed scenes instead of landing on the black bars,
+         * and keeps (350, 450) on all other frames.
+         */
+        internal fun raceFallbackTapPoint(isLetterboxed: Boolean, width: Int, height: Int): Pair<Double, Double> =
+            if (isLetterboxed) (width * 0.5) to (height * 0.5) else 350.0 to 450.0
 
         /** True when [nextSmartRaceTurn] (absolute career turn) matches [currentTurn]. */
         internal fun isSmartRaceDay(nextSmartRaceTurn: Int?, currentTurn: Int): Boolean =
@@ -2893,7 +2948,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         return false
                     }
                     val nowMs = System.currentTimeMillis()
-                    if (stallTracker.skipLocked && stallTracker.skipPresses >= 1 && !stallTracker.restartTriggered) {
+                    if (stallTracker.isEligibleForStallProbe() && !stallTracker.restartTriggered) {
                         stallTracker.recordNoControlFrame(game.frozenFrameGridOf(bitmap), nowMs)
                         if (stallTracker.shouldProbePhoto(nowMs)) {
                             val stripY = (bitmap.height * 0.85).toInt()
@@ -2914,8 +2969,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                             val idleSeconds = (nowMs - stallTracker.lastControlMs) / 1000L
                             MessageLog.w(
                                 TAG,
-                                "[RACE] Skip-locked race stalled (${idleSeconds}s with no race controls after ${stallTracker.skipPresses} Skip tap(s); " +
-                                    "photo=${stallTracker.photoSeenSinceLastControl}, still=${stallTracker.isSceneStill(nowMs)}). Triggering closing restart.",
+                                "[RACE] Race playback stalled (${idleSeconds}s with no race controls after ${stallTracker.skipPresses} Skip tap(s); " +
+                                    "skipLocked=${stallTracker.skipLocked}, photo=${stallTracker.photoSeenSinceLastControl}, still=${stallTracker.isSceneStill(nowMs)}). Triggering closing restart.",
                             )
                             stallTracker.markRestartTriggered()
                             skipLockedStallRestartTurn = campaign.date.day
@@ -2927,7 +2982,15 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                     val beforeHoldMs = System.currentTimeMillis()
                     if (!game.holdBlindInputForOwnUi()) {
                         Log.d(TAG, "[DEBUG] runRaceWithRetries:: No components detected. Tapping to progress...")
-                        game.tap(350.0, 450.0, taps = 1)
+                        val letterboxed =
+                            isLetterboxedRaceScene(SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }, bitmap.width, bitmap.height)
+                        if (letterboxed) {
+                            val (tapX, tapY) = raceFallbackTapPoint(isLetterboxed = true, width = bitmap.width, height = bitmap.height)
+                            Log.d(TAG, "[DEBUG] runRaceWithRetries:: Letterboxed scene detected. Tapping picture centre ($tapX, $tapY)...")
+                            game.tap(tapX, tapY, taps = 1)
+                        } else {
+                            game.tap(350.0, 450.0, taps = 1)
+                        }
                         game.wait(1.5, skipWaitingForLoading = true)
                     } else {
                         stallTracker.onOwnUiHold(System.currentTimeMillis() - beforeHoldMs)

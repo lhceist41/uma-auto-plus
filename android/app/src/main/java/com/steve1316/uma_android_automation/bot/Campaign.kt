@@ -5349,6 +5349,15 @@ abstract class Campaign(game: Game) : Task(game) {
             game.wait(1.0)
             return
         }
+        if (!dialogBannerUp) {
+            val probeBmp = game.imageUtils.getSourceBitmap()
+            if (Racing.isLetterboxedRaceScene(SparkPixelSampler { x, y -> probeBmp.getPixel(x, y) }, probeBmp.width, probeBmp.height)) {
+                val (cx, cy) = Racing.raceFallbackTapPoint(isLetterboxed = true, width = probeBmp.width, height = probeBmp.height)
+                MessageLog.i(TAG, "[INFO] recoverFromUnknownScreen:: Letterboxed scene detected; tapping picture centre ($cx, $cy).")
+                game.tap(cx, cy, taps = 1)
+                return
+            }
+        }
         val (nudgeX, nudgeY) = unknownScreenNudge(count, dialogBannerUp)
         game.tap(nudgeX, nudgeY, taps = 1)
     }

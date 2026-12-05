@@ -1,5 +1,7 @@
 package com.steve1316.uma_android_automation.bot
 
+import com.steve1316.uma_android_automation.utils.FixturePng
+import com.steve1316.uma_android_automation.utils.SparkPixelSampler
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -263,8 +265,49 @@ class RaceEntryRobustnessTest {
             val loop = methodBody("fun runRaceWithRetries(", "private fun tapRaceDayButton(")
             assertTrue(loop.contains("stallTracker.onSkipLockedDetected("))
             assertTrue(loop.contains("stallTracker.onSkipPressed("))
+            assertTrue(loop.contains("stallTracker.isEligibleForStallProbe()"))
             assertTrue(loop.contains("stallTracker.shouldRestartNow("))
             assertTrue(loop.contains("game.reopenGame(attempt = 2)"))
+            assertTrue(loop.contains("isLetterboxedRaceScene("))
+            assertTrue(loop.contains("raceFallbackTapPoint(isLetterboxed = true"))
+        }
+
+        @Test
+        fun `letterboxed post-race scene taps picture centre and triggers stall restart after a finished Skip sequence while normal results are unaffected`() {
+            // Synthetic 1080x1920 letterboxed scene: black bars top/bottom, lit figures in middle.
+            val letterboxSampler =
+                SparkPixelSampler { _, y ->
+                    if (y in 700..1200) 0xFF445566.toInt() else 0xFF000000.toInt()
+                }
+            assertTrue(Racing.isLetterboxedRaceScene(letterboxSampler, 1080, 1920))
+            assertEquals(540.0 to 960.0, Racing.raceFallbackTapPoint(isLetterboxed = true, width = 1080, height = 1920))
+            assertEquals(350.0 to 450.0, Racing.raceFallbackTapPoint(isLetterboxed = false, width = 1080, height = 1920))
+
+            // Pure black fade frame must NOT match letterbox.
+            val allBlack = SparkPixelSampler { _, _ -> 0xFF000000.toInt() }
+            assertFalse(Racing.isLetterboxedRaceScene(allBlack, 1080, 1920), "pure black transition fade must not classify as letterboxed scene")
+
+            // Normal bright results / main / paddock fixtures must NOT match letterbox.
+            for (name in listOf("main_turn_predebut", "paddock_wbc_locked", "try_again_gm_dialog")) {
+                val stream = requireNotNull(javaClass.getResourceAsStream("/fixtures/grandmasters/$name.png"))
+                val png = stream.use { FixturePng.read(it) }
+                assertFalse(
+                    Racing.isLetterboxedRaceScene(SparkPixelSampler { x, y -> png.getRGB(x, y) }, png.width, png.height),
+                    "normal screen fixture $name must not classify as letterboxed",
+                )
+            }
+
+            // Stall restart also fires after a finished Skip sequence (e.g. 5 Skips on a retried finale
+            // where paddock was bypassed) when the letterboxed scene stays pixel-still for 30s.
+            val finishedSkipTracker = Racing.SkipLockedRaceStallTracker()
+            finishedSkipTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            repeat(5) { idx -> finishedSkipTracker.onSkipPressed(nowMs = (idx + 1) * 2_000L) }
+            val stillGrid = IntArray(16) { 40 }
+            finishedSkipTracker.recordNoControlFrame(stillGrid, nowMs = 15_000L)
+            finishedSkipTracker.recordNoControlFrame(stillGrid, nowMs = 20_000L)
+            finishedSkipTracker.recordNoControlFrame(stillGrid, nowMs = 25_000L)
+            assertFalse(finishedSkipTracker.shouldRestartNow(nowMs = 39_000L), "must wait full 30s after final Skip")
+            assertTrue(finishedSkipTracker.shouldRestartNow(nowMs = 40_000L), "must trigger closing restart after 30s on still post-Skip scene")
         }
     }
 
