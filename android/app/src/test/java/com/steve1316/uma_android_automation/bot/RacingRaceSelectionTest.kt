@@ -1804,6 +1804,53 @@ class RacingRaceSelectionTest {
             )
         assertEquals(1, res.page.id, "Force Racing must still prefer matching Dirt Mile on page 1 over Turf Long on page 0")
         assertEquals(Racing.StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN, res.tier)
+
+        // When requireGoalGrade is true and the goal-grade row fails terrain/distance locks,
+        // Force Racing fallback must stay strictly inside the goal-grade pool and never admit non-goal rows.
+        assertEquals(
+            Racing.StandardRacingSurfaceTier.FORCE_FALLBACK,
+            Racing.classifyStandardRacingSurfacePage(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                rowMeetsGoalGrade = listOf(true, false),
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { false },
+                rowDistances = listOf(setOf(TrackDistance.LONG), setOf(TrackDistance.LONG)),
+                preferredDistances = mileOnly,
+                allowDistanceFallback = true,
+                allowForceFallback = true,
+            ),
+        )
+        assertEquals(
+            listOf(0),
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                rowMeetsGoalGrade = listOf(true, false),
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { false },
+                rowDistances = listOf(setOf(TrackDistance.LONG), setOf(TrackDistance.LONG)),
+                preferredDistances = mileOnly,
+                allowDistanceFallback = true,
+                allowForceFallback = true,
+            ),
+            "Force Racing fallback must return only goal-grade row 0, never non-goal row 1",
+        )
+        assertEquals(
+            listOf(0),
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF), setOf(TrackSurface.DIRT)),
+                surfacePreference = "Dirt",
+                rowMeetsGoalGrade = listOf(true, false),
+                requireGoalGrade = true,
+                allowOffSurfaceFallback = { false },
+                rowDistances = listOf(setOf(TrackDistance.LONG), setOf(TrackDistance.MILE)),
+                preferredDistances = mileOnly,
+                allowDistanceFallback = true,
+                allowForceFallback = true,
+            ),
+            "Force Racing fallback must still keep only goal-grade row 0 even when a non-goal row matches terrain and distance",
+        )
     }
 
     @Test
