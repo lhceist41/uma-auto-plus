@@ -305,12 +305,13 @@ describe("Preferred Terrain", () => {
         expect(planPage).not.toContain('id="preferred-terrain"')
     })
 
-    it("explains that preferred terrain wins first, B+ off-surface serves as fallback in standard racing, and Racing Plan filters strictly", () => {
+    it("explains that preferred terrain wins first, B+ off-surface serves as fallback in standard racing, and Racing Plan falls back to B+ aptitude-qualified races", () => {
         for (const text of [block, entry.description]) {
             expect(text).toMatch(/choose matching races first/i)
             expect(text).toMatch(/B\+/i)
             expect(text).toMatch(/fall back/i)
-            expect(text).toMatch(/Racing Plan filters strictly/i)
+            expect(text).toMatch(/Racing Plan prefers matching terrain and falls back to B\+ aptitude-qualified races/i)
+            expect(text).not.toMatch(/Racing Plan filters strictly/i)
         }
     })
 })
@@ -328,6 +329,17 @@ describe("Preferred Race Distances", () => {
         expect(block).not.toContain("enableRacingPlan")
         expect(block).not.toContain('parentId="enable-racing-plan"')
         expect(planPage).not.toContain('id="preferred-race-distances"')
+    })
+
+    it("lists every standard-racing fallback trigger and accurately describes Racing Plan fallback", () => {
+        for (const text of [block, entry.description]) {
+            expect(text).toMatch(/fan or trophy goals/i)
+            expect(text).toMatch(/goal race points/i)
+            expect(text).toMatch(/fan emergencies/i)
+            expect(text).toMatch(/Force Racing/i)
+            expect(text).toMatch(/Racing Plan prefers matching distances and falls back to B\+ aptitude-qualified races/i)
+            expect(text).not.toMatch(/Racing Plan filters strictly/i)
+        }
     })
 })
 
