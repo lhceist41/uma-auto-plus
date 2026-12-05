@@ -1239,23 +1239,34 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 return maxOf(r, g, b)
             }
 
+            var maxBarChannel = 0
             for (y in topYs) {
                 for (x in xs) {
-                    if (maxChannel(x, y) > 18) return false
+                    val v = maxChannel(x, y)
+                    if (v > 18) return false
+                    if (v > maxBarChannel) maxBarChannel = v
                 }
             }
             for (y in botYs) {
                 for (x in xs) {
-                    if (maxChannel(x, y) > 18) return false
+                    val v = maxChannel(x, y)
+                    if (v > 18) return false
+                    if (v > maxBarChannel) maxBarChannel = v
                 }
             }
-            var litMiddlePoints = 0
+            // Dim letterboxed post-race scenes can have middle picture pixels in the 2-15 range
+            // against pure-black bars (0), so check contrast above the bar floor instead of a high
+            // absolute brightness threshold while still rejecting uniform black/near-black fades.
+            var contrastPoints = 0
+            var maxMiddleChannel = 0
             for (y in midYs) {
                 for (x in xs) {
-                    if (maxChannel(x, y) >= 28) litMiddlePoints++
+                    val v = maxChannel(x, y)
+                    if (v > maxMiddleChannel) maxMiddleChannel = v
+                    if (v >= maxBarChannel + 2) contrastPoints++
                 }
             }
-            return litMiddlePoints >= 3
+            return contrastPoints >= 3 && maxMiddleChannel >= maxBarChannel + 4
         }
 
         /**

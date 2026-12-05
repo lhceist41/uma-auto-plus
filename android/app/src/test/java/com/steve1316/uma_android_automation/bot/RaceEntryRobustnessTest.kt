@@ -299,11 +299,36 @@ class RaceEntryRobustnessTest {
             assertEquals(540.0 to 960.0, Racing.raceFallbackTapPoint(isLetterboxed = true, width = 1080, height = 1920))
             assertEquals(350.0 to 450.0, Racing.raceFallbackTapPoint(isLetterboxed = false, width = 1080, height = 1920))
 
-            // Pure black fade frame must NOT match letterbox.
+            // Dim letterboxed post-race scene matching the real stuck Grandmasters finale frames
+            // (pure-black bars at 0, dim figures in the middle picture band with max channel 2..15).
+            val dimStuckLetterbox =
+                SparkPixelSampler { x, y ->
+                    if (y in 750..1150) {
+                        val v = 2 + ((x + y) % 14) // 2..15
+                        (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+                    } else {
+                        0xFF000000.toInt()
+                    }
+                }
+            assertTrue(Racing.isLetterboxedRaceScene(dimStuckLetterbox, 1080, 1920), "dim 2-15 letterboxed cutscene must match")
+
+            // Pure black fade and uniform near-black fade must NOT match letterbox.
             val allBlack = SparkPixelSampler { _, _ -> 0xFF000000.toInt() }
             assertFalse(Racing.isLetterboxedRaceScene(allBlack, 1080, 1920), "pure black transition fade must not classify as letterboxed scene")
+            val uniformNearBlack = SparkPixelSampler { _, _ -> 0xFF080808.toInt() }
+            assertFalse(Racing.isLetterboxedRaceScene(uniformNearBlack, 1080, 1920), "uniform near-black fade must not classify as letterboxed scene")
 
-            // Normal bright results / main / paddock fixtures must NOT match letterbox.
+            // Black top bar + lit middle + bright bottom band must NOT match (pins the bottom-bar check).
+            val topBlackBottomBright =
+                SparkPixelSampler { _, y ->
+                    when {
+                        y < 600 -> 0xFF000000.toInt()
+                        else -> 0xFF667788.toInt()
+                    }
+                }
+            assertFalse(Racing.isLetterboxedRaceScene(topBlackBottomBright, 1080, 1920), "frame without a black bottom bar must not classify as letterboxed")
+
+            // Normal bright results / main / paddock / concert fixtures must NOT match letterbox.
             for (name in listOf("main_turn_predebut", "paddock_wbc_locked", "try_again_gm_dialog")) {
                 val stream = requireNotNull(javaClass.getResourceAsStream("/fixtures/grandmasters/$name.png"))
                 val png = stream.use { FixturePng.read(it) }
@@ -312,6 +337,23 @@ class RaceEntryRobustnessTest {
                     "normal screen fixture $name must not classify as letterboxed",
                 )
             }
+            for (name in listOf("concert_playback_menu", "concert_playback_menu_open")) {
+                val stream = requireNotNull(javaClass.getResourceAsStream("/fixtures/grandconcert/$name.png"))
+                val png = stream.use { FixturePng.read(it) }
+                assertFalse(
+                    Racing.isLetterboxedRaceScene(SparkPixelSampler { x, y -> png.getRGB(x, y) }, png.width, png.height),
+                    "black playback fixture $name must not classify as letterboxed",
+                )
+            }
+
+            // Unknown-screen recovery ladder must guard the letterbox centre tap behind !dialogBannerUp
+            // so a dialog banner framed by dark background is never centre-tapped.
+            val campaignSrc = sourceFile("bot/Campaign.kt").readText().replace("\r\n", "\n")
+            val recoverBody = campaignSrc.substringAfter("private fun recoverFromUnknownScreen(count: Int) {")
+            val guardIdx = recoverBody.indexOf("if (!dialogBannerUp) {")
+            val probeIdx = recoverBody.indexOf("Racing.isLetterboxedRaceScene(", guardIdx.coerceAtLeast(0))
+            val tapIdx = recoverBody.indexOf("Racing.raceFallbackTapPoint(isLetterboxed = true", probeIdx.coerceAtLeast(0))
+            assertTrue(guardIdx in 0 until probeIdx && probeIdx < tapIdx, "recoverFromUnknownScreen must guard letterbox centre tap with !dialogBannerUp")
 
             // Stall restart also fires after a finished Skip sequence (e.g. 5 Skips on a retried finale
             // where paddock was bypassed) when the letterboxed scene stays pixel-still for 30s.
