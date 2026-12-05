@@ -3,8 +3,11 @@ package com.steve1316.uma_android_automation.bot
 import com.steve1316.uma_android_automation.bot.campaigns.Grandmasters
 import com.steve1316.uma_android_automation.bot.campaigns.PostAbsorbTreeCloseOutcome
 import com.steve1316.uma_android_automation.bot.campaigns.SpecialRaceEntryGuard
+import com.steve1316.uma_android_automation.bot.campaigns.applySpecialRaceFlagOnInit
 import com.steve1316.uma_android_automation.bot.campaigns.closeInsightTreeAfterAbsorb
+import com.steve1316.uma_android_automation.bot.campaigns.encodePendingSpecialRace
 import com.steve1316.uma_android_automation.bot.campaigns.executeGrandmastersTryAgain
+import com.steve1316.uma_android_automation.bot.campaigns.parsePendingSpecialRace
 import com.steve1316.uma_android_automation.bot.campaigns.resolveSpecialRaceFlagAfterExit
 import com.steve1316.uma_android_automation.bot.campaigns.restoreSpecialRaceFlagOnInit
 import com.steve1316.uma_android_automation.components.ButtonRecreation
@@ -840,7 +843,7 @@ class GrandmastersTurnLoopTest {
 
             // Wiring: both training-day (onMainScreenEntry) and race-day (maybeAbsorbWisdomOnRaceDay) paths
             // route through absorbFromOpenInsightTree(), which calls closeInsightTreeAfterAbsorb() after confirmation.
-            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText()
+            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText().replace("\r\n", "\n")
             val trainingEntry = gmSrc.substringAfter("override fun onMainScreenEntry()").substringBefore("override fun handleRaceEvents(")
             assertTrue(
                 trainingEntry.indexOf("absorbFromOpenInsightTree()") in 0 until trainingEntry.indexOf("trainee.updateEnergy"),
@@ -863,29 +866,75 @@ class GrandmastersTurnLoopTest {
         }
 
         @Test
-        fun `inSpecialRace stays armed across an interrupted special race and restores on resumed career retry`() {
+        fun `inSpecialRace stays armed across an interrupted special race and survives queue Start and process death`() {
             // Interrupted after Race Details entry (e.g. stall restart): stays true for resumed Try Again.
             assertTrue(resolveSpecialRaceFlagAfterExit(entered = true, completed = false))
             // Completed cleanly or never entered Race Details: clears to false.
             assertFalse(resolveSpecialRaceFlagAfterExit(entered = true, completed = true))
             assertFalse(resolveSpecialRaceFlagAfterExit(entered = false, completed = false))
 
-            // Fresh Grandmasters instance restores the flag only when resuming an in-flight career.
-            assertTrue(restoreSpecialRaceFlagOnInit(careerInFlight = true, pendingSpecialRace = true))
-            assertFalse(restoreSpecialRaceFlagOnInit(careerInFlight = false, pendingSpecialRace = true))
-            assertFalse(restoreSpecialRaceFlagOnInit(careerInFlight = true, pendingSpecialRace = false))
+            // Real queue Start order: cold-start probe builds Game(careerInFlight=false, careerLaunched=false)
+            // before the resumed run builds Game(careerInFlight=true, careerLaunched=false). The probe must NOT
+            // wipe pendingSpecialRace, and a process death restores it from persisted queueState.
+            val t0 = 1_000_000L
+            val persisted = encodePendingSpecialRace(active = true, nowMs = t0)
+            assertTrue(parsePendingSpecialRace(persisted, nowMs = t0 + 60_000L))
+            assertFalse(parsePendingSpecialRace(persisted, nowMs = t0 + Grandmasters.SPECIAL_RACE_PENDING_MAX_AGE_MS + 1L))
+            assertFalse(parsePendingSpecialRace(encodePendingSpecialRace(active = false, nowMs = t0), nowMs = t0))
+            assertFalse(parsePendingSpecialRace(null, nowMs = t0))
+
+            // Step 1: cold-start probe in a fresh process (inMemoryPending = false, persisted = active).
+            val (probeInSpecial, pendingAfterProbe) =
+                applySpecialRaceFlagOnInit(
+                    careerInFlight = false,
+                    careerLaunched = false,
+                    inMemoryPending = false,
+                    persistedRaw = persisted,
+                    nowMs = t0 + 10_000L,
+                )
+            assertFalse(probeInSpecial, "cold-start probe itself is not in a special race")
+            assertTrue(pendingAfterProbe, "cold-start probe must NOT clear the pending special-race flag")
+
+            // Step 2: real resumed Game(careerInFlight=true) on the same Start restores inSpecialRace = true.
+            val (resumedInSpecial, pendingAfterResume) =
+                applySpecialRaceFlagOnInit(
+                    careerInFlight = true,
+                    careerLaunched = false,
+                    inMemoryPending = pendingAfterProbe,
+                    persistedRaw = persisted,
+                    nowMs = t0 + 15_000L,
+                )
+            assertTrue(resumedInSpecial, "resumed Game after cold-start probe and process death must restore inSpecialRace = true")
+            assertTrue(pendingAfterResume)
+
+            // Step 3: a newly launched career clears any stale pending flag.
+            val (freshLaunchInSpecial, pendingAfterFreshLaunch) =
+                applySpecialRaceFlagOnInit(
+                    careerInFlight = false,
+                    careerLaunched = true,
+                    inMemoryPending = true,
+                    persistedRaw = persisted,
+                    nowMs = t0 + 20_000L,
+                )
+            assertFalse(freshLaunchInSpecial)
+            assertFalse(pendingAfterFreshLaunch, "a freshly launched career clears any stale special-race flag")
 
             // Wiring: Campaign.process routes standalone races through overridable handleStandaloneRace(),
-            // and Grandmasters preserves inSpecialRace on incomplete exit and clears on completion / main screen / normal race.
+            // Grandmasters init never clears pendingSpecialRace on !inSpecialRace (only on game.careerLaunched),
+            // and onMainScreenEntry / handleRaceEvents / completion all clear both inSpecialRace and persisted state.
             val campaignSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Campaign.kt").readText()
             assertTrue(campaignSrc.contains("protected open fun handleStandaloneRace(): Boolean = racing.handleStandaloneRace()"))
-            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText()
+            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText().replace("\r\n", "\n")
+            val initBlock = gmSrc.substringAfter("init {").substringBefore("private fun setPendingSpecialRace")
+            assertFalse(initBlock.contains("if (!inSpecialRace)"), "init must never wipe pendingSpecialRace on a cold-start probe Game")
+            assertTrue(initBlock.contains("parsePendingSpecialRace(StartModule.queueStateValue(game.myContext, SPECIAL_RACE_PENDING_KEY)"))
+            assertTrue(initBlock.contains("if (game.careerLaunched) {\n            setPendingSpecialRace(false)"))
             assertTrue(gmSrc.contains("inSpecialRace = resolveSpecialRaceFlagAfterExit(entered = entered, completed = completed)"))
-            assertTrue(gmSrc.contains("inSpecialRace = restoreSpecialRaceFlagOnInit(game.careerInFlight, pendingSpecialRace)"))
             assertTrue(gmSrc.contains("override fun handleStandaloneRace(): Boolean"))
-            assertTrue(gmSrc.substringAfter("override fun handleStandaloneRace(): Boolean").substringBefore("private fun maybeAbsorbWisdomOnRaceDay").contains("racing.resetForSpecialRace()"))
-            assertTrue(gmSrc.substringAfter("override fun onMainScreenEntry()").substringBefore("override fun handleRaceEvents").contains("inSpecialRace = false"))
-            assertTrue(gmSrc.substringAfter("override fun handleRaceEvents(").substringBefore("override fun handleStandaloneRace").contains("inSpecialRace = false"))
+            val mainEntry = gmSrc.substringAfter("override fun onMainScreenEntry()").substringBefore("override fun handleRaceEvents")
+            assertTrue(mainEntry.contains("inSpecialRace = false") && mainEntry.contains("setPendingSpecialRace(false)"), "main-screen entry clears special-race flag")
+            val raceEvents = gmSrc.substringAfter("override fun handleRaceEvents(").substringBefore("override fun handleStandaloneRace")
+            assertTrue(raceEvents.contains("inSpecialRace = false") && raceEvents.contains("setPendingSpecialRace(false)"), "standard race entry clears special-race flag")
         }
 
         @Test
@@ -909,13 +958,13 @@ class GrandmastersTurnLoopTest {
                     .substringBefore("if (hasInjury) {")
             assertTrue(injuryBlock.contains("if (skipInjuryForFinals) {") && injuryBlock.contains("checkInjury(sourceBitmap)"))
 
-            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText()
+            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText().replace("\r\n", "\n")
             assertTrue(gmSrc.contains("override fun shouldSkipInjuryCheckForFinals(): Boolean = shouldSkipInjuryCheckForDay(date.day)"))
         }
 
         @Test
         fun `Grandmasters captures finale races and wins in career-end telemetry`() {
-            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText()
+            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText().replace("\r\n", "\n")
             assertTrue(
                 gmSrc.contains("override val capturesFinaleWins: Boolean = true"),
                 "Grandmasters must enable capturesFinaleWins so finaleRaces and finaleWins are recorded at career end",

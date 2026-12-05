@@ -48,8 +48,24 @@ class Grandmasters(game: Game) : Campaign(game) {
     private var inSpecialRace: Boolean = false
 
     init {
-        inSpecialRace = restoreSpecialRaceFlagOnInit(game.careerInFlight, pendingSpecialRace)
-        if (!inSpecialRace) pendingSpecialRace = false
+        val persisted = parsePendingSpecialRace(StartModule.queueStateValue(game.myContext, SPECIAL_RACE_PENDING_KEY), System.currentTimeMillis())
+        inSpecialRace = restoreSpecialRaceFlagOnInit(game.careerInFlight, pendingSpecialRace || persisted)
+        // Never wipe pendingSpecialRace on a cold-start probe Game(careerInFlight = false,
+        // careerLaunched = false) built by CareerLaunchNavigator.ensureInitialised() before the
+        // run's own Game. Clear only on positive evidence (a newly launched career, main-screen
+        // entry, standard race entry, or special-race completion).
+        if (game.careerLaunched) {
+            setPendingSpecialRace(false)
+        }
+    }
+
+    private fun setPendingSpecialRace(active: Boolean) {
+        pendingSpecialRace = active
+        StartModule.setQueueStateValue(
+            game.myContext,
+            SPECIAL_RACE_PENDING_KEY,
+            encodePendingSpecialRace(active, System.currentTimeMillis()),
+        )
     }
 
     /** Turn on which a held Wisdom was already checked so the bot does not reopen the Tree repeatedly. */
@@ -100,7 +116,7 @@ class Grandmasters(game: Game) : Campaign(game) {
 
     override fun onMainScreenEntry() {
         inSpecialRace = false
-        pendingSpecialRace = false
+        setPendingSpecialRace(false)
         specialRaceEntryGuard.recordSuccess()
         val bitmap = game.imageUtils.getSourceBitmap()
         val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
@@ -140,7 +156,7 @@ class Grandmasters(game: Game) : Campaign(game) {
 
     override fun handleRaceEvents(isScheduledRace: Boolean): Boolean {
         inSpecialRace = false
-        pendingSpecialRace = false
+        setPendingSpecialRace(false)
         maybeAbsorbWisdomOnRaceDay()
         return super.handleRaceEvents(isScheduledRace)
     }
@@ -153,7 +169,7 @@ class Grandmasters(game: Game) : Campaign(game) {
         val succeeded = super.handleStandaloneRace()
         if (inSpecialRace && succeeded) {
             inSpecialRace = false
-            pendingSpecialRace = false
+            setPendingSpecialRace(false)
         }
         return succeeded
     }
@@ -308,7 +324,7 @@ class Grandmasters(game: Game) : Campaign(game) {
         // GR/WBC/SWBC never inherits G1/goal status and buys an Alarm Clock with Carats against policy.
         racing.resetForSpecialRace()
         inSpecialRace = true
-        pendingSpecialRace = true
+        setPendingSpecialRace(true)
         var entered = false
         var completed = false
         try {
@@ -368,7 +384,7 @@ class Grandmasters(game: Game) : Campaign(game) {
             return true
         } finally {
             inSpecialRace = resolveSpecialRaceFlagAfterExit(entered = entered, completed = completed)
-            pendingSpecialRace = inSpecialRace
+            setPendingSpecialRace(inSpecialRace)
         }
     }
 
@@ -442,9 +458,15 @@ class Grandmasters(game: Game) : Campaign(game) {
         /** Maximum consecutive failed Race Details entries on GR/WBC/SWBC before stopping cleanly. */
         internal const val MAX_SPECIAL_RACE_ENTRY_FAILURES = 4
 
-        /** Survives a mid-special-race run retry so a resumed Grandmasters instance keeps special-race Try Again handling. */
+        /** Survives a mid-special-race run retry or process death so a resumed Grandmasters instance keeps special-race Try Again handling. */
         @Volatile
         internal var pendingSpecialRace: Boolean = false
+
+        /** Queue-state key persisting [pendingSpecialRace] across process deaths. */
+        internal const val SPECIAL_RACE_PENDING_KEY = "gmPendingSpecialRace"
+
+        /** Same 24-hour freshness window as saved queue state so a stale flag never leaks to a later day. */
+        internal const val SPECIAL_RACE_PENDING_MAX_AGE_MS: Long = 24 * 60 * 60 * 1000L
 
         /** Grandmasters turns 73-77 are normal training turns with an Infirmary; only turn 78 (finale race day) skips it. */
         internal fun shouldSkipInjuryCheckForDay(day: Int): Boolean = day >= 78
@@ -477,6 +499,36 @@ internal fun resolveSpecialRaceFlagAfterExit(entered: Boolean, completed: Boolea
 /** Restores the special-race flag on a fresh [Grandmasters] instance only when resuming an in-flight career. */
 internal fun restoreSpecialRaceFlagOnInit(careerInFlight: Boolean, pendingSpecialRace: Boolean): Boolean =
     careerInFlight && pendingSpecialRace
+
+/** Encodes [pendingSpecialRace] for persistence across process death in `queueState`. */
+internal fun encodePendingSpecialRace(active: Boolean, nowMs: Long): String =
+    if (active) "1:$nowMs" else "0"
+
+/** Parses persisted `queueState` value for [Grandmasters.SPECIAL_RACE_PENDING_KEY]; expires after 24 hours. */
+internal fun parsePendingSpecialRace(raw: String?, nowMs: Long): Boolean {
+    if (raw.isNullOrBlank() || !raw.startsWith("1:")) return false
+    val atMs = raw.substring(2).toLongOrNull() ?: return false
+    return nowMs - atMs in 0..Grandmasters.SPECIAL_RACE_PENDING_MAX_AGE_MS
+}
+
+/**
+ * Pure simulation of [Grandmasters] init across the real queue Start order: a cold-start probe
+ * builds `Game(careerInFlight = false, careerLaunched = false)` before the run's own resumed
+ * `Game(careerInFlight = true, careerLaunched = false)`. The probe must NOT clear the pending flag,
+ * while a newly launched career (`careerLaunched = true`) clears any stale flag.
+ */
+internal fun applySpecialRaceFlagOnInit(
+    careerInFlight: Boolean,
+    careerLaunched: Boolean,
+    inMemoryPending: Boolean,
+    persistedRaw: String?,
+    nowMs: Long,
+): Pair<Boolean, Boolean> {
+    val effectivePending = inMemoryPending || parsePendingSpecialRace(persistedRaw, nowMs)
+    val restoredInSpecial = restoreSpecialRaceFlagOnInit(careerInFlight, effectivePending)
+    val pendingAfterInit = if (careerLaunched) false else effectivePending
+    return restoredInSpecial to pendingAfterInit
+}
 
 /** Taps Insight Tree Close only when the Insight Tree modal is actually open on screen. */
 internal fun closeInsightTreeIfOpen(
