@@ -3287,9 +3287,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             saveQueueState(context, active = true, currentRun = i, totalRuns = totalRuns, phase = PHASE_LAUNCHING, completedRuns = completedRuns)
                             ledger.phase = StartModule.PHASE_LAUNCHING
                         }
-                        val careerInSlot = runLeftCareerInFlight(effectiveResult, runCareerInFlight)
                         ledger.completedRuns = completedRuns
                         QueueLedger.refreshOpenSession(context, ledger.sessionId, ledger.openJson())
+                        val careerInSlot = runLeftCareerInFlight(effectiveResult, runCareerInFlight)
                         previousRunLeftCareer = careerInSlot
 
                         // The player's stop after this career: run i finished and the resume record
