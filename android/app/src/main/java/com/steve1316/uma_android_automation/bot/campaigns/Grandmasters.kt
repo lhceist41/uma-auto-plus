@@ -215,14 +215,37 @@ class Grandmasters(game: Game) : Campaign(game) {
         }
         if (!treeSeen) return false
 
-        // Confirm the Absorb Confirmation dialog, then tap through the brief absorb animation.
+        // Confirm the Absorb Confirmation dialog, then wait for the absorb banner and close the
+        // reopened Active Insight Tree so callers never act with the modal covering the screen.
         for (attempt in 1..3) {
             val bmp = game.imageUtils.getSourceBitmap()
             val sampler = SparkPixelSampler { x, y -> bmp.getPixel(x, y) }
             if (grandmastersAbsorbConfirmPresent(sampler, bmp.width, bmp.height)) {
                 tapMapped(GrandmastersGeometry.ABSORB_CONFIRM_ACCEPT_X, GrandmastersGeometry.ABSORB_CONFIRM_BUTTON_Y, ScreenBand.DIALOG, bmp.width, bmp.height)
                 MessageLog.i(TAG, "[GRANDMASTERS] [ABSORB] Confirmed Divine Wisdom absorption.")
-                game.wait(2.5, skipWaitingForLoading = true)
+                val outcome =
+                    closeInsightTreeAfterAbsorb(
+                        initialWait = { game.wait(1.5, skipWaitingForLoading = true) },
+                        pollWait = { game.wait(0.8, skipWaitingForLoading = true) },
+                        isInsightTreeOpen = {
+                            val pollBmp = game.imageUtils.getSourceBitmap()
+                            val pollSampler = SparkPixelSampler { x, y -> pollBmp.getPixel(x, y) }
+                            grandmastersInsightTreePresent(pollSampler, pollBmp.width, pollBmp.height)
+                        },
+                        isMainOrRaceDayVisible = { checkMainScreen() || super.checkMandatoryRacePrepScreen() },
+                        tapCloseTree = {
+                            val closeBmp = game.imageUtils.getSourceBitmap()
+                            closeInsightTree(closeBmp.width, closeBmp.height)
+                        },
+                    )
+                when (outcome) {
+                    PostAbsorbTreeCloseOutcome.CLOSED_REOPENED_TREE ->
+                        MessageLog.i(TAG, "[GRANDMASTERS] [ABSORB] Closed reopened Active Insight Tree.")
+                    PostAbsorbTreeCloseOutcome.DID_NOT_REOPEN ->
+                        MessageLog.i(TAG, "[GRANDMASTERS] [ABSORB] Insight Tree did not reopen; main screen already visible.")
+                    PostAbsorbTreeCloseOutcome.TIMED_OUT ->
+                        MessageLog.w(TAG, "[GRANDMASTERS] [ABSORB] Neither reopened Insight Tree nor main screen appeared after absorb; continuing.")
+                }
                 lastWisdomHeldDay = -1
                 return true
             }
@@ -420,6 +443,50 @@ internal fun closeInsightTreeIfOpen(
     if (!grandmastersInsightTreePresent(sampler, width, height)) return false
     tapClose()
     return true
+}
+
+internal enum class PostAbsorbTreeCloseOutcome {
+    /** Reopened Active Insight Tree was detected and closed. */
+    CLOSED_REOPENED_TREE,
+
+    /** Main or race-day screen was already visible; the Insight Tree did not reopen. */
+    DID_NOT_REOPEN,
+
+    /** Neither the Insight Tree nor the main screen appeared within the poll budget. */
+    TIMED_OUT,
+}
+
+/**
+ * After confirming Divine Wisdom absorption, waits briefly for the absorb banner, then polls for
+ * the reopened Active Insight Tree and closes it so callers never read energy/mood or enter
+ * training/racing with the modal covering the screen. Exits early when the main or race-day screen
+ * is already visible (tree did not reopen), and bounds polling cleanly when neither appears.
+ */
+internal fun closeInsightTreeAfterAbsorb(
+    initialWait: () -> Unit,
+    pollWait: () -> Unit,
+    isInsightTreeOpen: () -> Boolean,
+    isMainOrRaceDayVisible: () -> Boolean,
+    tapCloseTree: () -> Unit,
+    maxPolls: Int = 8,
+): PostAbsorbTreeCloseOutcome {
+    initialWait()
+    for (poll in 1..maxPolls) {
+        if (isInsightTreeOpen()) {
+            tapCloseTree()
+            if (isInsightTreeOpen()) {
+                tapCloseTree()
+            }
+            return PostAbsorbTreeCloseOutcome.CLOSED_REOPENED_TREE
+        }
+        if (isMainOrRaceDayVisible()) {
+            return PostAbsorbTreeCloseOutcome.DID_NOT_REOPEN
+        }
+        if (poll < maxPolls) {
+            pollWait()
+        }
+    }
+    return PostAbsorbTreeCloseOutcome.TIMED_OUT
 }
 
 /**

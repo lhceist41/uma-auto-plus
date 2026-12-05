@@ -1,7 +1,9 @@
 package com.steve1316.uma_android_automation.bot
 
 import com.steve1316.uma_android_automation.bot.campaigns.Grandmasters
+import com.steve1316.uma_android_automation.bot.campaigns.PostAbsorbTreeCloseOutcome
 import com.steve1316.uma_android_automation.bot.campaigns.SpecialRaceEntryGuard
+import com.steve1316.uma_android_automation.bot.campaigns.closeInsightTreeAfterAbsorb
 import com.steve1316.uma_android_automation.bot.campaigns.executeGrandmastersTryAgain
 import com.steve1316.uma_android_automation.components.ButtonRecreation
 import com.steve1316.uma_android_automation.components.ButtonRecreationGrandmasters
@@ -765,6 +767,97 @@ class GrandmastersTurnLoopTest {
             assertTrue(campaignSrc.contains("recreationButtons.any { it.check("))
             assertTrue(campaignSrc.contains("recreationButtons.none { it.click("))
             assertTrue(campaignSrc.contains("recreationButtons.any { it.click("))
+        }
+
+        @Test
+        fun `post-absorb close helper closes reopened Active Insight Tree and handles non-reopen cleanly on training and race days`() {
+            // Case 1: Banner plays on poll 1, Active Insight Tree reopens on poll 2 -> closes once and returns.
+            var initialWaits = 0
+            var pollWaits = 0
+            var closeTaps = 0
+            var treeChecks = 0
+            val closedOutcome =
+                closeInsightTreeAfterAbsorb(
+                    initialWait = { initialWaits++ },
+                    pollWait = { pollWaits++ },
+                    isInsightTreeOpen = {
+                        treeChecks++
+                        treeChecks == 2
+                    },
+                    isMainOrRaceDayVisible = { false },
+                    tapCloseTree = { closeTaps++ },
+                )
+            assertEquals(PostAbsorbTreeCloseOutcome.CLOSED_REOPENED_TREE, closedOutcome)
+            assertEquals(1, initialWaits)
+            assertEquals(1, pollWaits)
+            assertEquals(1, closeTaps, "reopened Active Insight Tree must be closed")
+
+            // Case 2: First Close tap is absorbed by animation (tree still open) -> retries Close once.
+            var retryCloseTaps = 0
+            val retriedOutcome =
+                closeInsightTreeAfterAbsorb(
+                    initialWait = {},
+                    pollWait = {},
+                    isInsightTreeOpen = { retryCloseTaps < 2 },
+                    isMainOrRaceDayVisible = { false },
+                    tapCloseTree = { retryCloseTaps++ },
+                )
+            assertEquals(PostAbsorbTreeCloseOutcome.CLOSED_REOPENED_TREE, retriedOutcome)
+            assertEquals(2, retryCloseTaps, "must retry Close once if tree remains open after first tap")
+
+            // Case 3: Tree does not reopen (main or race-day screen is already visible) -> returns early without tapping Close.
+            var nonReopenPolls = 0
+            var nonReopenCloses = 0
+            val noReopenOutcome =
+                closeInsightTreeAfterAbsorb(
+                    initialWait = {},
+                    pollWait = { nonReopenPolls++ },
+                    isInsightTreeOpen = { false },
+                    isMainOrRaceDayVisible = { true },
+                    tapCloseTree = { nonReopenCloses++ },
+                )
+            assertEquals(PostAbsorbTreeCloseOutcome.DID_NOT_REOPEN, noReopenOutcome)
+            assertEquals(0, nonReopenPolls, "must exit immediately when main or race-day screen is visible")
+            assertEquals(0, nonReopenCloses, "must never tap Close blindly when the tree did not reopen")
+
+            // Case 4: Neither tree nor main screen appears within poll budget -> exits cleanly without tapping Close.
+            var timeoutPolls = 0
+            var timeoutCloses = 0
+            val timeoutOutcome =
+                closeInsightTreeAfterAbsorb(
+                    initialWait = {},
+                    pollWait = { timeoutPolls++ },
+                    isInsightTreeOpen = { false },
+                    isMainOrRaceDayVisible = { false },
+                    tapCloseTree = { timeoutCloses++ },
+                    maxPolls = 4,
+                )
+            assertEquals(PostAbsorbTreeCloseOutcome.TIMED_OUT, timeoutOutcome)
+            assertEquals(3, timeoutPolls)
+            assertEquals(0, timeoutCloses)
+
+            // Wiring: both training-day (onMainScreenEntry) and race-day (maybeAbsorbWisdomOnRaceDay) paths
+            // route through absorbFromOpenInsightTree(), which calls closeInsightTreeAfterAbsorb() after confirmation.
+            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText()
+            val trainingEntry = gmSrc.substringAfter("override fun onMainScreenEntry()").substringBefore("override fun handleRaceEvents(")
+            assertTrue(
+                trainingEntry.indexOf("absorbFromOpenInsightTree()") in 0 until trainingEntry.indexOf("trainee.updateEnergy"),
+                "training-day absorb must close the reopened tree inside absorbFromOpenInsightTree() before reading energy/mood",
+            )
+            val raceDayAbsorb = gmSrc.substringAfter("private fun maybeAbsorbWisdomOnRaceDay()").substringBefore("private fun absorbFromOpenInsightTree()")
+            assertEquals(
+                2,
+                Regex("absorbFromOpenInsightTree\\(\\)").findAll(raceDayAbsorb).count(),
+                "both race-day absorb branches (peek and predicted) must go through absorbFromOpenInsightTree()",
+            )
+            val absorbFn = gmSrc.substringAfter("private fun absorbFromOpenInsightTree(): Boolean").substringBefore("private fun closeInsightTree(")
+            val confirmTapIdx = absorbFn.indexOf("ABSORB_CONFIRM_ACCEPT_X")
+            val closeCallIdx = absorbFn.indexOf("closeInsightTreeAfterAbsorb(")
+            val returnTrueIdx = absorbFn.indexOf("return true")
+            assertTrue(confirmTapIdx in 0 until closeCallIdx, "must poll and close the reopened Insight Tree after confirming absorb")
+            assertTrue(closeCallIdx < returnTrueIdx, "must close the reopened Insight Tree before returning true")
+            assertTrue(absorbFn.contains("grandmastersInsightTreePresent("), "must probe for reopened Active Insight Tree")
+            assertTrue(absorbFn.contains("checkMainScreen() || super.checkMandatoryRacePrepScreen()"), "must stop polling early when training or race-day main screen is already visible")
         }
 
         private fun findSourceFile(relativePath: String): File {
