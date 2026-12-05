@@ -396,17 +396,25 @@ internal fun isQuitGameDialogText(text: String?): Boolean {
     ) {
         return true
     }
-    val compact = clean.replace(" ", "")
-    return compact.contains("quitthegame") ||
-        compact.contains("quitthisgame") ||
-        compact.contains("quitgame") ||
-        compact.contains("exitthegame") ||
-        compact.contains("exitthisgame") ||
-        compact.contains("exitgame") ||
-        compact.contains("closethisapplication") ||
-        compact.contains("closethisapp") ||
-        compact.contains("closeapplication") ||
-        compact.contains("applicationclose")
+    val compactLines =
+        text.split('\n', '\r')
+            .map { line -> line.lowercase().replace(Regex("[^a-z]"), "") }
+            .filter { it.isNotEmpty() }
+    val compactAll = clean.replace(" ", "")
+    val compactCandidates = compactLines + compactAll
+    val anchoredCompactSuffixes =
+        listOf(
+            "quitthegame",
+            "quitthisgame",
+            "quitgame",
+            "exitthegame",
+            "exitthisgame",
+            "exitgame",
+            "closethisapplication",
+            "closeapplication",
+            "applicationclose",
+        )
+    return compactCandidates.any { candidate -> anchoredCompactSuffixes.any { candidate.endsWith(it) } }
 }
 
 /**
