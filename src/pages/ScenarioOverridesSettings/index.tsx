@@ -409,10 +409,10 @@ const ScenarioOverridesSettings = () => {
                     <Divider className="my-4" />
 
                     <View className="m-1">
-                        <CustomTitle title="Grand Concert Overrides" description="Specific overrides for the Grand Concert scenario." />
+                        <CustomTitle title="Career Start Overrides" description="Overrides applied when starting a career across scenarios." />
                         <CustomSelect
                             label="Quick Mode"
-                            description="Which option the bot picks on the Quick Mode Settings dialog when a Grand Concert career starts. Quick Mode only shortens event presentation; it does not change training or rewards."
+                            description="Which option the bot picks on the Quick Mode Settings dialog when a career starts (applies across all scenarios). Quick Mode only shortens event presentation; it does not change training or rewards."
                             searchId="grand-concert-quick-mode"
                             value={scenarioOverrides.grandConcertQuickMode}
                             onValueChange={(value) => value && updateOverrideSetting("grandConcertQuickMode", value)}

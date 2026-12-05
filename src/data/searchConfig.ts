@@ -741,8 +741,8 @@ const searchConfig: SearchOption[] = [
     // ============================================================
     {
         id: "grand-concert-quick-mode",
-        title: "Grand Concert Quick Mode",
-        description: "Which option the bot picks on the Quick Mode Settings dialog when a Grand Concert career starts.",
+        title: "Quick Mode",
+        description: "Which option the bot picks on the Quick Mode Settings dialog when a career starts (applies across all scenarios).",
         page: "ScenarioOverridesSettings",
     },
     {

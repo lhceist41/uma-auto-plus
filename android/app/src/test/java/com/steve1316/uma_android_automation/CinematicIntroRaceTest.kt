@@ -62,4 +62,86 @@ class CinematicIntroRaceTest {
         assertTrue(start >= 0 && exemptions.contains("TAP_TO_CONTINUE"), "found the stuck-count exemptions")
         assertFalse(exemptions.contains("CINEMATIC_INTRO"), "the cinematic counts toward MAX_STUCK_ITERATIONS")
     }
+
+    @Test
+    @DisplayName("Quick Mode dialog after cinematic skip selects, verifies, logs, and confirms every configured row")
+    fun quickModeAfterCinematicSkipSelectsConfiguredRow() {
+        val options = com.steve1316.uma_android_automation.utils.QuickModeOption.entries
+        for (rememberedRow in options.indices) {
+            for (configured in options) {
+                var activeRow: Int? = rememberedRow
+                var tappedRow: Int? = null
+                var confirmed = 0
+                val logs = mutableListOf<String>()
+                val outcome =
+                    CareerLaunchNavigator.executeQuickModeDialogIfPresent(
+                        dialogPresent = true,
+                        configuredOption = configured.wire,
+                        readSelectedIndex = { activeRow },
+                        tapRadioRow = { row ->
+                            tappedRow = row
+                            activeRow = row
+                        },
+                        tapConfirm = { confirmed++ },
+                        logInfo = { logs.add(it) },
+                    )
+                if (rememberedRow == configured.rowIndex) {
+                    org.junit.jupiter.api.Assertions.assertEquals(
+                        CareerLaunchNavigator.Companion.QuickModeDialogOutcome.CONFIRMED_ALREADY_SELECTED,
+                        outcome,
+                    )
+                    org.junit.jupiter.api.Assertions.assertNull(tappedRow)
+                    org.junit.jupiter.api.Assertions.assertEquals(1, confirmed)
+                    assertTrue(logs.any { it.contains("Quick Mode:") && it.contains("confirming") })
+                } else {
+                    org.junit.jupiter.api.Assertions.assertEquals(
+                        CareerLaunchNavigator.Companion.QuickModeDialogOutcome.SELECTED_AND_CONFIRMED,
+                        outcome,
+                    )
+                    org.junit.jupiter.api.Assertions.assertEquals(configured.rowIndex, tappedRow)
+                    org.junit.jupiter.api.Assertions.assertEquals(1, confirmed)
+                    assertTrue(logs.any { it.contains("Quick Mode: selecting") })
+                    assertTrue(logs.any { it.contains("Quick Mode: confirming") })
+                }
+            }
+        }
+
+        // If the radio selection does not take on re-read, Confirm must NOT be pressed.
+        var unverifiedConfirms = 0
+        val unverified =
+            CareerLaunchNavigator.executeQuickModeDialogIfPresent(
+                dialogPresent = true,
+                configuredOption = "dont_use",
+                readSelectedIndex = { 3 },
+                tapRadioRow = {},
+                tapConfirm = { unverifiedConfirms++ },
+            )
+        org.junit.jupiter.api.Assertions.assertEquals(CareerLaunchNavigator.Companion.QuickModeDialogOutcome.SELECT_NOT_CONFIRMED, unverified)
+        org.junit.jupiter.api.Assertions.assertEquals(0, unverifiedConfirms)
+
+        // A non-Quick-Mode confirm dialog after cinematic skip is untouched (returns NOT_QUICK_MODE_DIALOG).
+        var nonQmConfirms = 0
+        val nonQm =
+            CareerLaunchNavigator.executeQuickModeDialogIfPresent(
+                dialogPresent = false,
+                configuredOption = "dont_use",
+                readSelectedIndex = { 3 },
+                tapRadioRow = {},
+                tapConfirm = { nonQmConfirms++ },
+            )
+        org.junit.jupiter.api.Assertions.assertEquals(CareerLaunchNavigator.Companion.QuickModeDialogOutcome.NOT_QUICK_MODE_DIALOG, nonQm)
+        org.junit.jupiter.api.Assertions.assertEquals(0, nonQmConfirms)
+
+        // Wiring: both >> and text-Skip branches in handleCinematicIntro check handleQuickModeDialogIfPresent
+        // before falling back to ButtonConfirm.check(iu), and handleQuickModePrompt shares the same helper.
+        val branches = handler.split("if (pressSceneSkipConfirmation()) {")
+        org.junit.jupiter.api.Assertions.assertEquals(3, branches.size, "two post-skip confirmation chains (>> and text Skip)")
+        for (branch in branches.drop(1)) {
+            val qmIdx = branch.indexOf("else if (handleQuickModeDialogIfPresent()) {")
+            val confirmIdx = branch.indexOf("else if (ButtonConfirm.check(iu)) {")
+            assertTrue(qmIdx in 0 until confirmIdx, "Quick Mode dialog helper must run before blind ButtonConfirm in both skip branches")
+        }
+        val qmPrompt = nav.substring(nav.indexOf("    private fun handleQuickModePrompt(): TransitionResult {"))
+        assertTrue(qmPrompt.contains("if (!handleQuickModeDialogIfPresent() && ButtonConfirm.check(iu))"), "handleQuickModePrompt shares handleQuickModeDialogIfPresent")
+    }
 }

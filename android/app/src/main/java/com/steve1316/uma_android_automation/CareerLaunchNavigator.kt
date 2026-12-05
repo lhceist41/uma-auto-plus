@@ -782,6 +782,55 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                 else -> false
             }
 
+        internal enum class QuickModeDialogOutcome {
+            NOT_QUICK_MODE_DIALOG,
+            SELECTED_AND_CONFIRMED,
+            SELECT_NOT_CONFIRMED,
+            CONFIRMED_ALREADY_SELECTED,
+            HANDED_OFF,
+        }
+
+        /**
+         * Shared select-verify-confirm flow for the Quick Mode Settings dialog. Used both from
+         * [handleQuickModePrompt] and from [handleCinematicIntro] after a cinematic skip so a
+         * Quick Mode dialog never gets a blind Confirm tap locking in the game's remembered row.
+         */
+        internal fun executeQuickModeDialogIfPresent(
+            dialogPresent: Boolean,
+            configuredOption: String,
+            readSelectedIndex: () -> Int?,
+            tapRadioRow: (Int) -> Unit,
+            tapConfirm: () -> Unit,
+            logInfo: (String) -> Unit = {},
+            logWarn: (String) -> Unit = {},
+        ): QuickModeDialogOutcome {
+            if (!dialogPresent) return QuickModeDialogOutcome.NOT_QUICK_MODE_DIALOG
+            return when (val action = QuickModePlanner.plan(configuredOption, readSelectedIndex())) {
+                is QuickModeAction.Select -> {
+                    val label = QuickModeOption.entries[action.rowIndex].label
+                    logInfo("[NAV] Quick Mode: selecting \"$label\".")
+                    tapRadioRow(action.rowIndex)
+                    if (readSelectedIndex() == action.rowIndex) {
+                        logInfo("[NAV] Quick Mode: confirming \"$label\".")
+                        tapConfirm()
+                        QuickModeDialogOutcome.SELECTED_AND_CONFIRMED
+                    } else {
+                        logWarn("[NAV] Quick Mode: the selection did not take; not confirming this tick.")
+                        QuickModeDialogOutcome.SELECT_NOT_CONFIRMED
+                    }
+                }
+                QuickModeAction.ConfirmOnly -> {
+                    logInfo("[NAV] Quick Mode: configured option already selected; confirming.")
+                    tapConfirm()
+                    QuickModeDialogOutcome.CONFIRMED_ALREADY_SELECTED
+                }
+                is QuickModeAction.HandOff -> {
+                    logWarn("[NAV] Quick Mode: ${action.handoff.playerMessage()}")
+                    QuickModeDialogOutcome.HANDED_OFF
+                }
+            }
+        }
+
         /** Resets the session-scoped TP restore counter and derives the session's cap from the
          * configured queue length. Called when a new bot session starts. */
         internal fun resetTpRestoresForSession(totalRuns: Int = 1) {
@@ -10466,6 +10515,8 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             // Handle any confirmation dialog that may appear.
             if (pressSceneSkipConfirmation()) {
                 return TransitionResult.Continue
+            } else if (handleQuickModeDialogIfPresent()) {
+                return TransitionResult.Continue
             } else if (ButtonConfirm.check(iu)) {
                 ButtonConfirm.click(iu)
                 waitSafe(2.0)
@@ -10481,6 +10532,8 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             MessageLog.i(TAG, "[NAV] Clicked text Skip button.")
             waitSafe(2.0)
             if (pressSceneSkipConfirmation()) {
+                return TransitionResult.Continue
+            } else if (handleQuickModeDialogIfPresent()) {
                 return TransitionResult.Continue
             } else if (ButtonConfirm.check(iu)) {
                 ButtonConfirm.click(iu)
@@ -10604,48 +10657,63 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         // remembered; the planner selects the configured row and verifies the radio moved before
         // confirming. The blind Confirm remains as the fallback for the non-dialog variants of
         // this screen.
-        val dialogBitmap = iu.getSourceBitmap()
-        val dialogSampler = SparkPixelSampler { x, y -> dialogBitmap.getPixel(x, y) }.onScreen(ScreenBand.DIALOG, dialogBitmap.width, dialogBitmap.height)
-        val dialogWidth = dialogBitmap.width
-        val dialogHeight = dialogBitmap.height
-        if (quickModeDialogPresent(dialogSampler)) {
-            val configured = SettingsHelper.getStringSetting("scenarioOverrides", "grandConcertQuickMode", "dont_use")
-            when (val action = QuickModePlanner.plan(configured, quickModeSelectedIndex(dialogSampler))) {
-                is QuickModeAction.Select -> {
-                    MessageLog.i(TAG, "[NAV] Quick Mode: selecting \"${QuickModeOption.entries[action.rowIndex].label}\".")
-                    CoordinateTap.tap(
-                        gestureUtils,
-                        QuickModeGeometry.RADIO_X.toDouble(),
-                        gameY(QuickModeGeometry.ROW_YS[action.rowIndex].toDouble(), ScreenBand.DIALOG, dialogWidth, dialogHeight),
-                        "quickmode_select",
-                    )
-                    waitSafe(0.8)
-                    val verifyBitmap = iu.getSourceBitmap()
-                    if (quickModeSelectedIndex(SparkPixelSampler { x, y -> verifyBitmap.getPixel(x, y) }.onScreen(ScreenBand.DIALOG, verifyBitmap.width, verifyBitmap.height)) == action.rowIndex) {
-                        CoordinateTap.tap(gestureUtils, QuickModeGeometry.CONFIRM_X.toDouble(), gameY(QuickModeGeometry.CONFIRM_Y.toDouble(), ScreenBand.DIALOG, dialogWidth, dialogHeight), "quickmode_confirm")
-                        waitSafe(2.0)
-                    } else {
-                        MessageLog.w(TAG, "[NAV] Quick Mode: the selection did not take; not confirming this tick.")
-                    }
-                }
-                QuickModeAction.ConfirmOnly -> {
-                    MessageLog.i(TAG, "[NAV] Quick Mode: configured option already selected; confirming.")
-                    CoordinateTap.tap(gestureUtils, QuickModeGeometry.CONFIRM_X.toDouble(), gameY(QuickModeGeometry.CONFIRM_Y.toDouble(), ScreenBand.DIALOG, dialogWidth, dialogHeight), "quickmode_confirm")
-                    waitSafe(2.0)
-                }
-                is QuickModeAction.HandOff -> {
-                    // Only an unreadable selection lands here now that the setting ships a
-                    // default. Confirm nothing; the stuck counter escalates safely.
-                    MessageLog.w(TAG, "[NAV] Quick Mode: ${action.handoff.playerMessage()}")
-                }
-            }
-        } else if (ButtonConfirm.check(iu)) {
+        if (!handleQuickModeDialogIfPresent() && ButtonConfirm.check(iu)) {
             MessageLog.i(TAG, "[NAV] Clicking Confirm on Quick Mode Settings dialog...")
             ButtonConfirm.click(iu)
             waitSafe(2.0)
         }
 
         return TransitionResult.Continue
+    }
+
+    /**
+     * If the Quick Mode Settings dialog is currently visible, selects the configured option,
+     * verifies the radio moved, and confirms it. Returns true whenever the Quick Mode dialog was
+     * detected (including on a verify miss or hand-off, so callers never fall through to a blind
+     * Confirm tap), and false when a different dialog or screen is up.
+     */
+    private fun handleQuickModeDialogIfPresent(): Boolean {
+        val dialogBitmap = iu.getSourceBitmap()
+        val dialogSampler = SparkPixelSampler { x, y -> dialogBitmap.getPixel(x, y) }.onScreen(ScreenBand.DIALOG, dialogBitmap.width, dialogBitmap.height)
+        val dialogWidth = dialogBitmap.width
+        val dialogHeight = dialogBitmap.height
+        val configured = SettingsHelper.getStringSetting("scenarioOverrides", "grandConcertQuickMode", "dont_use")
+        var firstRead = true
+        val outcome =
+            executeQuickModeDialogIfPresent(
+                dialogPresent = quickModeDialogPresent(dialogSampler),
+                configuredOption = configured,
+                readSelectedIndex = {
+                    if (firstRead) {
+                        firstRead = false
+                        quickModeSelectedIndex(dialogSampler)
+                    } else {
+                        val verifyBitmap = iu.getSourceBitmap()
+                        quickModeSelectedIndex(SparkPixelSampler { x, y -> verifyBitmap.getPixel(x, y) }.onScreen(ScreenBand.DIALOG, verifyBitmap.width, verifyBitmap.height))
+                    }
+                },
+                tapRadioRow = { rowIndex ->
+                    CoordinateTap.tap(
+                        gestureUtils,
+                        QuickModeGeometry.RADIO_X.toDouble(),
+                        gameY(QuickModeGeometry.ROW_YS[rowIndex].toDouble(), ScreenBand.DIALOG, dialogWidth, dialogHeight),
+                        "quickmode_select",
+                    )
+                    waitSafe(0.8)
+                },
+                tapConfirm = {
+                    CoordinateTap.tap(
+                        gestureUtils,
+                        QuickModeGeometry.CONFIRM_X.toDouble(),
+                        gameY(QuickModeGeometry.CONFIRM_Y.toDouble(), ScreenBand.DIALOG, dialogWidth, dialogHeight),
+                        "quickmode_confirm",
+                    )
+                    waitSafe(2.0)
+                },
+                logInfo = { MessageLog.i(TAG, it) },
+                logWarn = { MessageLog.w(TAG, it) },
+            )
+        return outcome != QuickModeDialogOutcome.NOT_QUICK_MODE_DIALOG
     }
 
     // ////////////////////////////////////////////////////////////////////////////
