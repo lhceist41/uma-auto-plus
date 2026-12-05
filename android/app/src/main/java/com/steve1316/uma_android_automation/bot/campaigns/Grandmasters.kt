@@ -42,7 +42,7 @@ import com.steve1316.uma_android_automation.utils.readGrandmastersInsightTreeWis
  * reading and absorption.
  */
 class Grandmasters(game: Game) : Campaign(game) {
-    override val capturesFinaleWins: Boolean = false
+    override val capturesFinaleWins: Boolean = true
 
     /** True while driving a standalone post-Late-Dec special race (GR, WBC, or SWBC). */
     private var inSpecialRace: Boolean = false

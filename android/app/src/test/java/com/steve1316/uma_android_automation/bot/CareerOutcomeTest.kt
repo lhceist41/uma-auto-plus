@@ -132,6 +132,15 @@ class CareerOutcomeTest {
     }
 
     @Test
+    @DisplayName("A Grandmasters career end on turn 78 classifies WIN and FINALE_LOST from its single finale race")
+    fun `grandmasters finale race classifies win and loss`() {
+        val outcome = ledgerOutcome(TaskResultCode.TASK_RESULT_COMPLETE, 78)
+        assertEquals("COMPLETED", outcome)
+        assertEquals("WIN", classifyCareerQuality(outcome, finaleRaces = 1, finaleWins = 1))
+        assertEquals("FINALE_LOST", classifyCareerQuality(outcome, finaleRaces = 1, finaleWins = 0))
+    }
+
+    @Test
     @DisplayName("An unread end turn or a stopped run is never a force-end")
     fun `unread turn or non-complete is never force_end`() {
         assertEquals("COMPLETED", ledgerOutcome(TaskResultCode.TASK_RESULT_COMPLETE, null))

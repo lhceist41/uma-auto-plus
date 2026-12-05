@@ -913,6 +913,26 @@ class GrandmastersTurnLoopTest {
             assertTrue(gmSrc.contains("override fun shouldSkipInjuryCheckForFinals(): Boolean = shouldSkipInjuryCheckForDay(date.day)"))
         }
 
+        @Test
+        fun `Grandmasters captures finale races and wins in career-end telemetry`() {
+            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText()
+            assertTrue(
+                gmSrc.contains("override val capturesFinaleWins: Boolean = true"),
+                "Grandmasters must enable capturesFinaleWins so finaleRaces and finaleWins are recorded at career end",
+            )
+            val racingSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt").readText()
+            assertTrue(
+                racingSrc.contains("if (lastRaceGrade == RaceGrade.FINALE && campaign.capturesFinaleWins)") &&
+                    racingSrc.contains("campaign.noteFinaleRaceResult(wonFinaleRace)"),
+                "finalizeRaceResults must record finale races and wins when capturesFinaleWins is enabled",
+            )
+            // Verify career-end record classification for a won and lost single-race Grandmasters finale.
+            val gmOutcome = classifyCareerOutcome(TaskResultCode.TASK_RESULT_COMPLETE, careerForceEnded = false)
+            assertEquals("COMPLETED", gmOutcome)
+            assertEquals("WIN", classifyCareerQuality(gmOutcome, finaleRaces = 1, finaleWins = 1))
+            assertEquals("FINALE_LOST", classifyCareerQuality(gmOutcome, finaleRaces = 1, finaleWins = 0))
+        }
+
         private fun findSourceFile(relativePath: String): File {
             var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
             repeat(8) {
