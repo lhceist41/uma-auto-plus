@@ -1306,7 +1306,8 @@ class RacingRaceSelectionTest {
         val standardBody = requireNotNull(racingSource).substringAfter("private fun processStandardRacing(").substringBefore("private fun processGrandConcertForcedFanRace(")
         assertTrue(standardBody.contains("normalizedPreferredDistanceSet(preferredTrackDistanceString)"))
         assertTrue(standardBody.contains("selectStandardRacingPreferenceIndices("))
-        assertTrue(standardBody.contains("allowDistanceFallback = requirementActive"))
+        assertTrue(standardBody.contains("allowDistanceFallback = requirementActive || enableForceRacing"))
+        assertTrue(standardBody.contains("allowForceFallback = enableForceRacing"))
         assertFalse(
             standardBody.contains("val requirementActive ="),
             "processStandardRacing must use member requirementActive so bFanEmergencyActive enables off-distance fallback",
@@ -1502,6 +1503,95 @@ class RacingRaceSelectionTest {
                 allowDistanceFallback = true,
             )
         assertEquals(listOf(1), chosen, "FALLBACK_B_PLUS row must win over FALLBACK_DISTANCE and FALLBACK_SURFACE_AND_DISTANCE rows")
+    }
+
+    @Test
+    @DisplayName("Force Racing overrides terrain and distance locks when nothing passes while still preferring matching races")
+    fun forceRacingOverridesTerrainAndDistanceLocksWhenNothingPasses() {
+        val mileOnly = setOf(TrackDistance.MILE)
+
+        // Dirt specialist (Turf < B) with preferredTerrain = Dirt and preferredDistances = Mile
+        // facing only a Turf Long race: normal racing rejects it, Force Racing enters it.
+        assertEquals(
+            Racing.StandardRacingSurfaceTier.NONE,
+            Racing.classifyStandardRacingSurfacePage(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { false },
+                rowDistances = listOf(setOf(TrackDistance.LONG)),
+                preferredDistances = mileOnly,
+                allowDistanceFallback = false,
+                allowForceFallback = false,
+            ),
+        )
+        assertEquals(
+            emptyList<Int>(),
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { false },
+                rowDistances = listOf(setOf(TrackDistance.LONG)),
+                preferredDistances = mileOnly,
+                allowDistanceFallback = false,
+                allowForceFallback = false,
+            ),
+        )
+
+        assertEquals(
+            Racing.StandardRacingSurfaceTier.FORCE_FALLBACK,
+            Racing.classifyStandardRacingSurfacePage(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { false },
+                rowDistances = listOf(setOf(TrackDistance.LONG)),
+                preferredDistances = mileOnly,
+                allowDistanceFallback = true,
+                allowForceFallback = true,
+            ),
+        )
+        assertEquals(
+            listOf(0),
+            Racing.selectStandardRacingPreferenceIndices(
+                rowSurfaces = listOf(setOf(TrackSurface.TURF)),
+                surfacePreference = "Dirt",
+                allowOffSurfaceFallback = { false },
+                rowDistances = listOf(setOf(TrackDistance.LONG)),
+                preferredDistances = mileOnly,
+                allowDistanceFallback = true,
+                allowForceFallback = true,
+            ),
+            "Force Racing must fall back to the enterable race when no race satisfies terrain/distance locks",
+        )
+
+        // When a matching race sits on page 1, Force Racing still scrolls past FORCE_FALLBACK page 0 to pick it.
+        data class Page(val id: Int, val surfaces: List<Set<TrackSurface>>, val distances: List<Set<TrackDistance>>)
+        val pages =
+            listOf(
+                Page(0, listOf(setOf(TrackSurface.TURF)), listOf(setOf(TrackDistance.LONG))),
+                Page(1, listOf(setOf(TrackSurface.DIRT)), listOf(setOf(TrackDistance.MILE))),
+            )
+        var idx = 0
+        val res =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = pages[0],
+                hasEnterableRows = { it.surfaces.isNotEmpty() },
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Dirt",
+                        allowOffSurfaceFallback = { false },
+                        rowDistances = p.distances,
+                        preferredDistances = mileOnly,
+                        allowDistanceFallback = true,
+                        allowForceFallback = true,
+                    )
+                },
+                scrollDown = { if (idx + 1 < pages.size) pages[++idx] else pages[idx] },
+                scrollUp = { if (idx > 0) pages[--idx] else pages[idx] },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(1, res.page.id, "Force Racing must still prefer matching Dirt Mile on page 1 over Turf Long on page 0")
+        assertEquals(Racing.StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN, res.tier)
     }
 
     @Test

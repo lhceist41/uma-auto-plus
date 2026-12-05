@@ -349,6 +349,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
      */
     internal enum class StandardRacingSurfaceTier {
         NONE,
+        FORCE_FALLBACK,
         FALLBACK_SURFACE_AND_DISTANCE,
         FALLBACK_DISTANCE,
         FALLBACK_B_PLUS,
@@ -873,6 +874,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             rowDistances: List<Set<TrackDistance>>,
             preferredDistances: Set<TrackDistance>,
             allowDistanceFallback: Boolean,
+            allowForceFallback: Boolean,
         ): Pair<StandardRacingSurfaceTier, List<Int>> {
             if (rowSurfaces.isEmpty()) return StandardRacingSurfaceTier.NONE to emptyList()
             val pool =
@@ -915,6 +917,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             val bothFallbacks = pool.filter { surfaceUsable(it) && distanceUsable(it) }
             if (bothFallbacks.isNotEmpty()) return StandardRacingSurfaceTier.FALLBACK_SURFACE_AND_DISTANCE to bothFallbacks
 
+            if (allowForceFallback) return StandardRacingSurfaceTier.FORCE_FALLBACK to pool
+
             return StandardRacingSurfaceTier.NONE to emptyList()
         }
 
@@ -932,6 +936,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             rowDistances: List<Set<TrackDistance>> = emptyList(),
             preferredDistances: Set<TrackDistance> = emptySet(),
             allowDistanceFallback: Boolean = true,
+            allowForceFallback: Boolean = false,
         ): StandardRacingSurfaceTier =
             evaluateStandardRacingPreferences(
                 rowSurfaces = rowSurfaces,
@@ -942,6 +947,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 rowDistances = rowDistances,
                 preferredDistances = preferredDistances,
                 allowDistanceFallback = allowDistanceFallback,
+                allowForceFallback = allowForceFallback,
             ).first
 
         /**
@@ -960,6 +966,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             rowDistances: List<Set<TrackDistance>> = emptyList(),
             preferredDistances: Set<TrackDistance> = emptySet(),
             allowDistanceFallback: Boolean = true,
+            allowForceFallback: Boolean = false,
         ): List<Int> =
             evaluateStandardRacingPreferences(
                 rowSurfaces = rowSurfaces,
@@ -970,6 +977,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 rowDistances = rowDistances,
                 preferredDistances = preferredDistances,
                 allowDistanceFallback = allowDistanceFallback,
+                allowForceFallback = allowForceFallback,
             ).second
 
         /**
@@ -5079,7 +5087,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                             allowOffSurfaceFallback = allowOffSurfaceFallback,
                             rowDistances = distancesOf(rowRaces),
                             preferredDistances = preferredDistances,
-                            allowDistanceFallback = requirementActive,
+                            allowDistanceFallback = requirementActive || enableForceRacing,
+                            allowForceFallback = enableForceRacing,
                         )
                     },
                     scrollDown = { _ ->
@@ -5119,7 +5128,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         allowOffSurfaceFallback = allowOffSurfaceFallback,
                         rowDistances = rowDistances,
                         preferredDistances = preferredDistances,
-                        allowDistanceFallback = requirementActive,
+                        allowDistanceFallback = requirementActive || enableForceRacing,
+                        allowForceFallback = enableForceRacing,
                     )
                 if (keptIndices.size < rawUsableAnchors.size) {
                     MessageLog.i(
