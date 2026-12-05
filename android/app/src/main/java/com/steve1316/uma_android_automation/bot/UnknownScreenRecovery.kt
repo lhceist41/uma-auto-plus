@@ -30,6 +30,13 @@ internal fun stopIsGameUnrecoverable(attemptsUsed: Int): Boolean = attemptsUsed 
 internal fun unknownScreenNudge(count: Int, dialogBannerUp: Boolean): Pair<Double, Double> = if (dialogBannerUp || count % 2 != 0) 350.0 to 450.0 else 540.0 to 1300.0
 
 /**
+ * Generic OK on an unrecognized screen is safe only when no dialog banner is up (such as an award
+ * or ceremony popup). When a dialog banner is present, an unidentified OK+Cancel dialog could spend
+ * Carats if generic OK were tapped, so recovery falls through to the safe nudge instead.
+ */
+internal fun allowUnknownScreenGenericOk(dialogBannerUp: Boolean): Boolean = !dialogBannerUp
+
+/**
  * Whether UMA Auto+'s own screen is in front, set from MainActivity onResume/onPause. The capture then shows our
  * app, so a blind tap lands in our UI and an unknown-screen streak would relaunch the game over the player.
  * Android pauses an activity before the next resumes and a new process starts false, so outside multi-window

@@ -360,6 +360,26 @@ class UnknownScreenRecoveryTest {
             assertTrue(body.contains("settleAfterShadeDismiss(dispatched, waitForShadeClose = { game.wait(0.5) }, waitForLoading = { game.waitForLoading() })"))
             assertEquals(1, Regex("""game\.wait\(0\.5\)""").findAll(body).count(), "no unconditional wait besides the performed-dismissal one")
         }
+
+        @Test
+        fun `generic OK on an unrecognized screen is blocked while a dialog banner is up`() {
+            assertFalse(allowUnknownScreenGenericOk(dialogBannerUp = true), "must never tap generic OK over an unidentified dialog banner")
+            assertTrue(allowUnknownScreenGenericOk(dialogBannerUp = false), "bannerless award/ceremony screens may still dismiss via OK")
+
+            val recover =
+                sourceFile("bot/Campaign.kt")
+                    .readText()
+                    .replace("\r\n", "\n")
+                    .substringAfter("private fun recoverFromUnknownScreen(count: Int) {")
+            assertTrue(
+                recover.contains("if (allowUnknownScreenGenericOk(dialogBannerUp) && ButtonOk.click(game.imageUtils))"),
+                "recoverFromUnknownScreen must gate generic ButtonOk.click behind allowUnknownScreenGenericOk(dialogBannerUp)",
+            )
+            assertFalse(
+                recover.contains("if (ButtonOk.click(game.imageUtils))"),
+                "recoverFromUnknownScreen must not contain an unguarded generic ButtonOk.click",
+            )
+        }
     }
 
     private fun sourceFile(relative: String): File = File(kotlinRoot(), relative).also { require(it.isFile) { "missing ${it.path}" } }
