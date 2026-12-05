@@ -1193,6 +1193,19 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         }
 
         /**
+         * Two captured standard-racing pages are equal only when both carry at least one anchor and
+         * their anchor positions and decoded row races match. Two anchorless pages (empty anchors on
+         * both sides) are treated as distinct so scroll-back recovery never mistakes an empty-to-empty
+         * swipe for a stuck list and aborts before returning to a usable page.
+         */
+        internal fun isSameStandardRacingPage(
+            aLocations: List<Point>,
+            aRaces: List<List<RaceData>>,
+            bLocations: List<Point>,
+            bRaces: List<List<RaceData>>,
+        ): Boolean = aLocations.isNotEmpty() && aLocations == bLocations && aRaces == bRaces
+
+        /**
          * Selects fan-emergency race candidates: always requires [aptitudeMatches] (surface and distance B+),
          * prefers races matching [surfacePreference] when any exist so a Dirt trainee is not sent onto Turf
          * while a Dirt race is available, and falls back to other aptitude-qualified races only if none match.
@@ -5339,7 +5352,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         prevAnchors?.let { it to readRowRaces(enterable(it)) }
                     },
                     samePage = { a, b ->
-                        a.first.map { it.location } == b.first.map { it.location } && a.second == b.second
+                        isSameStandardRacingPage(a.first.map { it.location }, a.second, b.first.map { it.location }, b.second)
                     },
                 )
             anchors = searchResult.page.first

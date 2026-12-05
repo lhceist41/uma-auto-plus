@@ -2213,4 +2213,67 @@ class RacingRaceSelectionTest {
         assertEquals(Racing.StandardRacingSurfaceTier.NONE, dirtOnlyTier, "off-surface goal row below B aptitude must classify as NONE")
         assertEquals(emptyList<Int>(), dirtOnly, "off-surface row below B aptitude is never entered")
     }
+
+    @Test
+    @DisplayName("isSameStandardRacingPage treats two anchorless pages as distinct so scroll recovery continues")
+    fun anchorlessPagesAreDistinctDuringScrollRecovery() {
+        val anchorA = org.opencv.core.Point(100.0, 500.0)
+        val anchorB = org.opencv.core.Point(100.0, 700.0)
+
+        // Two anchorless pages must never compare equal.
+        assertFalse(
+            Racing.isSameStandardRacingPage(emptyList(), emptyList(), emptyList(), emptyList()),
+            "two empty/anchorless pages must be treated as distinct",
+        )
+        // Non-empty identical pages still compare equal.
+        assertTrue(
+            Racing.isSameStandardRacingPage(listOf(anchorA), listOf(emptyList()), listOf(anchorA), listOf(emptyList())),
+        )
+        // Different anchor positions compare distinct.
+        assertFalse(
+            Racing.isSameStandardRacingPage(listOf(anchorA), listOf(emptyList()), listOf(anchorB), listOf(emptyList())),
+        )
+
+        // End-to-end with searchStandardRacingPagesForSurface: scrolling down hits an anchorless
+        // page, then scrolling up passes another anchorless frame before landing back on the
+        // initial usable fallback page. Because anchorless pages are distinct, scroll-up does not
+        // abort early as a duplicate page.
+        val usablePage = listOf(anchorA) to listOf(emptyList<Racing.RaceData>())
+        val emptyPage1 = emptyList<org.opencv.core.Point>() to emptyList<List<Racing.RaceData>>()
+        val emptyPage2 = emptyList<org.opencv.core.Point>() to emptyList<List<Racing.RaceData>>()
+        var upCalls = 0
+        val result =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = usablePage,
+                maxScrollAttempts = 3,
+                hasEnterableRows = { it.first.isNotEmpty() },
+                evaluateTier = { if (it.first.isNotEmpty()) Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS else Racing.StandardRacingSurfaceTier.NONE },
+                scrollDown = { emptyPage1 },
+                scrollUp = {
+                    upCalls++
+                    if (upCalls == 1) emptyPage2 else usablePage
+                },
+                samePage = { a, b -> Racing.isSameStandardRacingPage(a.first, a.second, b.first, b.second) },
+            )
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_B_PLUS, result.tier)
+        assertEquals(usablePage, result.page)
+        assertEquals(2, upCalls)
+
+        // Wiring check: processStandardRacing passes isSameStandardRacingPage as samePage.
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var racingSource: String? = null
+        repeat(8) {
+            val f = listOf(
+                File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+            ).firstOrNull { it.isFile }
+            if (f != null && racingSource == null) racingSource = f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        assertTrue(
+            requireNotNull(racingSource).contains("isSameStandardRacingPage(a.first.map { it.location }, a.second, b.first.map { it.location }, b.second)"),
+            "processStandardRacing must use isSameStandardRacingPage for samePage",
+        )
+    }
 }
