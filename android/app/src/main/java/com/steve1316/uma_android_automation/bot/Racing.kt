@@ -995,12 +995,16 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         internal fun <T> searchStandardRacingPagesForSurface(
             initialPage: T,
             maxScrollAttempts: Int = 5,
+            hasEnterableRows: (T) -> Boolean = { true },
             evaluateTier: (T) -> StandardRacingSurfaceTier,
             scrollDown: (T) -> T?,
             scrollUp: (T) -> T?,
             samePage: (T, T) -> Boolean,
         ): SurfaceSearchResult<T> {
             var currentPage = initialPage
+            if (!hasEnterableRows(currentPage)) {
+                return SurfaceSearchResult(currentPage, StandardRacingSurfaceTier.NONE)
+            }
             var currentTier = evaluateTier(currentPage)
             if (currentTier == StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN) {
                 return SurfaceSearchResult(currentPage, currentTier)
@@ -1013,6 +1017,10 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 if (nextPage == null || samePage(nextPage, currentPage)) break
                 currentPage = nextPage
                 scrollsDown++
+                if (!hasEnterableRows(currentPage)) {
+                    currentTier = StandardRacingSurfaceTier.NONE
+                    break
+                }
                 currentTier = evaluateTier(currentPage)
                 if (currentTier.ordinal > bestTier.ordinal) {
                     bestTier = currentTier
@@ -5040,15 +5048,17 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             surfaces.any { campaign.trainee.checkTrackSurfaceAptitude(it) >= Aptitude.B }
         }
 
-        if (restrictiveSurface || restrictiveDistance) {
+        val initialEnterable = enterable(anchors)
+        if ((restrictiveSurface || restrictiveDistance) && initialEnterable.isNotEmpty()) {
             campaign.updateDate(isOnMainScreen = false)
-            val initialPage = anchors to readRowRaces(enterable(anchors))
+            val initialPage = anchors to readRowRaces(initialEnterable)
             var downAttempt = 0
             var upAttempt = 0
             val searchResult =
                 searchStandardRacingPagesForSurface(
                     initialPage = initialPage,
                     maxScrollAttempts = 5,
+                    hasEnterableRows = { (_, rowRaces) -> rowRaces.isNotEmpty() },
                     evaluateTier = { (_, rowRaces) ->
                         classifyStandardRacingSurfacePage(
                             rowSurfaces = surfacesOf(rowRaces),

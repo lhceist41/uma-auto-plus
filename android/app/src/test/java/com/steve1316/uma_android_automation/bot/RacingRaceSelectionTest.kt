@@ -1370,6 +1370,91 @@ class RacingRaceSelectionTest {
     }
 
     @Test
+    @DisplayName("terrain and distance search stops on a page with no enterable rows and scrolls only when rows are rejected by preference")
+    fun standardRacingSearchStopsOnEmptyPageAndScrollsWhenRowsRejected() {
+        data class Page(val id: Int, val surfaces: List<Set<TrackSurface>>, val distances: List<Set<TrackDistance>>)
+
+        // Case 1: Page 0 has no enterable rows at all (empty) while Page 1 has a matching race.
+        // Must NOT scroll down: keep the old stop-and-train behavior.
+        val emptyStart = listOf(Page(0, emptyList(), emptyList()), Page(1, listOf(setOf(TrackSurface.DIRT)), listOf(setOf(TrackDistance.MILE))))
+        var downCalls = 0
+        val emptyRes =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = emptyStart[0],
+                hasEnterableRows = { it.surfaces.isNotEmpty() },
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Dirt",
+                        allowOffSurfaceFallback = { false },
+                        rowDistances = p.distances,
+                        preferredDistances = setOf(TrackDistance.MILE),
+                        allowDistanceFallback = false,
+                    )
+                },
+                scrollDown = {
+                    downCalls++
+                    emptyStart[1]
+                },
+                scrollUp = { emptyStart[0] },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(0, downCalls, "Page with no enterable rows must not scroll down")
+        assertEquals(0, emptyRes.page.id)
+        assertEquals(Racing.StandardRacingSurfaceTier.NONE, emptyRes.tier)
+
+        // Case 2: Page 0 has enterable rows rejected by terrain/distance preference, Page 1 matches.
+        // Must scroll down and find Page 1.
+        val rejectedStart =
+            listOf(
+                Page(0, listOf(setOf(TrackSurface.TURF)), listOf(setOf(TrackDistance.LONG))),
+                Page(1, listOf(setOf(TrackSurface.DIRT)), listOf(setOf(TrackDistance.MILE))),
+            )
+        var idx = 0
+        var rejectedDownCalls = 0
+        val rejectedRes =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = rejectedStart[0],
+                hasEnterableRows = { it.surfaces.isNotEmpty() },
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Dirt",
+                        allowOffSurfaceFallback = { false },
+                        rowDistances = p.distances,
+                        preferredDistances = setOf(TrackDistance.MILE),
+                        allowDistanceFallback = false,
+                    )
+                },
+                scrollDown = {
+                    rejectedDownCalls++
+                    if (idx + 1 < rejectedStart.size) rejectedStart[++idx] else rejectedStart[idx]
+                },
+                scrollUp = { if (idx > 0) rejectedStart[--idx] else rejectedStart[idx] },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(1, rejectedDownCalls, "Page with enterable rows rejected by preference must scroll down")
+        assertEquals(1, rejectedRes.page.id)
+        assertEquals(Racing.StandardRacingSurfaceTier.PREFERRED_OR_UNKNOWN, rejectedRes.tier)
+
+        // Wiring pin: processStandardRacing gates the search on initialEnterable.isNotEmpty() and passes hasEnterableRows.
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var racingSource: String? = null
+        repeat(8) {
+            val f = listOf(
+                File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "app/src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+                File(dir, "src/main/java/com/steve1316/uma_android_automation/bot/Racing.kt"),
+            ).firstOrNull { it.isFile }
+            if (f != null && racingSource == null) racingSource = f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        val standardBody = requireNotNull(racingSource).substringAfter("private fun processStandardRacing(").substringBefore("private fun processGrandConcertForcedFanRace(")
+        assertTrue(standardBody.contains("if ((restrictiveSurface || restrictiveDistance) && initialEnterable.isNotEmpty())"))
+        assertTrue(standardBody.contains("hasEnterableRows = { (_, rowRaces) -> rowRaces.isNotEmpty() }"))
+    }
+
+    @Test
     @DisplayName("standard racing preferred-terrain filter preserves B+ off-surface graded-goal race over preferred-surface non-goal race")
     fun standardRacingSurfaceFilterPreservesOffSurfaceGoalGradeRace() {
         // Row 0 is a Turf G1 (meets goal), Row 1 is a Dirt OP (does not meet goal).
