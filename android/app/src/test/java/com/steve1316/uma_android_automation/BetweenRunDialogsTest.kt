@@ -27,6 +27,7 @@ import com.steve1316.uma_android_automation.components.DialogNotices
 import com.steve1316.uma_android_automation.components.DialogObjects
 import com.steve1316.uma_android_automation.components.DialogPurchaseAlarmClock
 import com.steve1316.uma_android_automation.components.DialogPurchaseCarats
+import com.steve1316.uma_android_automation.components.DialogPurchaseDailyRaceTicket
 import com.steve1316.uma_android_automation.components.DialogSessionError
 import com.steve1316.uma_android_automation.components.DialogSessionVerificationError
 import com.steve1316.uma_android_automation.components.DialogUtils
@@ -83,6 +84,7 @@ class BetweenRunDialogsTest {
             BetweenRunDialog.EVENT_HOME,
             BetweenRunDialog.DAILY_SALE,
             BetweenRunDialog.PURCHASE_ALARM_CLOCK,
+            BetweenRunDialog.PURCHASE_DAILY_RACE_TICKET,
         )
     private val failing = listOf(BetweenRunDialog.SESSION_ERROR, BetweenRunDialog.SESSION_VERIFICATION_ERROR, BetweenRunDialog.PURCHASE_CARATS, BetweenRunDialog.AGE_CONFIRMATION)
 
@@ -109,6 +111,7 @@ class BetweenRunDialogsTest {
                     BetweenRunDialog.APPLICATION_UPDATED to DialogApplicationUpdated.title,
                     BetweenRunDialog.DAILY_SALE to DialogDailySale.title,
                     BetweenRunDialog.PURCHASE_ALARM_CLOCK to DialogPurchaseAlarmClock.title,
+                    BetweenRunDialog.PURCHASE_DAILY_RACE_TICKET to DialogPurchaseDailyRaceTicket.title,
                 )
             assertEquals(BetweenRunDialog.entries.toSet(), objects.keys)
             for ((dialog, title) in objects) {
@@ -244,6 +247,31 @@ class BetweenRunDialogsTest {
             val handler = body(navigator, "private fun handleBetweenRunDialog(")
             assertTrue(handler.contains("alarmClockPurchaseAllowed("), "handleBetweenRunDialog must gate Purchase Alarm Clock on alarmClockPurchaseAllowed")
             assertTrue(handler.contains("!SettingsHelper.getBooleanSetting(\"racing\", \"disableRaceRetries\", false)"), "Purchase Alarm Clock must cancel when race retries are disabled")
+        }
+
+        @Test
+        fun `Purchase Daily Race Ticket between runs taps only Cancel and never reaches generic OK`() {
+            assertEquals(BetweenRunDialog.PURCHASE_DAILY_RACE_TICKET, BetweenRunDialog.forTitle(DialogPurchaseDailyRaceTicket.title))
+            assertEquals(
+                BetweenRunDialog.PURCHASE_DAILY_RACE_TICKET,
+                readBetweenRunDialog(careerLaunchInitiated = false, bannerUp = { true }, title = { DialogPurchaseDailyRaceTicket.title }),
+            )
+            for (allowAlarmClock in listOf(false, true)) {
+                val step =
+                    planBetweenRunDialog(
+                        BetweenRunDialog.PURCHASE_DAILY_RACE_TICKET,
+                        nothing,
+                        StartModule.NAV_DEADLINE_MS,
+                        allowAlarmClockPurchase = allowAlarmClock,
+                    )
+                assertEquals(BetweenRunDialogStep.CancelPurchaseDailyRaceTicket, step)
+                assertEquals(listOf(ButtonCancel), step.taps)
+                assertFalse(ButtonOk in step.taps, "Purchase Daily Race Ticket must never tap OK")
+            }
+            val detect = body(navigator, "private fun detectScreenState(")
+            val dialogIdx = detect.indexOf("readBetweenRunDialog(")
+            val okIdx = detect.indexOf("val hasOk = ButtonOk.check(")
+            assertTrue(dialogIdx in 0 until okIdx, "readBetweenRunDialog must intercept Purchase Daily Race Ticket before generic OK detection")
         }
 
         @Test

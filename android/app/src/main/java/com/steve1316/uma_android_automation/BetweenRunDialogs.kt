@@ -35,6 +35,7 @@ internal enum class BetweenRunDialog(val title: String) {
     APPLICATION_UPDATED("Application Updated"),
     DAILY_SALE("Daily Sale"),
     PURCHASE_ALARM_CLOCK("Purchase Alarm Clock"),
+    PURCHASE_DAILY_RACE_TICKET("Purchase Daily Race Ticket"),
     ;
 
     companion object {
@@ -84,6 +85,9 @@ internal sealed class BetweenRunDialogStep(val taps: List<ButtonInterface>) {
 
     /** OK on Purchase Alarm Clock when the user's Alarm Clock settings allow unconditional buying (policy Always with race retries enabled). */
     data object ConfirmPurchaseAlarmClock : BetweenRunDialogStep(listOf(ButtonOk))
+
+    /** Cancel only, never OK: buying a Daily Race Ticket spends Carats. */
+    data object CancelPurchaseDailyRaceTicket : BetweenRunDialogStep(listOf(ButtonCancel))
 
     /** OK only, never Cancel: the game downloads its data (no spend), waited out by [BetweenRunRecovery.acceptedDataDownload]. */
     data object AcceptDataDownload : BetweenRunDialogStep(listOf(ButtonOk))
@@ -136,6 +140,7 @@ internal fun planBetweenRunDialog(
         BetweenRunDialog.DAILY_SALE -> BetweenRunDialogStep.CancelDailySale
         BetweenRunDialog.PURCHASE_ALARM_CLOCK ->
             if (allowAlarmClockPurchase) BetweenRunDialogStep.ConfirmPurchaseAlarmClock else BetweenRunDialogStep.CancelPurchaseAlarmClock
+        BetweenRunDialog.PURCHASE_DAILY_RACE_TICKET -> BetweenRunDialogStep.CancelPurchaseDailyRaceTicket
         BetweenRunDialog.FOLLOW_TRAINER -> BetweenRunDialogStep.DismissFollowTrainer
         BetweenRunDialog.CONNECTION_ERROR -> retryOrFail(onConnectionError(), msBeforeDeadline) ?: BetweenRunDialogStep.Fail(reasonKey = "CONNECTION_LOST")
         BetweenRunDialog.DOWNLOAD_ERROR -> retryOrFail(onConnectionError(), msBeforeDeadline) ?: BetweenRunDialogStep.Fail(reasonKey = "DOWNLOAD_FAILED")
