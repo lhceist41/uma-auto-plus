@@ -283,8 +283,9 @@ internal data class LaunchLatchUpdate(
 
 /**
  * Updates the navigator's launch-progress latches for [detectedState] once [RosterLivenessPolicy]
- * allows latching. Returning [current] unchanged keeps pre-roster Skip pills and non-launch screens
- * from poisoning the detector or faking a career start.
+ * allows latching and any previous career's post-run screens are behind us. Returning [current]
+ * unchanged keeps pre-roster Skip pills, finished-career epilogue pills before Home, and non-launch
+ * screens from poisoning the detector or faking a career start.
  */
 internal fun applyLaunchStateLatch(
     detectedState: CareerLaunchNavigator.LaunchScreenState,
@@ -292,13 +293,14 @@ internal fun applyLaunchStateLatch(
     finalizeToHomeMode: Boolean,
     launchFlowEntered: Boolean,
     current: LaunchLatchUpdate,
+    previousCareerScreensAhead: Boolean = false,
 ): LaunchLatchUpdate {
     val isLatchState =
         detectedState == CareerLaunchNavigator.LaunchScreenState.PRE_RUN_CONFIRMATION ||
             detectedState == CareerLaunchNavigator.LaunchScreenState.CINEMATIC_INTRO ||
             detectedState == CareerLaunchNavigator.LaunchScreenState.QUICK_MODE_PROMPT ||
             detectedState == CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE
-    if (!isLatchState || !RosterLivenessPolicy.mayLatchCareerLaunch(rosterSelectionPending)) {
+    if (!isLatchState || previousCareerScreensAhead || !RosterLivenessPolicy.mayLatchCareerLaunch(rosterSelectionPending)) {
         return current
     }
     return LaunchLatchUpdate(
@@ -1675,6 +1677,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                 // Skip button (a false positive) that would otherwise disable the roster + scenario
                 // detectors for the rest of the launch (the 2026-08-10 cold-start liveness failure).
                 // Gate the latch on the roster obligation being settled.
+                val previousCareerScreensAhead = (previousCareerCompleteMode || finalizeToHomeMode) && !launchFlowEntered
                 val updatedLatch =
                     applyLaunchStateLatch(
                         detectedState = detectedState,
@@ -1688,6 +1691,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                                 careerLaunchScreenSeen = careerLaunchScreenSeen,
                                 careerStartTapped = careerStartTapped,
                             ),
+                        previousCareerScreensAhead = previousCareerScreensAhead,
                     )
                 careerLaunchInitiated = updatedLatch.careerLaunchInitiated
                 newCareerLaunched = updatedLatch.newCareerLaunched

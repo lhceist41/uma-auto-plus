@@ -464,6 +464,61 @@ class QueueStopResumeTest {
         }
 
         @Test
+        fun `post-run screens of a finished career before Home do not latch careerStartTapped`() {
+            val navLoop = navigator.substringAfter("fun navigate(").substringBefore("private fun detectScreenState(")
+            assertTrue(
+                navLoop.contains("val previousCareerScreensAhead = (previousCareerCompleteMode || finalizeToHomeMode) && !launchFlowEntered"),
+                "navigate loop must compute previousCareerScreensAhead before updating launch latches",
+            )
+            assertTrue(
+                navLoop.contains("previousCareerScreensAhead = previousCareerScreensAhead,"),
+                "navigate loop must pass previousCareerScreensAhead into applyLaunchStateLatch",
+            )
+
+            // Between runs with no rotation or single-run target (rosterSelectionPending = false),
+            // a Skip pill on the previous career's post-run screens before Home must not latch.
+            for (state in listOf(
+                CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE,
+                CareerLaunchNavigator.LaunchScreenState.CINEMATIC_INTRO,
+                CareerLaunchNavigator.LaunchScreenState.QUICK_MODE_PROMPT,
+                CareerLaunchNavigator.LaunchScreenState.PRE_RUN_CONFIRMATION,
+            )) {
+                val unlatched =
+                    applyLaunchStateLatch(
+                        detectedState = state,
+                        rosterSelectionPending = false,
+                        finalizeToHomeMode = false,
+                        launchFlowEntered = false,
+                        current = LaunchLatchUpdate(),
+                        previousCareerScreensAhead = true,
+                    )
+                assertFalse(unlatched.careerLaunchInitiated, "post-run $state before Home must not latch careerLaunchInitiated")
+                assertFalse(unlatched.careerStartTapped, "post-run $state before Home must not latch careerStartTapped")
+                assertFalse(unlatched.newCareerLaunched, "post-run $state before Home must not latch newCareerLaunched")
+                assertFalse(unlatched.careerLaunchScreenSeen, "post-run $state before Home must not latch careerLaunchScreenSeen")
+
+                val failure = preCareerNavError.copy(careerStarted = unlatched.careerStartTapped)
+                assertTrue(
+                    StartModule.navigationFailedBeforeCareer(failure, careerInFlight = false),
+                    "failure on previous career's $state before Home must keep the run pending with no career in flight",
+                )
+            }
+
+            // Once Home has been reached (previousCareerScreensAhead = false), TAP_TO_CONTINUE latches as before.
+            val afterHome =
+                applyLaunchStateLatch(
+                    detectedState = CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE,
+                    rosterSelectionPending = false,
+                    finalizeToHomeMode = false,
+                    launchFlowEntered = true,
+                    current = LaunchLatchUpdate(),
+                    previousCareerScreensAhead = false,
+                )
+            assertTrue(afterHome.careerLaunchInitiated)
+            assertTrue(afterHome.careerStartTapped)
+        }
+
+        @Test
         fun `Game careerLaunched from an earlier cold-start or between-run launch counts as careerStarted on nav failure`() {
             val started =
                 Game.careerStartedBeforeNavFailure(
