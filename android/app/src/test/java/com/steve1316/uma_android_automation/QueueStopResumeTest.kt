@@ -191,7 +191,18 @@ class QueueStopResumeTest {
             assertTrue(ownBranch.indexOf("runLaunchStopped = i > 1") in 0 until ownBranch.indexOf("if (runLaunchStopped) {"))
             assertTrue(save in ownBranch.indexOf("if (runLaunchStopped) {") until ownBranch.indexOf("clearQueueState(context)"), "run 1 has no launch boundary to save")
             assertFalse(ownBranch.contains("stopLeftCareer = "))
-            assertTrue(start.contains("val runReEntersCareer = (i == startFromRun && resumeReEntersCareer) || previousRunLeftCareer\n                    nextRunCareerInFlight = runReEntersCareer"))
+            assertTrue(
+                start.contains(
+                    "val runReEntersCareer =\n" +
+                        "                        runEnteredWithCareerInFlight(\n" +
+                        "                            (i == startFromRun && resumeReEntersCareer) || previousRunLeftCareer,\n" +
+                        "                            i,\n" +
+                        "                            startFromRun,\n" +
+                        "                            coldStartConfirmedCareer,\n" +
+                        "                        )\n" +
+                        "                    nextRunCareerInFlight = runReEntersCareer",
+                ),
+            )
             // The saved launch boundary resumes the same run as a new launch.
             val plan = StartModule.resumePlanFor(PHASE_LAUNCHING, currentRun = 3, savedCompletedRuns = 3)
             assertEquals(4, plan.startFromRun)

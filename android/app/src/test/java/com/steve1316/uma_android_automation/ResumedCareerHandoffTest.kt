@@ -130,7 +130,15 @@ class ResumedCareerHandoffTest {
         fun `a cold start that resumed a career runs it as a career in flight`() {
             val success = coldStart.substring(coldStart.indexOf("} else {"))
             assertTrue(success.contains("if (navResult.careerResumed) resumeReEntersCareer = true"))
-            val mark = "val runReEntersCareer = (i == startFromRun && resumeReEntersCareer) || previousRunLeftCareer\n                    nextRunCareerInFlight = runReEntersCareer"
+            val mark =
+                "val runReEntersCareer =\n" +
+                    "                        runEnteredWithCareerInFlight(\n" +
+                    "                            (i == startFromRun && resumeReEntersCareer) || previousRunLeftCareer,\n" +
+                    "                            i,\n" +
+                    "                            startFromRun,\n" +
+                    "                            coldStartConfirmedCareer,\n" +
+                    "                        )\n" +
+                    "                    nextRunCareerInFlight = runReEntersCareer"
             assertTrue(startModule.contains(mark))
         }
 

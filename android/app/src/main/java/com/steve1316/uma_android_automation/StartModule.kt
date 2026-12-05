@@ -3001,7 +3001,13 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         val loopScenario = SettingsHelper.getStringSetting("general", "scenario")
                         val loopIsMiscQueue = loopScenario == "Daily Races" || loopScenario == "Team Trials"
                         val playerStop = navigationStoppedByPlayer(queueStopRequested, BotService.isRunning, queueStopReason, lastRunPostedException)
-                        val careerAlreadyInSlot = nextRunCareerLaunched || (i == startFromRun && resumeReEntersCareer) || previousRunLeftCareer
+                        val careerAlreadyInSlot =
+                            runEnteredWithCareerInFlight(
+                                nextRunCareerLaunched || (i == startFromRun && resumeReEntersCareer) || previousRunLeftCareer,
+                                i,
+                                startFromRun,
+                                coldStartConfirmedCareer,
+                            )
                         if (loopTopStopKeepsResumeRecord(enableRunQueue, loopIsMiscQueue, i, careerAlreadyInSlot, playerStop)) {
                             queueStopRequested = true
                             if (careerAlreadyInSlot && i == 1) {
@@ -3070,7 +3076,13 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     // finished. Moving on instead would let the next run finish this career.
                     // A resumed in-flight career, a run played again, and a career the previous run
                     // left unfinished are all still in the slot.
-                    val runReEntersCareer = (i == startFromRun && resumeReEntersCareer) || previousRunLeftCareer
+                    val runReEntersCareer =
+                        runEnteredWithCareerInFlight(
+                            (i == startFromRun && resumeReEntersCareer) || previousRunLeftCareer,
+                            i,
+                            startFromRun,
+                            coldStartConfirmedCareer,
+                        )
                     nextRunCareerInFlight = runReEntersCareer
                     previousRunLeftCareer = false
                     var result = runSingleGame()

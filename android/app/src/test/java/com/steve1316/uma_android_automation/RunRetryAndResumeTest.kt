@@ -353,6 +353,57 @@ class RunRetryAndResumeTest {
         }
 
         @Test
+        fun `coldStartConfirmedCareer also feeds Game input, retry, navigationFailedBeforeCareer, and stopEndedRunLaunch`() {
+            val navError = TaskResult.Error(TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED, "navigation failed", careerStarted = false)
+
+            // Run 1 with coldStartConfirmedCareer enters with a career in flight:
+            // Game gets careerInFlight=true, retry stays in-flight even after a pre-start error,
+            // and neither navigationFailedBeforeCareer nor stopEndedRunLaunch treats it as pre-career.
+            val run1InFlight =
+                StartModule.runEnteredWithCareerInFlight(
+                    runCareerInFlight = false,
+                    runIndex = 1,
+                    startFromRun = 1,
+                    coldStartConfirmedCareer = true,
+                )
+            assertTrue(run1InFlight, "Game input nextRunCareerInFlight must be true on run 1 when coldStartConfirmedCareer is true")
+            val run1RetryInFlight = StartModule.retryCareerInFlight(runReEntersCareer = run1InFlight, firstAttemptCareerStarted = false)
+            assertTrue(run1RetryInFlight, "retry must stay in-flight on run 1 when coldStartConfirmedCareer is true")
+            assertFalse(
+                StartModule.navigationFailedBeforeCareer(navError, run1RetryInFlight),
+                "navigationFailedBeforeCareer must not fire on run 1 when coldStartConfirmedCareer confirmed a career",
+            )
+            assertFalse(
+                StartModule.stopEndedRunLaunch(navError, run1RetryInFlight),
+                "stopEndedRunLaunch must keep the in-flight career on run 1 when coldStartConfirmedCareer confirmed a career",
+            )
+
+            // Run 2 does not inherit run 1's coldStartConfirmedCareer: a fresh pre-start nav error still halts/stops cleanly.
+            val run2InFlight =
+                StartModule.runEnteredWithCareerInFlight(
+                    runCareerInFlight = false,
+                    runIndex = 2,
+                    startFromRun = 1,
+                    coldStartConfirmedCareer = true,
+                )
+            assertFalse(run2InFlight, "run 2 must not inherit coldStartConfirmedCareer")
+            val run2RetryInFlight = StartModule.retryCareerInFlight(runReEntersCareer = run2InFlight, firstAttemptCareerStarted = false)
+            assertFalse(run2RetryInFlight)
+            assertTrue(StartModule.navigationFailedBeforeCareer(navError, run2RetryInFlight))
+            assertTrue(StartModule.stopEndedRunLaunch(navError, run2RetryInFlight))
+
+            // Wiring: runReEntersCareer itself passes through runEnteredWithCareerInFlight before feeding
+            // nextRunCareerInFlight (Game input), runCareerInFlight (retry), navigationFailedBeforeCareer, and stopEndedRunLaunch.
+            val entryIdx = loop.indexOf("val runReEntersCareer =\n                        runEnteredWithCareerInFlight(")
+            val gameInputIdx = loop.indexOf("nextRunCareerInFlight = runReEntersCareer")
+            val retryIdx = loop.indexOf("runCareerInFlight = retryCareerInFlight(runReEntersCareer, firstAttemptCareerStarted)")
+            val navFailIdx = loop.indexOf("navigationFailedBeforeCareer(effectiveResult, runCareerInFlight)")
+            val stopLaunchIdx = loop.indexOf("stopEndedRunLaunch(result, runCareerInFlight)")
+            assertTrue(entryIdx in 0 until gameInputIdx, "runReEntersCareer must include coldStartConfirmedCareer before Game input")
+            assertTrue(gameInputIdx < retryIdx && retryIdx < navFailIdx && navFailIdx < stopLaunchIdx)
+        }
+
+        @Test
         fun `a saved queue can be resumed for a day`() {
             assertTrue(startModule.contains("private const val QUEUE_STATE_STALE_MS: Long = 24 * 60 * 60 * 1000L"))
         }

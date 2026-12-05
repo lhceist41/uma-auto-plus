@@ -147,7 +147,15 @@ class ResumeTrainingSelectionTest {
         @Test
         fun `the queue marks exactly the resumed in-flight run, a run played again and a run after an unfinished career`() {
             // Read once by the next run and cleared, so no later launch can inherit it.
-            val mark = "val runReEntersCareer = (i == startFromRun && resumeReEntersCareer) || previousRunLeftCareer\n                    nextRunCareerInFlight = runReEntersCareer\n"
+            val mark =
+                "val runReEntersCareer =\n" +
+                    "                        runEnteredWithCareerInFlight(\n" +
+                    "                            (i == startFromRun && resumeReEntersCareer) || previousRunLeftCareer,\n" +
+                    "                            i,\n" +
+                    "                            startFromRun,\n" +
+                    "                            coldStartConfirmedCareer,\n" +
+                    "                        )\n" +
+                    "                    nextRunCareerInFlight = runReEntersCareer\n"
             assertTrue(startModule.contains(mark + "                    previousRunLeftCareer = false\n                    var result = runSingleGame()"))
             // An unfinished career is the one the loop already treats as left in the slot.
             val careerFinished = startModule.indexOf("val careerFinished = effectiveResult.code == TaskResultCode.TASK_RESULT_COMPLETE\n")
@@ -159,7 +167,7 @@ class ResumeTrainingSelectionTest {
             val run = body(startModule, "private fun runSingleGame(")
             assertTrue(run.contains("val careerInFlight = nextRunCareerInFlight.also { nextRunCareerInFlight = false }"), "consumed by one run only")
             assertTrue(run.contains("entryPoint = Game(context, selection, careerInFlight, careerLaunched, scenarioPicked)"))
-            assertEquals(5, count(startModule, "nextRunCareerInFlight"), "declaration, the two marks and the consume (read and clear)")
+            assertEquals(6, count(startModule, "nextRunCareerInFlight"), "declaration, the three marks (run start, retry, duplicate-end relaunch) and the consume (read and clear)")
         }
 
         @Test
