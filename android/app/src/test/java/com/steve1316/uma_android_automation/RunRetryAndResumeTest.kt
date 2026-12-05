@@ -338,6 +338,52 @@ class RunRetryAndResumeTest {
                 )
             }
         }
+
+        @Test
+        fun `careerStartedInRun latches on training selection, launch navigation close, career attachment, and runSingleGame exits`() {
+            val gameSource = source("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Game.kt")
+            val gameStart = gameSource.substringAfter("fun start(): TaskResult {")
+            assertTrue(
+                gameSource.contains("var careerStartedInRun: Boolean = careerInFlight || careerLaunched"),
+                "Game.careerStartedInRun must initialize from careerInFlight || careerLaunched",
+            )
+            assertTrue(
+                gameStart.contains("if (onTrainingSelection) careerStartedInRun = true"),
+                "Game.start must latch careerStartedInRun when starting on Training selection",
+            )
+            val navClose = gameStart.substringAfter("close = {").substringBefore("navigator.close()")
+            assertTrue(
+                navClose.contains("if (navigator.careerStartTapped || navigator.careerResumed) careerStartedInRun = true"),
+                "Game.start launch close hook must latch careerStartedInRun when navigator tapped Start Career or Resume",
+            )
+            val attachment = gameStart.substringAfter("// CAREER ATTACHMENT:").substringBefore("val taskResult: TaskResult = task.start(")
+            assertTrue(
+                attachment.contains("careerStartedInRun = true"),
+                "Game.start career attachment boundary must latch careerStartedInRun before task.start()",
+            )
+
+            val runSingleGame = startModule.substringAfter("private fun runSingleGame(").substringBefore("private fun interruptibleWait(")
+            assertTrue(
+                runSingleGame.contains("var runCareerStarted = careerInFlight || careerLaunched"),
+                "runSingleGame must initialize runCareerStarted from careerInFlight || careerLaunched",
+            )
+            val finallyBlock = runSingleGame.substringAfter("} finally {").substringBefore("} catch (e: Exception) {")
+            assertTrue(
+                finallyBlock.contains("if (entryPoint.careerStartedInRun) runCareerStarted = true"),
+                "runSingleGame finally block must latch runCareerStarted from entryPoint.careerStartedInRun",
+            )
+            val catchBlock = runSingleGame.substringAfter("} catch (e: Exception) {").substringBefore("botThread.start()")
+            assertTrue(
+                catchBlock.contains("if (entryPoint?.careerStartedInRun == true) runCareerStarted = true") &&
+                    catchBlock.contains("taskResult = resultForRunException(e, queueStopReason, runCareerStarted)"),
+                "runSingleGame catch block must read entryPoint?.careerStartedInRun and pass runCareerStarted to resultForRunException",
+            )
+            val fallbackReturn = runSingleGame.substringAfter("return taskResult ?: TaskResult.Error(")
+            assertTrue(
+                fallbackReturn.contains("careerStarted = runCareerStarted"),
+                "runSingleGame null-result fallback must propagate careerStarted = runCareerStarted",
+            )
+        }
     }
 
     private fun source(relative: String): String {
