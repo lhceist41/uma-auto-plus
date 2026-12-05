@@ -47,6 +47,11 @@ class Grandmasters(game: Game) : Campaign(game) {
     /** True while driving a standalone post-Late-Dec special race (GR, WBC, or SWBC). */
     private var inSpecialRace: Boolean = false
 
+    init {
+        inSpecialRace = restoreSpecialRaceFlagOnInit(game.careerInFlight, pendingSpecialRace)
+        if (!inSpecialRace) pendingSpecialRace = false
+    }
+
     /** Turn on which a held Wisdom was already checked so the bot does not reopen the Tree repeatedly. */
     private var lastWisdomHeldDay: Int = -1
 
@@ -92,6 +97,8 @@ class Grandmasters(game: Game) : Campaign(game) {
     }
 
     override fun onMainScreenEntry() {
+        inSpecialRace = false
+        pendingSpecialRace = false
         specialRaceEntryGuard.recordSuccess()
         val bitmap = game.imageUtils.getSourceBitmap()
         val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
@@ -130,8 +137,23 @@ class Grandmasters(game: Game) : Campaign(game) {
     }
 
     override fun handleRaceEvents(isScheduledRace: Boolean): Boolean {
+        inSpecialRace = false
+        pendingSpecialRace = false
         maybeAbsorbWisdomOnRaceDay()
         return super.handleRaceEvents(isScheduledRace)
+    }
+
+    override fun handleStandaloneRace(): Boolean {
+        if (inSpecialRace) {
+            MessageLog.i(TAG, "[GRANDMASTERS] Resuming in-progress special race (GR/WBC/SWBC); keeping special-race retry handling active.")
+            racing.resetForSpecialRace()
+        }
+        val succeeded = super.handleStandaloneRace()
+        if (inSpecialRace && succeeded) {
+            inSpecialRace = false
+            pendingSpecialRace = false
+        }
+        return succeeded
     }
 
     /**
@@ -284,12 +306,14 @@ class Grandmasters(game: Game) : Campaign(game) {
         // GR/WBC/SWBC never inherits G1/goal status and buys an Alarm Clock with Carats against policy.
         racing.resetForSpecialRace()
         inSpecialRace = true
+        pendingSpecialRace = true
+        var entered = false
+        var completed = false
         try {
             tapMapped(GrandmastersGeometry.SPECIAL_RACE_BUTTON_X, GrandmastersGeometry.SPECIAL_RACE_BUTTON_Y, ScreenBand.BOTTOM, width, height)
             game.wait(1.5, skipWaitingForLoading = true)
 
             // Special races open Race Details directly (no Race List): confirm entry with the green Race button.
-            var entered = false
             for (attempt in 1..4) {
                 if (ButtonRace.click(game.imageUtils)) {
                     MessageLog.i(TAG, "[GRANDMASTERS] Confirmed special race entry from Race Details.")
@@ -319,7 +343,7 @@ class Grandmasters(game: Game) : Campaign(game) {
             specialRaceEntryGuard.recordSuccess()
 
             game.waitForLoading()
-            val completed = racing.runRaceWithRetries()
+            completed = racing.runRaceWithRetries()
             if (completed) {
                 racing.finalizeRaceResults(isExtra = false)
             }
@@ -341,7 +365,8 @@ class Grandmasters(game: Game) : Campaign(game) {
             }
             return true
         } finally {
-            inSpecialRace = false
+            inSpecialRace = resolveSpecialRaceFlagAfterExit(entered = entered, completed = completed)
+            pendingSpecialRace = inSpecialRace
         }
     }
 
@@ -414,6 +439,10 @@ class Grandmasters(game: Game) : Campaign(game) {
 
         /** Maximum consecutive failed Race Details entries on GR/WBC/SWBC before stopping cleanly. */
         internal const val MAX_SPECIAL_RACE_ENTRY_FAILURES = 4
+
+        /** Survives a mid-special-race run retry so a resumed Grandmasters instance keeps special-race Try Again handling. */
+        @Volatile
+        internal var pendingSpecialRace: Boolean = false
     }
 }
 
@@ -432,6 +461,17 @@ internal class SpecialRaceEntryGuard(val maxFailures: Int = Grandmasters.MAX_SPE
         consecutiveFailures = 0
     }
 }
+
+/**
+ * Whether [Grandmasters] should keep its special-race flag armed when exiting `runSpecialRace`:
+ * stays true if Race Details entry succeeded and the race did not finish cleanly (e.g. a stall
+ * restart or interrupt) so a resumed paddock or Try Again dialog still uses Grandmasters handling.
+ */
+internal fun resolveSpecialRaceFlagAfterExit(entered: Boolean, completed: Boolean): Boolean = entered && !completed
+
+/** Restores the special-race flag on a fresh [Grandmasters] instance only when resuming an in-flight career. */
+internal fun restoreSpecialRaceFlagOnInit(careerInFlight: Boolean, pendingSpecialRace: Boolean): Boolean =
+    careerInFlight && pendingSpecialRace
 
 /** Taps Insight Tree Close only when the Insight Tree modal is actually open on screen. */
 internal fun closeInsightTreeIfOpen(

@@ -1779,6 +1779,9 @@ abstract class Campaign(game: Game) : Task(game) {
      * @param isScheduledRace True if the race is scheduled, false otherwise.
      * @return True if the race was handled successfully, false otherwise.
      */
+    /** Runs a standalone race when the bot resumes directly on paddock/lineup. Overridden by scenarios that track special races. */
+    protected open fun handleStandaloneRace(): Boolean = racing.handleStandaloneRace()
+
     open fun handleRaceEvents(isScheduledRace: Boolean = false): Boolean {
         val bDidRace: Boolean = racing.handleRaceEvents(isScheduledRace)
         bNeedToCheckFans = bDidRace
@@ -4647,7 +4650,7 @@ abstract class Campaign(game: Game) : Task(game) {
             } else if (checkRacingScreen()) {
                 // If the bot is already at the Racing screen, then complete this standalone race.
                 careerScreenObservedThisTask = true
-                racing.handleStandaloneRace()
+                handleStandaloneRace()
             } else if (checkEndScreen()) {
                 // Stop when the bot has reached the screen where it details the overall result of the run.
                 if (!bCareerEndSkillsHandled && (skillPlan.skillPlans["careerComplete"]?.bIsEnabled ?: false)) {

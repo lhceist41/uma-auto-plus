@@ -5,6 +5,8 @@ import com.steve1316.uma_android_automation.bot.campaigns.PostAbsorbTreeCloseOut
 import com.steve1316.uma_android_automation.bot.campaigns.SpecialRaceEntryGuard
 import com.steve1316.uma_android_automation.bot.campaigns.closeInsightTreeAfterAbsorb
 import com.steve1316.uma_android_automation.bot.campaigns.executeGrandmastersTryAgain
+import com.steve1316.uma_android_automation.bot.campaigns.resolveSpecialRaceFlagAfterExit
+import com.steve1316.uma_android_automation.bot.campaigns.restoreSpecialRaceFlagOnInit
 import com.steve1316.uma_android_automation.components.ButtonRecreation
 import com.steve1316.uma_android_automation.components.ButtonRecreationGrandmasters
 import com.steve1316.uma_android_automation.components.DialogInterface
@@ -858,6 +860,32 @@ class GrandmastersTurnLoopTest {
             assertTrue(closeCallIdx < returnTrueIdx, "must close the reopened Insight Tree before returning true")
             assertTrue(absorbFn.contains("grandmastersInsightTreePresent("), "must probe for reopened Active Insight Tree")
             assertTrue(absorbFn.contains("checkMainScreen() || super.checkMandatoryRacePrepScreen()"), "must stop polling early when training or race-day main screen is already visible")
+        }
+
+        @Test
+        fun `inSpecialRace stays armed across an interrupted special race and restores on resumed career retry`() {
+            // Interrupted after Race Details entry (e.g. stall restart): stays true for resumed Try Again.
+            assertTrue(resolveSpecialRaceFlagAfterExit(entered = true, completed = false))
+            // Completed cleanly or never entered Race Details: clears to false.
+            assertFalse(resolveSpecialRaceFlagAfterExit(entered = true, completed = true))
+            assertFalse(resolveSpecialRaceFlagAfterExit(entered = false, completed = false))
+
+            // Fresh Grandmasters instance restores the flag only when resuming an in-flight career.
+            assertTrue(restoreSpecialRaceFlagOnInit(careerInFlight = true, pendingSpecialRace = true))
+            assertFalse(restoreSpecialRaceFlagOnInit(careerInFlight = false, pendingSpecialRace = true))
+            assertFalse(restoreSpecialRaceFlagOnInit(careerInFlight = true, pendingSpecialRace = false))
+
+            // Wiring: Campaign.process routes standalone races through overridable handleStandaloneRace(),
+            // and Grandmasters preserves inSpecialRace on incomplete exit and clears on completion / main screen / normal race.
+            val campaignSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Campaign.kt").readText()
+            assertTrue(campaignSrc.contains("protected open fun handleStandaloneRace(): Boolean = racing.handleStandaloneRace()"))
+            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText()
+            assertTrue(gmSrc.contains("inSpecialRace = resolveSpecialRaceFlagAfterExit(entered = entered, completed = completed)"))
+            assertTrue(gmSrc.contains("inSpecialRace = restoreSpecialRaceFlagOnInit(game.careerInFlight, pendingSpecialRace)"))
+            assertTrue(gmSrc.contains("override fun handleStandaloneRace(): Boolean"))
+            assertTrue(gmSrc.substringAfter("override fun handleStandaloneRace(): Boolean").substringBefore("private fun maybeAbsorbWisdomOnRaceDay").contains("racing.resetForSpecialRace()"))
+            assertTrue(gmSrc.substringAfter("override fun onMainScreenEntry()").substringBefore("override fun handleRaceEvents").contains("inSpecialRace = false"))
+            assertTrue(gmSrc.substringAfter("override fun handleRaceEvents(").substringBefore("override fun handleStandaloneRace").contains("inSpecialRace = false"))
         }
 
         private fun findSourceFile(relativePath: String): File {
