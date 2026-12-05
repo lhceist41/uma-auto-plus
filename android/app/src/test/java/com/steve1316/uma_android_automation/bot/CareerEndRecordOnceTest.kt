@@ -145,27 +145,85 @@ class CareerEndRecordOnceTest {
 
         @Test
         fun `restarting on an already-credited career-end screen does not double-credit run i+1`() {
-            // Restart after finalize refusal or kill: careerEndAlreadyRecorded returns true on the re-entered screen,
-            // and isDuplicateCareerEndCredit identifies it so StartModule finalizes the prior career instead of crediting run i+1.
+            // Restart after finalize refusal or kill on PHASE_LAUNCHING: careerEndAlreadyRecorded returns true on the
+            // re-entered screen, and isDuplicateCareerEndCredit identifies it ONLY when the prior career was already
+            // credited (PHASE_LAUNCHING resume into run i+1 or a finished prior run in the same session).
             val saved = CareerEndKey("King Halo", "Grandmasters", fans = 120_000, atMs = 10_000L)
             assertTrue(
                 careerEndAlreadyRecorded(saved, "King Halo", "Grandmasters", fans = 120_000, careerLaunched = false, completed = true, nowMs = 70_000L),
             )
+
+            // PHASE_LAUNCHING resume into run i+1: prior career was already credited -> duplicate check fires.
+            val phaseLaunchingCredited =
+                com.steve1316.uma_android_automation.StartModule.priorCareerCreditedBeforeRun(
+                    runIndex = 2,
+                    startFromRun = 2,
+                    resumedQueue = true,
+                    resumeReEntersCareer = false,
+                    previousRunLeftCareer = false,
+                )
+            assertTrue(phaseLaunchingCredited, "PHASE_LAUNCHING resume into run i+1 already credited run i")
             assertTrue(
                 com.steve1316.uma_android_automation.StartModule.isDuplicateCareerEndCredit(
                     resultCode = com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_COMPLETE,
                     careerEndSeqBeforeRun = 4L,
                     careerEndSeqAfterRun = 5L,
                     alreadyRecorded = true,
+                    priorCareerAlreadyCredited = phaseLaunchingCredited,
                 ),
-                "re-entered COMPLETE career already recorded must be flagged as duplicate credit",
+                "re-entered COMPLETE career already recorded and credited to prior run must be flagged as duplicate credit",
             )
+
+            // CAREER_NOT_FINISHED halt (or kill before PHASE_LAUNCHING save / last-run finalize kill) saves PHASE_CAREER:
+            // resumeReEntersCareer = true -> priorCareerCreditedBeforeRun is false -> run i credits X once and launches nothing.
+            val phaseCareerCredited =
+                com.steve1316.uma_android_automation.StartModule.priorCareerCreditedBeforeRun(
+                    runIndex = 2,
+                    startFromRun = 2,
+                    resumedQueue = true,
+                    resumeReEntersCareer = true,
+                    previousRunLeftCareer = false,
+                )
+            assertFalse(phaseCareerCredited, "PHASE_CAREER re-entry (CAREER_NOT_FINISHED or unsaved credit) must not be treated as already credited")
+            assertFalse(
+                com.steve1316.uma_android_automation.StartModule.isDuplicateCareerEndCredit(
+                    resultCode = com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_COMPLETE,
+                    careerEndSeqBeforeRun = 4L,
+                    careerEndSeqAfterRun = 5L,
+                    alreadyRecorded = true,
+                    priorCareerAlreadyCredited = phaseCareerCredited,
+                ),
+                "CAREER_NOT_FINISHED resume must credit X to run i once instead of replaying an extra career",
+            )
+
+            // Same-session run after an unfinished prior run (errored/skipped) was not credited either.
+            assertFalse(
+                com.steve1316.uma_android_automation.StartModule.priorCareerCreditedBeforeRun(
+                    runIndex = 2,
+                    startFromRun = 1,
+                    resumedQueue = false,
+                    resumeReEntersCareer = false,
+                    previousRunLeftCareer = true,
+                ),
+            )
+            // Same-session run after a completed prior run was credited.
+            assertTrue(
+                com.steve1316.uma_android_automation.StartModule.priorCareerCreditedBeforeRun(
+                    runIndex = 2,
+                    startFromRun = 1,
+                    resumedQueue = false,
+                    resumeReEntersCareer = false,
+                    previousRunLeftCareer = false,
+                ),
+            )
+
             assertFalse(
                 com.steve1316.uma_android_automation.StartModule.isDuplicateCareerEndCredit(
                     resultCode = com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_COMPLETE,
                     careerEndSeqBeforeRun = 4L,
                     careerEndSeqAfterRun = 5L,
                     alreadyRecorded = false,
+                    priorCareerAlreadyCredited = true,
                 ),
                 "freshly completed career must be credited normally",
             )
@@ -175,6 +233,7 @@ class CareerEndRecordOnceTest {
                     careerEndSeqBeforeRun = 5L,
                     careerEndSeqAfterRun = 5L,
                     alreadyRecorded = true,
+                    priorCareerAlreadyCredited = true,
                 ),
                 "stale alreadyRecorded from an earlier run (no seq bump) must not block a fresh run",
             )
@@ -184,19 +243,42 @@ class CareerEndRecordOnceTest {
                     careerEndSeqBeforeRun = 4L,
                     careerEndSeqAfterRun = 5L,
                     alreadyRecorded = true,
+                    priorCareerAlreadyCredited = true,
                 ),
                 "non-COMPLETE result is not a duplicate COMPLETE credit",
             )
 
+            // Stop or Skip in the duplicate window discards the duplicate COMPLETE result (no double-credit, no stale stash).
+            val stopInDupWindow = com.steve1316.uma_android_automation.StartModule.duplicateCareerEndInterruptResult(stopRequested = true, skipRequested = false)
+            assertEquals(TaskResultCode.TASK_RESULT_MANUALLY_STOPPED, stopInDupWindow?.code)
+            val skipInDupWindow = com.steve1316.uma_android_automation.StartModule.duplicateCareerEndInterruptResult(stopRequested = false, skipRequested = true)
+            assertEquals(TaskResultCode.TASK_RESULT_SKIPPED_BY_QUEUE, skipInDupWindow?.code)
+            assertNull(com.steve1316.uma_android_automation.StartModule.duplicateCareerEndInterruptResult(stopRequested = false, skipRequested = false))
+
             // Wiring: Campaign sets StartModule.lastCareerEndAlreadyRecorded on the dedupe branch,
-            // and StartModule checks isDuplicateCareerEndCredit before recordRun / completedRuns++.
+            // and StartModule resolves duplicates BEFORE decideRunRetry (so replacement careers get retry + rotation slot)
+            // and BEFORE recordRun / completedRuns++.
             assertTrue(ledgerLine.contains("StartModule.lastCareerEndAlreadyRecorded = false"))
             assertTrue(ledgerLine.contains("StartModule.lastCareerEndAlreadyRecorded = true"))
             val startSrc = source("StartModule.kt")
-            assertTrue(startSrc.contains("isDuplicateCareerEndCredit(initialResult.code, careerEndSeqBeforeRun, lastCareerEndSeq, lastCareerEndAlreadyRecorded)"))
-            val dupIdx = startSrc.indexOf("val dupResolution = resolveDuplicateCareerEndCredit(i, careerEndSeqBeforeRun, result, runCareerInFlight, reuseLastLaunchSetup)")
-            val recordIdx = startSrc.indexOf("val runCareerEndSeq = recordRun(ledger, i, runStartedAt, careerEndSeqBeforeRun, effectiveResult.code, retried)")
-            assertTrue(dupIdx in 0 until recordIdx, "duplicate career-end guard must run before recordRun and completedRuns++")
+            assertTrue(
+                startSrc.contains(
+                    "isDuplicateCareerEndCredit(initialResult.code, careerEndSeqBeforeRun, lastCareerEndSeq, lastCareerEndAlreadyRecorded, priorCareerAlreadyCredited)",
+                ),
+            )
+            val loopSrc = startSrc.substringAfter("for (i in startFromRun..totalRuns) {").substringBefore("ledger.completedRuns = completedRuns")
+            val dupIdx = loopSrc.indexOf("val dupResolution =")
+            val retryIdx = loopSrc.indexOf("decideRunRetry(")
+            val recordIdx = loopSrc.indexOf("val runCareerEndSeq = recordRun(ledger, i, runStartedAt, careerEndSeqBeforeRun, effectiveResult.code, retried)")
+            assertTrue(dupIdx in 0 until retryIdx && retryIdx < recordIdx, "duplicate guard must run before decideRunRetry and recordRun")
+
+            val resolverBody = startSrc.substringAfter("private fun resolveDuplicateCareerEndCredit(").substringBefore("\n    private fun rotationTraineeFor(")
+            assertTrue(resolverBody.contains("duplicateCareerEndInterruptResult(stopRequested, skipRequested)"), "Stop/Skip in duplicate window must be handled inside resolver")
+            assertTrue(resolverBody.contains("applyRotationForRun(rotation, runIndex, reuseLastLaunchSetup)"), "rotation slot must be reapplied before launching replacement career")
+            assertTrue(resolverBody.contains("reapplyLiveRotationSlot(runIndex)"), "live rotation slot must be reapplied before replacement runSingleGame")
+            assertTrue(resolverBody.contains("attachCareerEndSparks(ledger, runIndex - 1, seqAfterInitialDuplicate)"), "sparks must attach after duplicate finalize navigation")
+            assertTrue(resolverBody.contains("val leftCareer = navigationLeftCareer(careerExpected = true, navResult)"), "failed duplicate finalize must report in-flight truth via navigationLeftCareer")
+            assertTrue(resolverBody.contains("reasonScreen = \"CAREER_COMPLETE_DIALOG\""), "second-duplicate error must report reasonScreen")
 
             // Advancing the baseline past the duplicate stash prevents careerEndForRun from attributing
             // the prior credited career's COMPLETED snapshot to run i if finalization or relaunch errors.
@@ -208,7 +290,9 @@ class CareerEndRecordOnceTest {
                     outcome = "COMPLETED",
                     turn = 78,
                 )
-            val (failedBaseline, failedInFlight) =
+            // Failed duplicate finalize that left the game on a setup screen (leftCareer = false):
+            // clears runCareerInFlight so navigationFailedBeforeCareer halts cleanly with empty slot.
+            val (emptySlotBaseline, emptySlotInFlight) =
                 com.steve1316.uma_android_automation.StartModule.duplicateCareerEndBaselineAndInFlight(
                     duplicateDetected = true,
                     seqBeforeRun = 4L,
@@ -217,15 +301,43 @@ class CareerEndRecordOnceTest {
                     relaunchCareerInFlight = false,
                 )
             assertNull(
-                com.steve1316.uma_android_automation.careerEndForRun(failedBaseline, priorDuplicateStash),
+                com.steve1316.uma_android_automation.careerEndForRun(emptySlotBaseline, priorDuplicateStash),
                 "prior duplicate stash must not attach to run i when finalization fails",
             )
-            assertFalse(failedInFlight, "failed duplicate finalization clears runCareerInFlight so navigationFailedBeforeCareer halts cleanly")
+            assertFalse(emptySlotInFlight)
             assertTrue(
                 com.steve1316.uma_android_automation.StartModule.navigationFailedBeforeCareer(
-                    TaskResult.Error(TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED, "stuck on credited end", careerStarted = false),
-                    failedInFlight,
+                    TaskResult.Error(TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED, "failed on setup screen", careerStarted = false),
+                    emptySlotInFlight,
                 ),
+            )
+
+            // Failed duplicate finalize that left the career STILL in the slot (leftCareer = true):
+            // keeps runCareerInFlight = true and careerStarted = true so the halt report never claims an empty slot.
+            val stuckNavResult =
+                com.steve1316.uma_android_automation.NavigationResult(
+                    success = false,
+                    lastDetectedState = "CAREER_COMPLETE_DIALOG",
+                    failureReason = "stuck on Complete Career",
+                )
+            val stuckLeftCareer = com.steve1316.uma_android_automation.navigationLeftCareer(careerExpected = true, stuckNavResult)
+            assertTrue(stuckLeftCareer)
+            val (stuckBaseline, stuckInFlight) =
+                com.steve1316.uma_android_automation.StartModule.duplicateCareerEndBaselineAndInFlight(
+                    duplicateDetected = true,
+                    seqBeforeRun = 4L,
+                    seqAfterDuplicate = 5L,
+                    initialCareerInFlight = false,
+                    relaunchCareerInFlight = stuckLeftCareer,
+                )
+            assertNull(com.steve1316.uma_android_automation.careerEndForRun(stuckBaseline, priorDuplicateStash))
+            assertTrue(stuckInFlight, "failed duplicate finalize with career still in slot must keep careerInFlight = true")
+            assertFalse(
+                com.steve1316.uma_android_automation.StartModule.navigationFailedBeforeCareer(
+                    TaskResult.Error(TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED, "stuck on Complete Career", careerStarted = stuckLeftCareer),
+                    stuckInFlight,
+                ),
+                "failed duplicate finalize with career in slot must not misreport LAUNCH_FAILED_BEFORE_RUN",
             )
 
             // When finalization succeeds and launches a fresh career, runCareerInFlight reflects the new career

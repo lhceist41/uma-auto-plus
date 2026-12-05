@@ -724,25 +724,60 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             runIndex == totalRuns && resultCode == TaskResultCode.TASK_RESULT_COMPLETE
 
         /**
+         * True when a prior run in this queue session (or its saved `PHASE_LAUNCHING` boundary)
+         * already credited the career that preceded run [runIndex]. A `PHASE_CAREER` resume
+         * (`resumeReEntersCareer = true`, e.g. after `CAREER_NOT_FINISHED` or a kill before
+         * `PHASE_LAUNCHING` was saved) has NOT credited that career yet, so re-entering its
+         * end screen must credit it to [runIndex] rather than treat it as a duplicate.
+         */
+        internal fun priorCareerCreditedBeforeRun(
+            runIndex: Int,
+            startFromRun: Int,
+            resumedQueue: Boolean,
+            resumeReEntersCareer: Boolean,
+            previousRunLeftCareer: Boolean,
+        ): Boolean =
+            if (runIndex == startFromRun) {
+                resumedQueue && !resumeReEntersCareer
+            } else {
+                !previousRunLeftCareer
+            }
+
+        /**
          * True when a COMPLETE run re-entered a career-end screen whose career was already
-         * recorded and credited to an earlier run (e.g. after a finalize refusal or kill before
-         * Finish). The queue must finalize the prior career and launch run `i` fresh rather than
-         * double-crediting the same career to run `i`.
+         * recorded AND already credited to an earlier run (e.g. a `PHASE_LAUNCHING` resume into
+         * run `i+1` after a finalize refusal or kill before Finish). Never fires on a
+         * `PHASE_CAREER` re-entry whose credit was revoked (`CAREER_NOT_FINISHED`) or never saved.
          */
         internal fun isDuplicateCareerEndCredit(
             resultCode: TaskResultCode,
             careerEndSeqBeforeRun: Long,
             careerEndSeqAfterRun: Long,
             alreadyRecorded: Boolean,
+            priorCareerAlreadyCredited: Boolean,
         ): Boolean =
-            resultCode == TaskResultCode.TASK_RESULT_COMPLETE &&
+            priorCareerAlreadyCredited &&
+                resultCode == TaskResultCode.TASK_RESULT_COMPLETE &&
                 careerEndSeqAfterRun > careerEndSeqBeforeRun &&
                 alreadyRecorded
+
+        /**
+         * When a user Stop or Skip arrives in the duplicate career-end window, replace the
+         * duplicate COMPLETE result so neither [resultForStoppedRun] nor [recordRun] double-credits
+         * the prior career or attaches its stash to the stopped/skipped row.
+         */
+        internal fun duplicateCareerEndInterruptResult(stopRequested: Boolean, skipRequested: Boolean): TaskResult? =
+            when {
+                skipRequested -> TaskResult.Success(TaskResultCode.TASK_RESULT_SKIPPED_BY_QUEUE, "Run was skipped by queue on an already-credited career-end screen.")
+                stopRequested -> TaskResult.Success(TaskResultCode.TASK_RESULT_MANUALLY_STOPPED, "User stopped the bot on an already-credited career-end screen.")
+                else -> null
+            }
 
         internal data class DuplicateCareerEndResolution(
             val result: TaskResult,
             val careerEndSeqBaseline: Long,
             val careerInFlight: Boolean,
+            val duplicateDetected: Boolean = false,
         )
 
         /**
@@ -2398,29 +2433,88 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         careerEndSeqBeforeRun: Long,
         initialResult: TaskResult,
         initialCareerInFlight: Boolean,
+        priorCareerAlreadyCredited: Boolean,
+        stopRequested: Boolean,
+        skipRequested: Boolean,
+        rotation: RotationConfig,
         reuseLastLaunchSetup: Boolean,
+        ledger: SessionLedger,
+        rotationCursorBeforeRun: Int,
+        rotationPrevIndexBeforeRun: Int,
+        rotationResyncPrevIndexBeforeRun: Int,
     ): DuplicateCareerEndResolution {
-        if (!isDuplicateCareerEndCredit(initialResult.code, careerEndSeqBeforeRun, lastCareerEndSeq, lastCareerEndAlreadyRecorded)) {
+        if (!isDuplicateCareerEndCredit(initialResult.code, careerEndSeqBeforeRun, lastCareerEndSeq, lastCareerEndAlreadyRecorded, priorCareerAlreadyCredited)) {
             return DuplicateCareerEndResolution(initialResult, careerEndSeqBeforeRun, initialCareerInFlight)
         }
-        MessageLog.w(
-            TAG,
-            "[QUEUE] Run $runIndex re-entered a career-end screen already credited to an earlier run; finalizing it before launching run $runIndex without double-crediting.",
-        )
         val seqAfterInitialDuplicate = lastCareerEndSeq
-        val priorCareerComplete = true
-        val navResult = navigateWithDeadline(reuseLastLaunchSetup, previousCareerComplete = priorCareerComplete, careerInFlight = true)
-        if (!navResult.success) {
-            logNavigationFailure(navResult)
+        if (rotation.enabled && (rotationCursorOffset != rotationCursorBeforeRun || rotationPrevIndex != rotationPrevIndexBeforeRun || rotationResyncPrevIndex != rotationResyncPrevIndexBeforeRun)) {
+            rotationCursorOffset = rotationCursorBeforeRun
+            rotationPrevIndex = rotationPrevIndexBeforeRun
+            rotationResyncPrevIndex = rotationResyncPrevIndexBeforeRun
+            setQueueStateValue(context, "rotationOffset", rotationCursorOffset.toString())
+        }
+        duplicateCareerEndInterruptResult(stopRequested, skipRequested)?.let { interrupted ->
+            MessageLog.i(TAG, "[QUEUE] Run $runIndex stopped/skipped on an already-credited career-end screen; discarding duplicate credit without double-counting.")
             val (baseline, inFlight) =
                 duplicateCareerEndBaselineAndInFlight(
                     duplicateDetected = true,
                     seqBeforeRun = careerEndSeqBeforeRun,
                     seqAfterDuplicate = seqAfterInitialDuplicate,
                     initialCareerInFlight = initialCareerInFlight,
-                    relaunchCareerInFlight = false,
+                    relaunchCareerInFlight = true,
                 )
-            if (navResult.lastDetectedState == "STOPPED") {
+            return DuplicateCareerEndResolution(interrupted, baseline, inFlight, duplicateDetected = true)
+        }
+        MessageLog.w(
+            TAG,
+            "[QUEUE] Run $runIndex re-entered a career-end screen already credited to an earlier run; finalizing it before launching run $runIndex without double-crediting.",
+        )
+        val slotReuse =
+            if (rotation.enabled) {
+                // Force a reload and trainee-switch backstop for runIndex in case the prior career's
+                // Details dialog resynced settings onto the old trainee.
+                rotationPrevIndex = -1
+                applyRotationForRun(rotation, runIndex, reuseLastLaunchSetup)
+            } else {
+                reuseLastLaunchSetup
+            }
+        if (slotReuse == null) {
+            val (baseline, inFlight) =
+                duplicateCareerEndBaselineAndInFlight(
+                    duplicateDetected = true,
+                    seqBeforeRun = careerEndSeqBeforeRun,
+                    seqAfterDuplicate = seqAfterInitialDuplicate,
+                    initialCareerInFlight = initialCareerInFlight,
+                    relaunchCareerInFlight = true,
+                )
+            return DuplicateCareerEndResolution(
+                TaskResult.Error(
+                    code = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED,
+                    message = "Missing rotation snapshot for run $runIndex after duplicate career-end screen.",
+                    reasonKey = "NEXT_SNAPSHOT_MISSING",
+                    careerStarted = true,
+                ),
+                baseline,
+                inFlight,
+                duplicateDetected = true,
+            )
+        }
+        val priorCareerComplete = true
+        val navResult = navigateWithDeadline(slotReuse, previousCareerComplete = priorCareerComplete, careerInFlight = true)
+        if (runIndex > 1) attachCareerEndSparks(ledger, runIndex - 1, seqAfterInitialDuplicate)
+        if (isOverlayStop(BotService.isRunning, queueStopReason, lastRunPostedException)) queueStopRequested = true
+        if (!navResult.success) {
+            logNavigationFailure(navResult)
+            val leftCareer = navigationLeftCareer(careerExpected = true, navResult)
+            val (baseline, inFlight) =
+                duplicateCareerEndBaselineAndInFlight(
+                    duplicateDetected = true,
+                    seqBeforeRun = careerEndSeqBeforeRun,
+                    seqAfterDuplicate = seqAfterInitialDuplicate,
+                    initialCareerInFlight = initialCareerInFlight,
+                    relaunchCareerInFlight = leftCareer,
+                )
+            if (navResult.lastDetectedState == "STOPPED" || queueStopRequested) {
                 return DuplicateCareerEndResolution(
                     TaskResult.Success(TaskResultCode.TASK_RESULT_MANUALLY_STOPPED, "User stopped the bot during duplicate career-end finalization."),
                     baseline,
@@ -2436,13 +2530,26 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     reasonOutfit = navResult.reasonOutfit,
                     reasonRotation = navResult.reasonRotation,
                     reasonScreen = reportableNavigationScreen(navResult.lastDetectedState),
-                    careerStarted = false,
+                    careerStarted = leftCareer,
                 ),
                 baseline,
                 inFlight,
+                duplicateDetected = true,
             )
         }
         val relaunchedCareerInFlight = navResult.careerLaunched || navResult.careerResumed
+        duplicateCareerEndInterruptResult(queueStopRequested || !BotService.isRunning, queueSkipRequested)?.let { interrupted ->
+            val (baseline, inFlight) =
+                duplicateCareerEndBaselineAndInFlight(
+                    duplicateDetected = true,
+                    seqBeforeRun = careerEndSeqBeforeRun,
+                    seqAfterDuplicate = seqAfterInitialDuplicate,
+                    initialCareerInFlight = initialCareerInFlight,
+                    relaunchCareerInFlight = relaunchedCareerInFlight,
+                )
+            return DuplicateCareerEndResolution(interrupted, baseline, inFlight, duplicateDetected = true)
+        }
+        if (rotation.enabled) reapplyLiveRotationSlot(runIndex)
         nextRunCareerLaunched = navResult.careerLaunched
         nextRunScenarioPicked = navResult.scenarioPicked
         nextRunPickedScenario = navResult.pickedScenario
@@ -2454,7 +2561,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         )
         val seqAfterFinalize = lastCareerEndSeq
         val freshResult = runSingleGame()
-        if (isDuplicateCareerEndCredit(freshResult.code, seqAfterFinalize, lastCareerEndSeq, lastCareerEndAlreadyRecorded)) {
+        if (isDuplicateCareerEndCredit(freshResult.code, seqAfterFinalize, lastCareerEndSeq, lastCareerEndAlreadyRecorded, priorCareerAlreadyCredited = true)) {
             MessageLog.e(TAG, "[QUEUE] Run $runIndex still landed on an already-credited career-end screen after finalization. Refusing to double-credit.")
             val (baseline, inFlight) =
                 duplicateCareerEndBaselineAndInFlight(
@@ -2462,17 +2569,19 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     seqBeforeRun = careerEndSeqBeforeRun,
                     seqAfterDuplicate = lastCareerEndSeq,
                     initialCareerInFlight = initialCareerInFlight,
-                    relaunchCareerInFlight = false,
+                    relaunchCareerInFlight = true,
                 )
             return DuplicateCareerEndResolution(
                 TaskResult.Error(
                     code = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED,
                     message = "Run $runIndex remained on an already-credited career-end screen after finalization.",
                     reasonKey = "STUCK_ON_SCREEN",
-                    careerStarted = false,
+                    reasonScreen = "CAREER_COMPLETE_DIALOG",
+                    careerStarted = true,
                 ),
                 baseline,
                 inFlight,
+                duplicateDetected = true,
             )
         }
         val (baseline, inFlight) =
@@ -2483,7 +2592,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 initialCareerInFlight = initialCareerInFlight,
                 relaunchCareerInFlight = relaunchedCareerInFlight,
             )
-        return DuplicateCareerEndResolution(freshResult, baseline, inFlight)
+        return DuplicateCareerEndResolution(freshResult, baseline, inFlight, duplicateDetected = true)
     }
 
     private fun rotationTraineeFor(rotation: RotationConfig, run: Int): String =
@@ -3137,6 +3246,17 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     // finished. Moving on instead would let the next run finish this career.
                     // A resumed in-flight career, a run played again, and a career the previous run
                     // left unfinished are all still in the slot.
+                    val priorCareerAlreadyCredited =
+                        priorCareerCreditedBeforeRun(
+                            runIndex = i,
+                            startFromRun = startFromRun,
+                            resumedQueue = resumedQueue,
+                            resumeReEntersCareer = resumeReEntersCareer,
+                            previousRunLeftCareer = previousRunLeftCareer,
+                        )
+                    val rotationCursorBeforeRun = rotationCursorOffset
+                    val rotationPrevIndexBeforeRun = rotationPrevIndex
+                    val rotationResyncPrevIndexBeforeRun = rotationResyncPrevIndex
                     val runReEntersCareer =
                         runEnteredWithCareerInFlight(
                             (i == startFromRun && resumeReEntersCareer) || previousRunLeftCareer,
@@ -3145,8 +3265,34 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             coldStartConfirmedCareer,
                         )
                     nextRunCareerInFlight = runReEntersCareer
+                    var runCareerInFlight = runReEntersCareer
                     previousRunLeftCareer = false
                     var result = runSingleGame()
+                    if (isOverlayStop(BotService.isRunning, queueStopReason, lastRunPostedException)) queueStopRequested = true
+                    var duplicateResolvedOnFirstAttempt = false
+                    if (enableRunQueue) {
+                        val dupResolution =
+                            resolveDuplicateCareerEndCredit(
+                                runIndex = i,
+                                careerEndSeqBeforeRun = careerEndSeqBeforeRun,
+                                initialResult = result,
+                                initialCareerInFlight = runCareerInFlight,
+                                priorCareerAlreadyCredited = priorCareerAlreadyCredited,
+                                stopRequested = queueStopRequested,
+                                skipRequested = queueSkipRequested,
+                                rotation = rotation,
+                                reuseLastLaunchSetup = reuseLastLaunchSetup,
+                                ledger = ledger,
+                                rotationCursorBeforeRun = rotationCursorBeforeRun,
+                                rotationPrevIndexBeforeRun = rotationPrevIndexBeforeRun,
+                                rotationResyncPrevIndexBeforeRun = rotationResyncPrevIndexBeforeRun,
+                            )
+                        result = dupResolution.result
+                        careerEndSeqBeforeRun = dupResolution.careerEndSeqBaseline
+                        runCareerInFlight = dupResolution.careerInFlight
+                        duplicateResolvedOnFirstAttempt = dupResolution.duplicateDetected
+                        if (isOverlayStop(BotService.isRunning, queueStopReason, lastRunPostedException)) queueStopRequested = true
+                    }
                     val firstAttemptCareerStarted = (result as? TaskResult.Error)?.careerStarted == true
                     val runScenario = SettingsHelper.getStringSetting("general", "scenario")
                     val retried =
@@ -3163,10 +3309,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             loadingStalled = gameLoadingStalled,
                             retriesLeft = runRetriesLeft,
                         )
-                    var runCareerInFlight = runReEntersCareer
                     if (retried) {
                         runRetriesLeft--
-                        runCareerInFlight = retryCareerInFlight(runReEntersCareer, firstAttemptCareerStarted)
+                        runCareerInFlight = retryCareerInFlight(runCareerInFlight, firstAttemptCareerStarted)
                         val stage = if (runCareerInFlight) "while its career was in progress" else "before a career started"
                         MessageLog.w(TAG, "[QUEUE] Run $i ended with ${result.code} $stage. Playing run $i once more ($runRetriesLeft retries left this Start).")
                         SparkRerollGate.invalidate("run result ${result.code.name}, run $i retried")
@@ -3179,16 +3324,29 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         if (enableRunQueue && rotation.enabled) reapplyLiveRotationSlot(i)
                         nextRunCareerInFlight = runCareerInFlight
                         result = runSingleGame()
-                    }
-
-                    if (isOverlayStop(BotService.isRunning, queueStopReason, lastRunPostedException)) queueStopRequested = true
-
-                    if (enableRunQueue && !queueStopRequested && !queueSkipRequested) {
-                        val dupResolution = resolveDuplicateCareerEndCredit(i, careerEndSeqBeforeRun, result, runCareerInFlight, reuseLastLaunchSetup)
-                        result = dupResolution.result
-                        careerEndSeqBeforeRun = dupResolution.careerEndSeqBaseline
-                        runCareerInFlight = dupResolution.careerInFlight
                         if (isOverlayStop(BotService.isRunning, queueStopReason, lastRunPostedException)) queueStopRequested = true
+                        if (enableRunQueue && !duplicateResolvedOnFirstAttempt) {
+                            val dupAfterRetry =
+                                resolveDuplicateCareerEndCredit(
+                                    runIndex = i,
+                                    careerEndSeqBeforeRun = careerEndSeqBeforeRun,
+                                    initialResult = result,
+                                    initialCareerInFlight = runCareerInFlight,
+                                    priorCareerAlreadyCredited = priorCareerAlreadyCredited,
+                                    stopRequested = queueStopRequested,
+                                    skipRequested = queueSkipRequested,
+                                    rotation = rotation,
+                                    reuseLastLaunchSetup = reuseLastLaunchSetup,
+                                    ledger = ledger,
+                                    rotationCursorBeforeRun = rotationCursorBeforeRun,
+                                    rotationPrevIndexBeforeRun = rotationPrevIndexBeforeRun,
+                                    rotationResyncPrevIndexBeforeRun = rotationResyncPrevIndexBeforeRun,
+                                )
+                            result = dupAfterRetry.result
+                            careerEndSeqBeforeRun = dupAfterRetry.careerEndSeqBaseline
+                            runCareerInFlight = dupAfterRetry.careerInFlight
+                            if (isOverlayStop(BotService.isRunning, queueStopReason, lastRunPostedException)) queueStopRequested = true
+                        }
                     }
 
                     // A launch stopped by its trainee's own conflict started no career: a rotation skips it, else it halts.
@@ -3312,7 +3470,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             // run whether the breakpoint was user-set (skill-point threshold, a
                             // mandatory race) or a screen the bot could not drive. What this must
                             // NOT do is stop quietly - see queueHaltReason.
-                            if (enableRunQueue) {
+                            if (enableRunQueue && !duplicateResolvedOnFirstAttempt) {
                                 MessageLog.e(TAG, "[QUEUE] Run $i hit a breakpoint. Stopping queue: ${effectiveResult.message}")
                             }
                             queueHaltReason = "run $i hit a breakpoint: ${effectiveResult.message}"
@@ -3374,7 +3532,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)
                                 break
                             } else {
-                                if (enableRunQueue) {
+                                if (enableRunQueue && !duplicateResolvedOnFirstAttempt) {
                                     MessageLog.w(TAG, "[QUEUE] Run $i ended with ${effectiveResult.code}. Continuing queue (stopOnError=false); the run is recorded as errored.")
                                 } else {
                                     MessageLog.w(TAG, "[QUEUE] The run ended with ${effectiveResult.code}.")

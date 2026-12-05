@@ -396,7 +396,7 @@ class RunRetryAndResumeTest {
             // nextRunCareerInFlight (Game input), runCareerInFlight (retry), navigationFailedBeforeCareer, and stopEndedRunLaunch.
             val entryIdx = loop.indexOf("val runReEntersCareer =\n                        runEnteredWithCareerInFlight(")
             val gameInputIdx = loop.indexOf("nextRunCareerInFlight = runReEntersCareer")
-            val retryIdx = loop.indexOf("runCareerInFlight = retryCareerInFlight(runReEntersCareer, firstAttemptCareerStarted)")
+            val retryIdx = loop.indexOf("runCareerInFlight = retryCareerInFlight(runCareerInFlight, firstAttemptCareerStarted)")
             val navFailIdx = loop.indexOf("navigationFailedBeforeCareer(effectiveResult, runCareerInFlight)")
             val stopLaunchIdx = loop.indexOf("stopEndedRunLaunch(result, runCareerInFlight)")
             assertTrue(entryIdx in 0 until gameInputIdx, "runReEntersCareer must include coldStartConfirmedCareer before Game input")
