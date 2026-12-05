@@ -3113,9 +3113,8 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         break
                     }
 
-                    val enteredWithCareerInFlight = runEnteredWithCareerInFlight(runCareerInFlight, i, startFromRun, coldStartConfirmedCareer)
-
                     // Evaluate the result.
+                    val enteredWithCareerInFlight = runEnteredWithCareerInFlight(runCareerInFlight, i, startFromRun, coldStartConfirmedCareer)
                     when (effectiveResult.code) {
                         TaskResultCode.TASK_RESULT_MANUALLY_STOPPED -> {
                             // A genuine user Stop OR a deliberate internal queue-stop (e.g. the
