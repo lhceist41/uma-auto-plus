@@ -341,7 +341,7 @@ describe("Preferred Race Distances", () => {
             expect(normalized).toMatch(/fan emergencies/i)
             expect(normalized).toMatch(/Force Racing/i)
             expect(normalized).toMatch(/Racing Plan skips racing on a check turn if no race matches the filters/i)
-            expect(normalized).toMatch(/once on the race screen \(or in a fan emergency\), it prefers matching distances and falls back to B\+ aptitude-qualified races/i)
+            expect(normalized).toMatch(/once on the race screen, it prefers matching distances and falls back to B\+ aptitude-qualified races when none match \(and in fan emergencies\)/i)
             expect(normalized).not.toMatch(/Racing Plan filters strictly/i)
         }
     })
