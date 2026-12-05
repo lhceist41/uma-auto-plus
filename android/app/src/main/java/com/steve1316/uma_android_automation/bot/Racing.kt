@@ -1009,6 +1009,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 val maxUpSwipes = (scrollsDown - bestStep) + 1
                 var upSwipesSucceeded = 0
                 var consecutiveFailures = 0
+                var lastUsableUpStep = if (currentTier != StandardRacingSurfaceTier.NONE) 0 else -1
                 while (upSwipesSucceeded < maxUpSwipes && currentTier.ordinal < bestTier.ordinal) {
                     val prevPage = scrollUp(currentPage)
                     if (prevPage == null || samePage(prevPage, currentPage)) {
@@ -1019,7 +1020,29 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                     consecutiveFailures = 0
                     upSwipesSucceeded++
                     currentPage = prevPage
-                    currentTier = evaluateTier(currentPage)
+                    currentTier = if (hasEnterableRows(currentPage)) evaluateTier(currentPage) else StandardRacingSurfaceTier.NONE
+                    if (currentTier != StandardRacingSurfaceTier.NONE) {
+                        lastUsableUpStep = upSwipesSucceeded
+                    }
+                }
+                // If upward scroll-back drifted past or away from a usable fallback page onto a
+                // page with no usable row, swipe back down until a usable page is back on screen.
+                if (currentTier == StandardRacingSurfaceTier.NONE && lastUsableUpStep >= 0 && upSwipesSucceeded > lastUsableUpStep) {
+                    val maxRecoveryDownSwipes = (upSwipesSucceeded - lastUsableUpStep) + 1
+                    var downSwipesSucceeded = 0
+                    var downFailures = 0
+                    while (downSwipesSucceeded < maxRecoveryDownSwipes && currentTier == StandardRacingSurfaceTier.NONE) {
+                        val recoveredPage = scrollDown(currentPage)
+                        if (recoveredPage == null || samePage(recoveredPage, currentPage)) {
+                            downFailures++
+                            if (downFailures >= 2) break
+                            continue
+                        }
+                        downFailures = 0
+                        downSwipesSucceeded++
+                        currentPage = recoveredPage
+                        currentTier = if (hasEnterableRows(currentPage)) evaluateTier(currentPage) else StandardRacingSurfaceTier.NONE
+                    }
                 }
             }
             return SurfaceSearchResult(currentPage, currentTier)
@@ -5026,7 +5049,11 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                     },
                     scrollDown = { _ ->
                         downAttempt++
-                        MessageLog.i(TAG, "[RACE] No enterable preferred race on this page. Scrolling down (attempt $downAttempt/5)...")
+                        if (upAttempt == 0) {
+                            MessageLog.i(TAG, "[RACE] No enterable preferred race on this page. Scrolling down (attempt $downAttempt/5)...")
+                        } else {
+                            MessageLog.i(TAG, "[RACE] Scroll-back landed on a page with no usable race. Scrolling back down to last usable page (attempt $downAttempt)...")
+                        }
                         val newAnchors = scrollRaceListAndRedetectAnchors(scrollDown = true, includeSingles = true)
                         newAnchors?.let { it to readRowRaces(enterable(it)) }
                     },

@@ -1815,6 +1815,112 @@ class RacingRaceSelectionTest {
     }
 
     @Test
+    @DisplayName("surface page search recovers last usable page when scroll-back drifts onto a page with no usable row")
+    fun standardRacingSurfacePageSearchRecoversFromDriftedEmptyScrollBack() {
+        data class Page(val id: Int, val surfaces: List<Set<TrackSurface>>, val distances: List<Set<TrackDistance>>)
+
+        val mileOnly = setOf(TrackDistance.MILE)
+        val page0BPlus = Page(0, listOf(setOf(TrackSurface.DIRT)), listOf(setOf(TrackDistance.MILE)))
+        val page1Dist = Page(1, listOf(setOf(TrackSurface.TURF)), listOf(setOf(TrackDistance.LONG)))
+        val driftedEmpty = Page(99, emptyList(), emptyList())
+
+        // Case 1: Page 0 = FALLBACK_B_PLUS, Page 1 = FALLBACK_DISTANCE.
+        // Scroll-back from Page 1 lands on a drifted empty page on swipe 1, then fails twice.
+        // Must swipe back down to recover Page 1 instead of returning the drifted NONE page.
+        var current = page0BPlus
+        var downCount = 0
+        var upCount = 0
+        val res1 =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = current,
+                hasEnterableRows = { it.surfaces.isNotEmpty() },
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Turf",
+                        allowOffSurfaceFallback = { true },
+                        rowDistances = p.distances,
+                        preferredDistances = mileOnly,
+                        allowDistanceFallback = true,
+                    )
+                },
+                scrollDown = { from ->
+                    downCount++
+                    when (from.id) {
+                        0 -> {
+                            current = page1Dist
+                            current
+                        }
+                        99 -> {
+                            current = page1Dist
+                            current
+                        }
+                        else -> from
+                    }
+                },
+                scrollUp = {
+                    upCount++
+                    if (upCount == 1) {
+                        current = driftedEmpty
+                        current
+                    } else {
+                        null
+                    }
+                },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(1, res1.page.id, "Must scroll back down from drifted empty page to usable Page 1")
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_DISTANCE, res1.tier)
+        assertEquals(3, upCount, "1 drifted swipe + 2 failed swipes before exiting scroll-up")
+        assertEquals(3, downCount, "1 initial scroll-down + 1 bottom check + 1 recovery scroll-down")
+
+        // Case 2: Page 0 = FALLBACK_B_PLUS, Page 1 = FALLBACK_DISTANCE, Page 2 = NONE (empty).
+        // Scroll-up passes Page 1 (usable), then drifts past it onto driftedEmpty and runs out of swipes.
+        // Must swipe back down to recover Page 1.
+        val page2Empty = Page(2, emptyList(), emptyList())
+        var stage = 0
+        var upCalls2 = 0
+        var downCalls2 = 0
+        val res2 =
+            Racing.searchStandardRacingPagesForSurface(
+                initialPage = page0BPlus,
+                hasEnterableRows = { it.surfaces.isNotEmpty() },
+                evaluateTier = { p ->
+                    Racing.classifyStandardRacingSurfacePage(
+                        rowSurfaces = p.surfaces,
+                        surfacePreference = "Turf",
+                        allowOffSurfaceFallback = { true },
+                        rowDistances = p.distances,
+                        preferredDistances = mileOnly,
+                        allowDistanceFallback = true,
+                    )
+                },
+                scrollDown = { from ->
+                    downCalls2++
+                    when (from.id) {
+                        0 -> page1Dist
+                        1 -> page2Empty
+                        99 -> page1Dist
+                        else -> from
+                    }
+                },
+                scrollUp = {
+                    upCalls2++
+                    when (stage++) {
+                        0 -> page1Dist
+                        1 -> driftedEmpty
+                        else -> null
+                    }
+                },
+                samePage = { a, b -> a.id == b.id },
+            )
+        assertEquals(1, res2.page.id, "Must recover intermediate usable Page 1 after overshooting onto drifted empty page")
+        assertEquals(Racing.StandardRacingSurfaceTier.FALLBACK_DISTANCE, res2.tier)
+        assertEquals(3, downCalls2, "2 initial down swipes + 1 recovery down swipe")
+        assertEquals(4, upCalls2, "1 up to Page 1 + 1 drifted up + 2 failed up swipes")
+    }
+
+    @Test
     @DisplayName("standard racing preferred-terrain filter preserves B+ off-surface graded-goal race over preferred-surface non-goal race")
     fun standardRacingSurfaceFilterPreservesOffSurfaceGoalGradeRace() {
         // Row 0 is a Turf G1 (meets goal), Row 1 is a Dirt OP (does not meet goal).
