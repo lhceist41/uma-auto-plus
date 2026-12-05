@@ -191,6 +191,9 @@ import java.util.Locale
 internal fun parseDeckTypeCounts(raws: List<String>): IntArray? {
     val digits = raws.map { raw -> raw.lastOrNull { it.isDigit() }?.digitToIntOrNull() }
     if (digits.all { it == null }) return null
+    // A non-blank badge read without a digit (e.g. "x" or "X") means a badge was present but its
+    // digit failed OCR; treat the row as unread rather than silently reporting 0 for that stat.
+    if (raws.indices.any { digits[it] == null && raws[it].isNotBlank() }) return null
     return IntArray(raws.size) { (digits[it] ?: 0).coerceIn(0, 6) }
 }
 

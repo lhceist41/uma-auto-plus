@@ -29,6 +29,15 @@ class DeckTypeCountsTest {
         assertArrayEquals(intArrayOf(4, 0, 1, 0, 1), parseDeckTypeCounts(listOf("x4", "", "x1", "", "x1")))
         assertArrayEquals(intArrayOf(1, 0, 0, 0, 5), parseDeckTypeCounts(listOf("11", "", "", "", "x5")))
         assertArrayEquals(intArrayOf(6, 0, 0, 0, 0), parseDeckTypeCounts(listOf("x7", "", "", "", "")))
+        assertArrayEquals(intArrayOf(2, 0, 1, 0, 2), parseDeckTypeCounts(listOf("x2", " ", "x1", "", "x2")))
+    }
+
+    @Test
+    @DisplayName("a non-blank badge read without a digit (such as X or x) is unread (null), never 0")
+    fun digitlessBadgeTextIsUnreadNotZero() {
+        assertNull(parseDeckTypeCounts(listOf("X", "", "X", "", "x2")))
+        assertNull(parseDeckTypeCounts(listOf("x2", "x", "", "", "x2")))
+        assertNull(parseDeckTypeCounts(listOf("x3", "", "xx", "", "x1")))
     }
 
     @Test
