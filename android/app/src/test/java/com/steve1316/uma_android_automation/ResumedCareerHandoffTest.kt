@@ -130,7 +130,7 @@ class ResumedCareerHandoffTest {
         @Test
         fun `a between-run Resume counts as a career left in the slot`() {
             assertTrue(betweenRuns.contains("if (navResult.careerResumed) previousRunLeftCareer = true"))
-            assertTrue(betweenRuns.contains("queueHaltCareerInFlight = navigationLeftCareer(!careerFinished || navResult.careerResumed, navResult)"))
+            assertTrue(betweenRuns.contains("queueHaltCareerInFlight = navigationLeftCareer(careerInSlot || navResult.careerResumed, navResult)"))
         }
     }
 

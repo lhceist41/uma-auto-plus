@@ -2,6 +2,7 @@ package com.steve1316.uma_android_automation
 
 import com.steve1316.uma_android_automation.StartModule.Companion.PostCareerAction
 import com.steve1316.uma_android_automation.StartModule.Companion.ResumePlan
+import com.steve1316.uma_android_automation.bot.TaskResult
 import com.steve1316.uma_android_automation.bot.TaskResultCode
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -203,7 +204,7 @@ class RunRetryAndResumeTest {
         @Test
         fun `no navigation claims an unfinished career is finished`() {
             assertFalse(startModule.contains("previousCareerComplete = true"))
-            assertTrue(loop.contains("navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished, careerInFlight = !careerFinished)"))
+            assertTrue(loop.contains("navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished, careerInFlight = careerInSlot)"))
         }
 
         @Test
@@ -289,8 +290,35 @@ class RunRetryAndResumeTest {
 
         @Test
         fun `a halt after an unfinished career says the career is still in the slot`() {
-            assertEquals(1, Regex("queueHaltCareerInFlight = !careerFinished").findAll(loop).count(), "the missing-snapshot halt")
-            assertTrue(loop.contains("queueHaltCareerInFlight = navigationLeftCareer(!careerFinished || navResult.careerResumed, navResult)"), "the navigation halt")
+            assertEquals(1, Regex("queueHaltCareerInFlight = careerInSlot").findAll(loop).count(), "the missing-snapshot halt")
+            assertTrue(loop.contains("queueHaltCareerInFlight = navigationLeftCareer(careerInSlot || navResult.careerResumed, navResult)"), "the navigation halt")
+        }
+
+        @Test
+        fun `pre-start error halt and continue paths read careerStarted instead of assuming a career in flight`() {
+            val preStartError = TaskResult.Error(TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION, "pre-start crash", careerStarted = false)
+            val midCareerError = TaskResult.Error(TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION, "mid-career crash", careerStarted = true)
+            val complete = TaskResult.Success(TaskResultCode.TASK_RESULT_COMPLETE, "done")
+            val skipped = TaskResult.Success(TaskResultCode.TASK_RESULT_SKIPPED_BY_QUEUE, "skipped")
+
+            assertFalse(StartModule.runLeftCareerInFlight(preStartError, enteredWithCareerInFlight = false), "fresh pre-start error leaves no career in flight")
+            assertTrue(StartModule.runLeftCareerInFlight(preStartError, enteredWithCareerInFlight = true), "re-entered run error still has the earlier career in flight")
+            assertTrue(StartModule.runLeftCareerInFlight(midCareerError, enteredWithCareerInFlight = false), "mid-career error leaves the started career in flight")
+            assertFalse(StartModule.runLeftCareerInFlight(complete, enteredWithCareerInFlight = true), "completed career clears the slot")
+            assertTrue(StartModule.runLeftCareerInFlight(skipped, enteredWithCareerInFlight = false), "mid-run skip keeps the career in flight")
+
+            // Halt path (stopOnError and gameLoadingStalled): must use runLeftCareerInFlight, never bare true.
+            val loadingBranch = loop.substringAfter("if (gameLoadingStalled) {").substringBefore("if (stopOnError) {")
+            assertTrue(loadingBranch.contains("queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, runCareerInFlight)"), "gameLoadingStalled must read careerStarted via runLeftCareerInFlight")
+            val stopOnErrorBranch = loop.substringAfter("if (stopOnError) {").substringBefore("} else {")
+            assertTrue(stopOnErrorBranch.contains("queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, runCareerInFlight)"), "stopOnError halt must read careerStarted via runLeftCareerInFlight")
+            assertFalse(stopOnErrorBranch.contains("queueHaltCareerInFlight = true"))
+
+            // Continue path (stopOnError = false -> LAUNCH_NEXT): previousRunLeftCareer and between-run nav use careerInSlot.
+            val launchNext = loop.substringAfter("if (postCareerAction == PostCareerAction.LAUNCH_NEXT) {")
+            assertTrue(launchNext.contains("val careerInSlot = runLeftCareerInFlight(effectiveResult, runCareerInFlight)"))
+            assertTrue(launchNext.contains("previousRunLeftCareer = careerInSlot"))
+            assertTrue(launchNext.contains("navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished, careerInFlight = careerInSlot)"))
         }
 
         @Test

@@ -158,7 +158,7 @@ class PhoneLaunchStopsTest {
             }
             assertTrue(
                 source("StartModule.kt").contains(
-                    "queueHaltCareerInFlight = navigationLeftCareer(!careerFinished || navResult.careerResumed, navResult)",
+                    "queueHaltCareerInFlight = navigationLeftCareer(careerInSlot || navResult.careerResumed, navResult)",
                 ),
             )
         }

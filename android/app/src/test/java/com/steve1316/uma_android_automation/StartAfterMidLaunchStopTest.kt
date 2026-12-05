@@ -177,7 +177,7 @@ class StartAfterMidLaunchStopTest {
         @Test
         fun `both launch-failure halts read the failed screen before claiming a career`() {
             assertTrue(startModule.contains("queueHaltCareerInFlight = navigationLeftCareer(resumeReEntersCareer || navResult.careerResumed, navResult)"), "cold start")
-            assertTrue(startModule.contains("queueHaltCareerInFlight = navigationLeftCareer(!careerFinished || navResult.careerResumed, navResult)"), "between runs")
+            assertTrue(startModule.contains("queueHaltCareerInFlight = navigationLeftCareer(careerInSlot || navResult.careerResumed, navResult)"), "between runs")
             assertFalse(startModule.contains("queueHaltCareerInFlight = resumeReEntersCareer || navResult.careerResumed\n"))
         }
     }

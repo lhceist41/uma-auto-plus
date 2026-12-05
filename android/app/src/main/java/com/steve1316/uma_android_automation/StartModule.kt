@@ -690,6 +690,19 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         fun retryCareerInFlight(runReEntersCareer: Boolean, firstAttemptCareerStarted: Boolean): Boolean =
             runReEntersCareer || firstAttemptCareerStarted
 
+        /**
+         * True when an ended run leaves an unfinished career in the game's slot.
+         * A finished career clears the slot; a non-error unfinished exit (such as a mid-run skip)
+         * assumes the slot is occupied; an error leaves a career in the slot only when the run
+         * entered with one in flight or actually started a career before failing.
+         */
+        fun runLeftCareerInFlight(result: TaskResult, enteredWithCareerInFlight: Boolean): Boolean =
+            when {
+                result.code == TaskResultCode.TASK_RESULT_COMPLETE -> false
+                result is TaskResult.Error -> enteredWithCareerInFlight || result.careerStarted
+                else -> true
+            }
+
         /** Judged from the run's own result: an earlier errored or skipped run is not counted as completed. */
         fun finishesLastCareer(runIndex: Int, totalRuns: Int, resultCode: TaskResultCode): Boolean =
             runIndex == totalRuns && resultCode == TaskResultCode.TASK_RESULT_COMPLETE
@@ -3174,7 +3187,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 ledger.reasonKey = "GAME_LOADING_STALLED"
                                 queueHaltResultCode = effectiveResult.code.name
                                 queueHaltRun = i
-                                queueHaltCareerInFlight = i > startFromRun || coldStartConfirmedCareer
+                                queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, runCareerInFlight)
                                 break
                             }
                             if (stopOnError) {
@@ -3183,7 +3196,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 ledger.haltEnd = SessionEnd.STOP_ON_ERROR
                                 queueHaltResultCode = effectiveResult.code.name
                                 queueHaltRun = i
-                                queueHaltCareerInFlight = true
+                                queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, runCareerInFlight)
                                 break
                             } else {
                                 if (enableRunQueue) {
@@ -3274,9 +3287,10 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             saveQueueState(context, active = true, currentRun = i, totalRuns = totalRuns, phase = PHASE_LAUNCHING, completedRuns = completedRuns)
                             ledger.phase = StartModule.PHASE_LAUNCHING
                         }
+                        val careerInSlot = runLeftCareerInFlight(effectiveResult, runCareerInFlight)
                         ledger.completedRuns = completedRuns
                         QueueLedger.refreshOpenSession(context, ledger.sessionId, ledger.openJson())
-                        previousRunLeftCareer = !careerFinished
+                        previousRunLeftCareer = careerInSlot
 
                         // The player's stop after this career: run i finished and the resume record
                         // above already points Start at run i+1, so finish the career-end steps (as
@@ -3326,7 +3340,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             ledger.haltEnd = SessionEnd.NEXT_SNAPSHOT_MISSING
                             queueHaltResultCode = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name
                             queueHaltRun = i
-                            queueHaltCareerInFlight = !careerFinished
+                            queueHaltCareerInFlight = careerInSlot
                             break
                         }
 
@@ -3353,7 +3367,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             // screen routes to the campaign and navigation reports success without
                             // having launched anything. An unfinished one must not be claimed
                             // finished; the next run carries on with it.
-                            val navResult = navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished, careerInFlight = !careerFinished)
+                            val navResult = navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished, careerInFlight = careerInSlot)
                             attachCareerEndSparks(ledger, i, runCareerEndSeq)
                             if (navResult.careerResumed) previousRunLeftCareer = true
                             nextRunCareerLaunched = navResult.success && navResult.careerLaunched
@@ -3386,7 +3400,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                     ledger.reasonScreen = reportableNavigationScreen(navResult.lastDetectedState)
                                     queueHaltResultCode = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name
                                     queueHaltRun = i
-                                    queueHaltCareerInFlight = navigationLeftCareer(!careerFinished || navResult.careerResumed, navResult)
+                                    queueHaltCareerInFlight = navigationLeftCareer(careerInSlot || navResult.careerResumed, navResult)
                                 }
                                 break
                             }

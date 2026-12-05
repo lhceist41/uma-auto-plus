@@ -410,7 +410,7 @@ class BetweenRunRecoveryTest {
             assertTrue(startModule.contains("val reEnter = saved.phase == PHASE_CAREER\n                        resumeReEntersCareer = reEnter"))
             assertEquals(1, count(startModule, "resumeReEntersCareer = reEnter"))
             assertTrue(startModule.indexOf("var resumeReEntersCareer = false") in 0 until startModule.indexOf("resumeReEntersCareer = reEnter"))
-            assertTrue(startModule.contains("val navResult = navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished, careerInFlight = !careerFinished)"))
+            assertTrue(startModule.contains("val navResult = navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished, careerInFlight = careerInSlot)"))
             val passOn = "previousCareerComplete = previousCareerComplete, coldStartOnHome = coldStartOnHome, careerInFlight = careerInFlight)"
             assertTrue(startModule.contains("navigator.navigate(reuseLastLaunchSetup, finalizeToHome, $passOn"))
         }
