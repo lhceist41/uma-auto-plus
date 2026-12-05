@@ -2304,4 +2304,58 @@ class TrainingScoringTest {
         assertTrue(body.contains("shouldForceFinaleWitTraining(game.scenario, campaign.date.day, trainWitDuringFinale)"))
         assertFalse(body.contains("campaign.date.day == 75"), "handleTraining must not hardcode turn 75 as the final turn")
     }
+
+    @Test
+    @DisplayName("finale stat-cap buffer is scenario-aware for Grandmasters single turn-78 finale")
+    fun testGrandmastersScenarioAwareFinaleStatBuffer() {
+        // Non-GM scenarios retain the 3-race (turns 73, 74, 75) x 15 buffer.
+        assertEquals(3, getRemainingFinaleRaces(72, "URA Finale"))
+        assertEquals(2, getRemainingFinaleRaces(73, "URA Finale"))
+        assertEquals(1, getRemainingFinaleRaces(74, "URA Finale"))
+        assertEquals(0, getRemainingFinaleRaces(75, "URA Finale"))
+        assertEquals(45, getFinaleStatBonus(72, "URA Finale"))
+        assertEquals(0, getFinaleStatBonus(75, "URA Finale"))
+
+        // Grandmasters has 1 finale race on turn 78 (+20 all stats): buffer stays active through turn 77.
+        for (day in listOf(1, 70, 72, 73, 75, 76, 77)) {
+            assertEquals(1, getRemainingFinaleRaces(day, GrandmastersScenario.KEY), "GM day $day has 1 finale race left")
+            assertEquals(20, getFinaleStatBonus(day, GrandmastersScenario.KEY), "GM day $day reserves +20 for the finale")
+        }
+        assertEquals(0, getRemainingFinaleRaces(78, GrandmastersScenario.KEY))
+        assertEquals(0, getFinaleStatBonus(78, GrandmastersScenario.KEY))
+
+        // Behavior inside calculateRawTrainingScore with disableTrainingOnMaxedStat = true:
+        // GM Speed cap is 1500, so effectiveStatCap = 1500 - 100 - 20 = 1380 on turns <= 77.
+        val speedTraining =
+            TrainingOption(
+                name = StatName.SPEED,
+                statGains = mapOf(StatName.SPEED to 25),
+                failureChance = 0,
+                relationshipBars = arrayListOf(),
+                numRainbow = 0,
+            )
+        // Turn 76 at Speed 1385: under GM (+20 buffer -> effective cap 1380) it stops (score 0);
+        // under URA 3-race logic (0 buffer at turn 76 -> effective cap 1400) it would still score > 0.
+        val gmTurn76 =
+            createDefaultConfig(
+                trainingOptions = listOf(speedTraining),
+                currentStats = mapOf(StatName.SPEED to 1385, StatName.STAMINA to 600, StatName.POWER to 600, StatName.GUTS to 500, StatName.WIT to 500),
+                currentDate = GameDate(76),
+                scenario = GrandmastersScenario.KEY,
+                disableTrainingOnMaxedStat = true,
+            )
+        assertEquals(0.0, calculateRawTrainingScore(gmTurn76, speedTraining), "GM turn 76 must keep the +20 finale buffer active")
+
+        // Turn 70 at Speed 1350 (+25 -> potential 1375): under GM (+20 buffer -> effective cap 1380) it still trains (score > 0);
+        // under the old 3-race +45 buffer (effective cap 1355) potential 1375 prematurely capped out.
+        val gmTurn70 =
+            createDefaultConfig(
+                trainingOptions = listOf(speedTraining),
+                currentStats = mapOf(StatName.SPEED to 1350, StatName.STAMINA to 600, StatName.POWER to 600, StatName.GUTS to 500, StatName.WIT to 500),
+                currentDate = GameDate(70),
+                scenario = GrandmastersScenario.KEY,
+                disableTrainingOnMaxedStat = true,
+            )
+        assertTrue(calculateRawTrainingScore(gmTurn70, speedTraining) > 0.0, "GM turn 70 must not over-reserve 3 URA finale races")
+    }
 }

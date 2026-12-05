@@ -770,29 +770,44 @@ class Training(private val game: Game, private val campaign: Campaign) {
         /** Stats gained per finale race win, per stat. Slightly above the actual +10 to account for misc event/card gains. */
         private const val FINALE_RACE_STAT_BONUS = 15
 
+        /** Stats gained per stat on winning the single Grandmasters finale race on turn 78. */
+        private const val GRANDMASTERS_FINALE_RACE_STAT_BONUS = 20
+
         /** Bonding-phase tiebreaker: Wit costs no energy and Guts the most, so on an equal bond score prefer Wit. Held below 0.5, the smallest gap between distinct bar sums, so it can only break a tie. */
         private const val BONDING_ENERGY_TIEBREAK = 0.2
 
         /**
-         * Calculate the number of remaining finale races based on the current turn.
+         * Calculate the number of remaining finale races based on the current turn and scenario.
          *
-         * Finale races occur on turns 73, 74, and 75. Before the finale (turn <= 72), all 3 races remain.
+         * Standard finale races occur on turns 73, 74, and 75 (3 races before turn 73).
+         * Grandmasters has 5 training turns (73-77) followed by a single finale race on turn 78.
          *
-         * @param currentDay The current turn number (1-75).
-         * @return The number of remaining finale races (0-3).
+         * @param currentDay The current turn number.
+         * @param scenario The active scenario name (defaults to standard 3-race finale).
+         * @return The number of remaining finale races.
          */
-        fun getRemainingFinaleRaces(currentDay: Int): Int {
+        fun getRemainingFinaleRaces(currentDay: Int, scenario: String = ""): Int {
+            if (GrandmastersScenario.matches(scenario)) {
+                return if (currentDay <= 77) 1 else 0
+            }
             return (75 - maxOf(currentDay, 72)).coerceAtLeast(0)
         }
 
         /**
          * Calculate the expected total stat bonus from remaining finale race wins.
          *
-         * @param currentDay The current turn number (1-75).
+         * @param currentDay The current turn number.
+         * @param scenario The active scenario name (defaults to standard 3-race finale).
          * @return The expected stat gain per stat from remaining finale races.
          */
-        fun getFinaleStatBonus(currentDay: Int): Int {
-            return getRemainingFinaleRaces(currentDay) * FINALE_RACE_STAT_BONUS
+        fun getFinaleStatBonus(currentDay: Int, scenario: String = ""): Int {
+            val perRaceBonus =
+                if (GrandmastersScenario.matches(scenario)) {
+                    GRANDMASTERS_FINALE_RACE_STAT_BONUS
+                } else {
+                    FINALE_RACE_STAT_BONUS
+                }
+            return getRemainingFinaleRaces(currentDay, scenario) * perRaceBonus
         }
 
         /**
@@ -1413,7 +1428,7 @@ class Training(private val game: Game, private val campaign: Campaign) {
             val currentStat: Int = config.currentStats.getOrDefault(training.name, 0)
             val potentialStat: Int = currentStat + training.statGains.getOrElse(training.name) { 0 }
             val statCap = getCurrentStatCap(training.name, config)
-            val finaleBonus = getFinaleStatBonus(config.currentDate.day)
+            val finaleBonus = getFinaleStatBonus(config.currentDate.day, config.scenario)
             val effectiveStatCap = statCap - 100 - finaleBonus
 
             // Skip stats at the absolute cap, allowing SPARK_CAP_HEADROOM above the base cap: a truly capped stat shows +0 gains
@@ -3313,7 +3328,7 @@ class Training(private val game: Game, private val campaign: Campaign) {
                 val currentStat = campaign.trainee.stats.asMap()[trainingSelected] ?: 0
                 val potentialStat = currentStat + (training.statGains[trainingSelected] ?: 0)
                 val statCap = getCurrentStatCap(trainingSelected)
-                val finaleBonus = getFinaleStatBonus(campaign.date.day)
+                val finaleBonus = getFinaleStatBonus(campaign.date.day, game.scenario)
                 val effectiveStatCap = statCap - 100 - finaleBonus
 
                 if ((currentStat >= effectiveStatCap || potentialStat >= effectiveStatCap) && trainingSelected !in statsTrainedOverBuffer) {
