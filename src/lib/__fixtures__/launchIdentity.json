@@ -1,7 +1,12 @@
 {
     "note": "Golden vectors shared by launchIdentityVectors.test.ts (JS) and LaunchIdentityHashTest.kt (Kotlin), including the queue identity a saved queue resume record carries. Generated from src/lib/launchConfig.ts; both implementations must reproduce every hash.",
     "categories": ["general", "training", "trainingEvent", "skills", "racing", "runQueue"],
-    "excludedKeys": ["general.settingsRevision", "racing.racingPlanData"],
+    "excludedKeys": [
+        "general.settingsRevision",
+        "racing.racingPlanData",
+        "general.appliedRotationSupportDeckIndex",
+        "general.appliedRotationPreferredBorrowName"
+    ],
     "stableHash": [
         {
             "name": "empty string",

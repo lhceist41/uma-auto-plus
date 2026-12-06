@@ -96,7 +96,13 @@ object LaunchIdentityGate {
     val HASHED_CATEGORIES = setOf("general", "training", "trainingEvent", "skills", "racing", "runQueue")
 
     /** Rows inside those categories left out of the hash. Must equal LAUNCH_IDENTITY_EXCLUDED_KEYS in src/lib/launchConfig.ts. */
-    val EXCLUDED_KEYS = setOf("general.settingsRevision", "racing.racingPlanData")
+    val EXCLUDED_KEYS =
+        setOf(
+            "general.settingsRevision",
+            "racing.racingPlanData",
+            "general.appliedRotationSupportDeckIndex",
+            "general.appliedRotationPreferredBorrowName",
+        )
 
     /**
      * 32-bit FNV-1a over UTF-16 code units, 8 lowercase hex digits: stableHash in src/lib/launchConfig.ts. Kotlin Char

@@ -38,9 +38,18 @@ export const LAUNCH_CRITICAL_CATEGORIES: string[] = ["general", "training", "tra
  * Keys inside launch-critical categories that are still excluded from the identity:
  * - `general.settingsRevision` is the revision itself (carried separately, not hashed);
  * - `racing.racingPlanData` is the picker's large derived dataset, not run configuration
- *   (the actual plan is `racing.racingPlan`, which IS covered).
+ *   (the actual plan is `racing.racingPlan`, which IS covered);
+ * - `general.appliedRotationSupportDeckIndex` and `general.appliedRotationPreferredBorrowName`
+ *   are Kotlin runtime mirrors synced from `runQueue.traineeRotation` (which IS covered under
+ *   `runQueue`), so a stale mirror left from an earlier rotation queue must never drift a
+ *   non-rotation queue's resume identity.
  */
-export const LAUNCH_IDENTITY_EXCLUDED_KEYS: string[] = ["general.settingsRevision", "racing.racingPlanData"]
+export const LAUNCH_IDENTITY_EXCLUDED_KEYS: string[] = [
+    "general.settingsRevision",
+    "racing.racingPlanData",
+    "general.appliedRotationSupportDeckIndex",
+    "general.appliedRotationPreferredBorrowName",
+]
 
 /** The row that carries the preset-apply revision (see [bumpSettingsRevision]). */
 export const SETTINGS_REVISION_FIELD = { category: "general", key: "settingsRevision" }

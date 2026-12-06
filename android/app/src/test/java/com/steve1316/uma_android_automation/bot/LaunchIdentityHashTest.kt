@@ -127,7 +127,16 @@ class LaunchIdentityHashTest {
             assertNotEquals(LaunchIdentityGate.identityHash(baseRows), LaunchIdentityGate.identityHash(deckRows))
             assertNotEquals(LaunchIdentityGate.queueIdentity(baseRows, rotation = true), LaunchIdentityGate.queueIdentity(deckRows, rotation = true))
             val appliedDeckRows = baseRows + ("general.appliedRotationSupportDeckIndex" to "4")
-            assertNotEquals(LaunchIdentityGate.identityHash(baseRows), LaunchIdentityGate.identityHash(appliedDeckRows))
+            assertEquals(
+                LaunchIdentityGate.identityHash(baseRows),
+                LaunchIdentityGate.identityHash(appliedDeckRows),
+                "stale runtime deck mirror must not alter launch hash",
+            )
+            assertEquals(
+                LaunchIdentityGate.queueIdentity(baseRows, rotation = false),
+                LaunchIdentityGate.queueIdentity(appliedDeckRows, rotation = false),
+                "stale runtime deck mirror from an earlier rotation queue must not refuse non-rotation resume",
+            )
         }
 
         @Test
@@ -144,7 +153,61 @@ class LaunchIdentityHashTest {
             assertNotEquals(LaunchIdentityGate.identityHash(baseRows), LaunchIdentityGate.identityHash(borrowRows))
             assertNotEquals(LaunchIdentityGate.queueIdentity(baseRows, rotation = true), LaunchIdentityGate.queueIdentity(borrowRows, rotation = true))
             val appliedBorrowRows = baseRows + ("general.appliedRotationPreferredBorrowName" to "Progenitors and Guides")
-            assertNotEquals(LaunchIdentityGate.identityHash(baseRows), LaunchIdentityGate.identityHash(appliedBorrowRows))
+            assertEquals(
+                LaunchIdentityGate.identityHash(baseRows),
+                LaunchIdentityGate.identityHash(appliedBorrowRows),
+                "stale runtime borrow mirror must not alter launch hash",
+            )
+            assertEquals(
+                LaunchIdentityGate.queueIdentity(baseRows, rotation = false),
+                LaunchIdentityGate.queueIdentity(appliedBorrowRows, rotation = false),
+                "stale runtime borrow mirror from an earlier rotation queue must not refuse non-rotation resume",
+            )
+        }
+
+        @Test
+        fun `overlay start after editing a rotation slot deck or borrow does not drift back to the stale snapshot`() {
+            // Stale rot0_general snapshot still holds old deck=2 and old borrow="Old Card";
+            // applyRotationForRun wrote new deck=5 and borrow="Light Hello" from live traineeRotation JSON.
+            val staleSnapshot =
+                listOf(
+                    Triple("general", "scenario", "Grandmasters"),
+                    Triple("general", "appliedRotationSupportDeckIndex", "2"),
+                    Triple("general", "appliedRotationPreferredBorrowName", "Old Card"),
+                )
+            val liveAfterEdit =
+                mapOf(
+                    "general.scenario" to "Grandmasters",
+                    "general.appliedRotationSupportDeckIndex" to "5",
+                    "general.appliedRotationPreferredBorrowName" to "Light Hello",
+                )
+            assertEquals(
+                emptyList<String>(),
+                com.steve1316.uma_android_automation.StartModule.rotationSlotDrift(staleSnapshot, liveAfterEdit),
+                "edited slot deck and borrow must not trigger snapshot drift back to stale rot0_general rows",
+            )
+
+            // Even when another setting genuinely drifts, applyRotationSnapshot skips ROTATION_LIVE_MIRROR_KEYS.
+            val liveWithOtherDrift = liveAfterEdit + ("general.scenario" to "URA Finale")
+            assertEquals(
+                listOf("general.scenario"),
+                com.steve1316.uma_android_automation.StartModule.rotationSlotDrift(staleSnapshot, liveWithOtherDrift),
+            )
+            var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+            var startSrc: String? = null
+            repeat(8) {
+                val f = File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/StartModule.kt")
+                if (f.isFile) startSrc = f.readText().replace("\r\n", "\n")
+                dir = dir?.parentFile
+            }
+            val applySnapshotFn =
+                requireNotNull(startSrc)
+                    .substringAfter("fun applyRotationSnapshot(")
+                    .substringBefore("internal val ROTATION_LIVE_MIRROR_KEYS")
+            assertTrue(
+                applySnapshotFn.contains("if (category == \"debug\" || \"\$category.\$key\" in ROTATION_LIVE_MIRROR_KEYS) continue"),
+                "applyRotationSnapshot must skip ROTATION_LIVE_MIRROR_KEYS so stale snapshots never overwrite live edits",
+            )
         }
 
         private fun compareCodePoints(a: String, b: String): Int {

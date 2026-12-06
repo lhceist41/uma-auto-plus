@@ -511,9 +511,11 @@ describe("Start-barrier source guards", () => {
         expect(queueIdentity(rowsFromSettingsObject(withDeck), true)).not.toBe(queueIdentity(rowsFromSettingsObject(base), true))
         expect(queueIdentity(rowsFromSettingsObject(withDeck), true)).not.toBe(queueIdentity(rowsFromSettingsObject(withOtherDeck), true))
 
+        // Stale runtime mirror does not alter launch hash or non-rotation queue identity.
         const withApplied = JSON.parse(JSON.stringify(base))
         withApplied.general.appliedRotationSupportDeckIndex = 4
-        expect(launchConfigIdentity(withApplied).hash).not.toBe(launchConfigIdentity(base).hash)
+        expect(launchConfigIdentity(withApplied).hash).toBe(launchConfigIdentity(base).hash)
+        expect(queueIdentity(rowsFromSettingsObject(withApplied), false)).toBe(queueIdentity(rowsFromSettingsObject(base), false))
     })
 
     it("per-rotation preferred borrow changes both the launch-config hash and the rotation queue identity", () => {
@@ -531,8 +533,10 @@ describe("Start-barrier source guards", () => {
         expect(queueIdentity(rowsFromSettingsObject(withBorrow), true)).not.toBe(queueIdentity(rowsFromSettingsObject(base), true))
         expect(queueIdentity(rowsFromSettingsObject(withBorrow), true)).not.toBe(queueIdentity(rowsFromSettingsObject(withOtherBorrow), true))
 
+        // Stale runtime mirror does not alter launch hash or non-rotation queue identity.
         const withApplied = JSON.parse(JSON.stringify(base))
         withApplied.general.appliedRotationPreferredBorrowName = "Light Hello"
-        expect(launchConfigIdentity(withApplied).hash).not.toBe(launchConfigIdentity(base).hash)
+        expect(launchConfigIdentity(withApplied).hash).toBe(launchConfigIdentity(base).hash)
+        expect(queueIdentity(rowsFromSettingsObject(withApplied), false)).toBe(queueIdentity(rowsFromSettingsObject(base), false))
     })
 })

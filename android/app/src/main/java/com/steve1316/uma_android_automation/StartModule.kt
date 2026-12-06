@@ -994,11 +994,11 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     db.beginTransaction()
                     try {
                         for ((category, key, value) in rows) {
-                            // Device-level categories must never ride a per-trainee snapshot: stale
-                            // debug rows silently reverted the user's Debug Mode toggle (and OCR
-                            // tuning) at every run start while the UI kept showing it enabled.
-                            // Skipped on apply as well as build so old snapshots stay harmless.
-                            if (category == "debug") continue
+                            // Device-level categories and live rotation-override mirrors must never
+                            // ride a per-trainee snapshot: stale debug rows reverted Debug Mode, and
+                            // stale appliedRotation* rows reverted an overlay-started slot deck or
+                            // borrow edit back to the pre-edit snapshot.
+                            if (category == "debug" || "$category.$key" in ROTATION_LIVE_MIRROR_KEYS) continue
                             db.execSQL(
                                 "INSERT OR REPLACE INTO settings (category, key, value) VALUES (?, ?, ?)",
                                 arrayOf(category, key, value),
@@ -1017,9 +1017,27 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             }
         }
 
-        /** `category.key` of every snapshot row whose live value differs or is missing. `debug` rows never ride a snapshot. */
+        /**
+         * Live mirrors written directly from `runQueue.traineeRotation` JSON by [applyRotationForRun]
+         * and [resyncRotationOntoCareer]. Excluded from snapshot drift and snapshot apply so an
+         * overlay start after editing a slot's deck or borrow never reverts run 1 to a stale
+         * `rot{i}_general` row.
+         */
+        internal val ROTATION_LIVE_MIRROR_KEYS =
+            setOf(
+                "general.appliedRotationSupportDeckIndex",
+                "general.appliedRotationPreferredBorrowName",
+            )
+
+        /** `category.key` of every snapshot row whose live value differs or is missing. `debug` and live rotation mirrors never ride a snapshot. */
         internal fun rotationSlotDrift(slotRows: List<Triple<String, String, String>>, live: Map<String, String>): List<String> =
-            slotRows.filter { (category, key, value) -> category != "debug" && live["$category.$key"] != value }.map { "${it.first}.${it.second}" }.sorted()
+            slotRows
+                .filter { (category, key, value) ->
+                    category != "debug" &&
+                        "$category.$key" !in ROTATION_LIVE_MIRROR_KEYS &&
+                        live["$category.$key"] != value
+                }.map { "${it.first}.${it.second}" }
+                .sorted()
 
         /**
          * Re-applies slot [index] when the live settings drifted from it since the switch. The app saves its whole in-memory config when it
