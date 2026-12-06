@@ -367,9 +367,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
     /**
      * Tracks a skip-locked race for the game-side playback hang where Skip disappears after being
      * pressed and no race control returns. Requires Skip to have been seen and pressed at least
-     * once plus either a visible Photo overlay or a frozen frame grid across the stall window, so a
-     * normal first-time race with a long intro or moving live animation is never restarted. Fires
-     * at most once per race.
+     * once plus a pixel-still frame grid across the stall window (even if the playback overlay
+     * exposes the Photo button), so a normal first-time race with a long intro or moving live
+     * animation is never restarted. Fires at most once per race.
      */
     internal class SkipLockedRaceStallTracker(
         private val stallThresholdMs: Long = SKIP_LOCKED_STALL_MS,
@@ -455,7 +455,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             isEligibleForStallProbe() &&
                 !restartTriggered &&
                 nowMs - lastControlMs >= stallThresholdMs &&
-                (photoSeenSinceLastControl || isSceneStill(nowMs))
+                isSceneStill(nowMs)
 
         fun markRestartTriggered() {
             restartTriggered = true

@@ -192,7 +192,7 @@ class RaceEntryRobustnessTest {
     @DisplayName("skip-locked race stall detector")
     inner class SkipLockedStall {
         @Test
-        fun `restarts at most once when a skip-locked race stalls with Photo visible after Skip`() {
+        fun `restarts at most once when a skip-locked race stalls on a still scene and never on a playing race even with Photo visible`() {
             val tracker = Racing.SkipLockedRaceStallTracker()
             tracker.onRaceStart(nowMs = 1_000L, restartAlreadyUsedForRace = false)
             tracker.onSkipLockedDetected(nowMs = 2_000L)
@@ -202,16 +202,29 @@ class RaceEntryRobustnessTest {
             assertFalse(tracker.shouldProbePhoto(nowMs = 19_000L))
             assertFalse(tracker.shouldRestartNow(nowMs = 19_000L))
 
-            // At 20s: Photo probe activates; Photo visible does not restart before 30s.
+            // At 20s: Photo probe activates; Photo alone WITHOUT a still scene must NOT restart
+            // even past 30s (covers normal long 3000m-3200m first-time races where tapping reveals Photo).
             assertTrue(tracker.shouldProbePhoto(nowMs = 20_000L))
             assertTrue(Racing.isRacePhotoOverlayText("Photo"))
             assertTrue(Racing.isRacePhotoOverlayText("  PHOTO  "))
             assertFalse(Racing.isRacePhotoOverlayText("Camera 1  Off"))
             tracker.onPhotoVisible()
-            assertFalse(tracker.shouldRestartNow(nowMs = 34_999L))
+            tracker.recordNoControlFrame(IntArray(16) { 20 }, nowMs = 20_000L)
+            tracker.recordNoControlFrame(IntArray(16) { 75 }, nowMs = 25_000L)
+            tracker.recordNoControlFrame(IntArray(16) { 130 }, nowMs = 30_000L)
+            tracker.recordNoControlFrame(IntArray(16) { 190 }, nowMs = 35_000L)
+            assertFalse(tracker.shouldRestartNow(nowMs = 35_000L), "moving race with Photo visible must never restart")
+            tracker.recordNoControlFrame(IntArray(16) { 40 }, nowMs = 60_000L)
+            assertFalse(tracker.shouldRestartNow(nowMs = 60_000L), "still playing at 60s with Photo visible must never restart")
 
-            // At 35s (30s after Skip): triggers closing restart.
-            assertTrue(tracker.shouldRestartNow(nowMs = 35_000L))
+            // Once the frame freezes on a still scene across the stillness window (>=3 captures, >=8s),
+            // restart triggers once and stays capped.
+            val frozenGrid = IntArray(16) { 12 }
+            tracker.recordNoControlFrame(frozenGrid, nowMs = 65_000L)
+            tracker.recordNoControlFrame(frozenGrid, nowMs = 69_000L)
+            assertFalse(tracker.shouldRestartNow(nowMs = 72_999L), "must wait for full stillness window")
+            tracker.recordNoControlFrame(frozenGrid, nowMs = 73_000L)
+            assertTrue(tracker.shouldRestartNow(nowMs = 73_000L), "frozen scene past 30s must trigger restart")
             tracker.markRestartTriggered()
             assertFalse(tracker.shouldRestartNow(nowMs = 90_000L), "must restart at most once per race")
 
@@ -220,41 +233,57 @@ class RaceEntryRobustnessTest {
             tracker.onSkipLockedDetected(nowMs = 101_000L)
             tracker.onSkipPressed(nowMs = 102_000L)
             tracker.onPhotoVisible()
+            tracker.recordNoControlFrame(frozenGrid, nowMs = 110_000L)
+            tracker.recordNoControlFrame(frozenGrid, nowMs = 115_000L)
+            tracker.recordNoControlFrame(frozenGrid, nowMs = 120_000L)
             assertFalse(tracker.shouldRestartNow(nowMs = 200_000L))
         }
 
         @Test
         fun `never restarts a normal first-time race with a long intro or moving live race`() {
-            // Negative control 1: long intro before Skip ever appears (skipPresses == 0).
+            val stillGrid = IntArray(16) { 30 }
+
+            // Negative control 1: long intro before Skip ever appears (skipPresses == 0), even if still.
             val intro = Racing.SkipLockedRaceStallTracker()
             intro.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
             intro.onSkipLockedDetected(nowMs = 1_000L)
             intro.onPhotoVisible()
+            intro.recordNoControlFrame(stillGrid, nowMs = 10_000L)
+            intro.recordNoControlFrame(stillGrid, nowMs = 15_000L)
+            intro.recordNoControlFrame(stillGrid, nowMs = 20_000L)
             assertFalse(intro.shouldRestartNow(nowMs = 120_000L), "long intro before Skip must never trigger stall restart")
 
-            // Negative control 2: moving live race after 1 Skip (no Photo, frames changing).
+            // Negative control 2: moving live race after 1 Skip (with or without Photo).
             val live = Racing.SkipLockedRaceStallTracker()
             live.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
             live.onSkipLockedDetected(nowMs = 1_000L)
             live.onSkipPressed(nowMs = 3_000L)
+            live.onPhotoVisible()
             live.recordNoControlFrame(IntArray(16) { 20 }, nowMs = 10_000L)
             live.recordNoControlFrame(IntArray(16) { 80 }, nowMs = 20_000L)
             live.recordNoControlFrame(IntArray(16) { 140 }, nowMs = 35_000L)
-            assertFalse(live.shouldRestartNow(nowMs = 40_000L), "moving live race without Photo must never trigger stall restart")
+            live.recordNoControlFrame(IntArray(16) { 200 }, nowMs = 50_000L)
+            assertFalse(live.shouldRestartNow(nowMs = 55_000L), "moving live race must never trigger stall restart")
 
-            // Negative control 3: unlocked race (skipLocked == false).
+            // Negative control 3: unlocked race (skipLocked == false, single Skip).
             val unlocked = Racing.SkipLockedRaceStallTracker()
             unlocked.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
             unlocked.onSkipPressed(nowMs = 2_000L)
             unlocked.onPhotoVisible()
+            unlocked.recordNoControlFrame(stillGrid, nowMs = 10_000L)
+            unlocked.recordNoControlFrame(stillGrid, nowMs = 15_000L)
+            unlocked.recordNoControlFrame(stillGrid, nowMs = 20_000L)
             assertFalse(unlocked.shouldRestartNow(nowMs = 60_000L), "unlocked race must never trigger skip-locked stall restart")
 
-            // Negative control 4: own-UI hold pauses the stall clock.
+            // Negative control 4: own-UI hold pauses both the stall clock and stillness window.
             val held = Racing.SkipLockedRaceStallTracker()
             held.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
             held.onSkipLockedDetected(nowMs = 1_000L)
             held.onSkipPressed(nowMs = 5_000L)
             held.onPhotoVisible()
+            held.recordNoControlFrame(stillGrid, nowMs = 10_000L)
+            held.recordNoControlFrame(stillGrid, nowMs = 15_000L)
+            held.recordNoControlFrame(stillGrid, nowMs = 20_000L)
             held.onOwnUiHold(25_000L)
             assertFalse(held.shouldRestartNow(nowMs = 40_000L), "time held for own UI must not count toward stall window")
             assertTrue(held.shouldRestartNow(nowMs = 60_000L))
@@ -366,6 +395,31 @@ class RaceEntryRobustnessTest {
             finishedSkipTracker.recordNoControlFrame(stillGrid, nowMs = 25_000L)
             assertFalse(finishedSkipTracker.shouldRestartNow(nowMs = 39_000L), "must wait full 30s after final Skip")
             assertTrue(finishedSkipTracker.shouldRestartNow(nowMs = 40_000L), "must trigger closing restart after 30s on still post-Skip scene")
+
+            // Pin both real stuck Grandmasters turn-78 dark cutscene captures byte-for-byte:
+            // both must classify as letterboxed and register as a still scene that triggers the stall restart.
+            // Mask the bot's own rotating floating stop button at (596, 4, 56) just as Game.frozenFrameGridOf does at runtime.
+            val floatingStopButton = Triple(596, 4, 56)
+            val realGrids =
+                listOf("gm_turn78_dark_cutscene_stuck", "gm_turn78_dark_cutscene_now").map { name ->
+                    val stream = requireNotNull(javaClass.getResourceAsStream("/fixtures/racestall/$name.png")) { "missing $name.png" }
+                    val png = stream.use { FixturePng.read(it) }
+                    assertTrue(
+                        Racing.isLetterboxedRaceScene(SparkPixelSampler { x, y -> png.getRGB(x, y) }, png.width, png.height),
+                        "real stuck frame $name must classify as letterboxed",
+                    )
+                    frozenFrameGrid(png.width, png.height, floatingStopButton, 0) { x, y -> png.getRGB(x, y) }
+                }
+            assertTrue(framesStill(realGrids[0], realGrids[1]), "both real stuck frames must compare still on the frozen-frame grid")
+            val realStuckTracker = Racing.SkipLockedRaceStallTracker()
+            realStuckTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            realStuckTracker.onSkipLockedDetected(nowMs = 1_000L)
+            realStuckTracker.onSkipPressed(nowMs = 5_000L)
+            realStuckTracker.recordNoControlFrame(realGrids[0], nowMs = 15_000L)
+            realStuckTracker.recordNoControlFrame(realGrids[1], nowMs = 25_000L)
+            realStuckTracker.recordNoControlFrame(realGrids[1], nowMs = 35_000L)
+            assertTrue(realStuckTracker.isSceneStill(nowMs = 35_000L), "real stuck frame pair must satisfy stillness check")
+            assertTrue(realStuckTracker.shouldRestartNow(nowMs = 35_000L), "real stuck frame pair must trigger stall restart at 30s")
         }
     }
 
