@@ -91,6 +91,17 @@ object DialogUtils {
         )
 
     /**
+     * Fixed confidence bar for the Home screen's dialog-banner guard so lowering
+     * `debug.templateMatchConfidence` (0.5-1.0) never lets legacy `dialog_title_gradient_1`
+     * (~0.74-0.77 on real Home frames) fire a false dialog hit and block launches.
+     */
+    internal const val HOME_DIALOG_BANNER_CONFIDENCE: Double = 0.8
+
+    /** Mirrors [CustomImageUtils.match]: a positive [customConfidence] overrides the player's slider. */
+    internal fun effectiveBannerConfidence(playerConfidence: Double, customConfidence: Double = 0.0): Double =
+        if (customConfidence > 0.0) customConfidence else playerConfidence
+
+    /**
      * Check if any dialog is currently displayed on the screen.
      *
      * Restricts the search to [Region.topHalf] since title-gradient banners always render in the
@@ -101,12 +112,27 @@ object DialogUtils {
      *   sourceBitmap is null; retrying a fixed bitmap would re-check identical pixels).
      * @param sourceBitmap Optional pre-captured screen bitmap. When provided, all template
      *   checks share it instead of taking a fresh screenshot per template.
+     * @param customConfidence Optional fixed confidence threshold (> 0.0 overrides the player's
+     *   `debug.templateMatchConfidence` slider).
      * @return True if a dialog was detected, false otherwise.
      */
-    fun check(imageUtils: CustomImageUtils, tries: Int = 1, sourceBitmap: Bitmap? = null): Boolean {
+    @JvmOverloads
+    fun check(
+        imageUtils: CustomImageUtils,
+        tries: Int = 1,
+        sourceBitmap: Bitmap? = null,
+        customConfidence: Double = 0.0,
+    ): Boolean {
         if (sourceBitmap != null) {
             for (template in titleGradientTemplates) {
-                if (imageUtils.findImageWithBitmap(template, sourceBitmap, region = Region.topHalf, suppressError = true) != null) {
+                if (imageUtils.findImageWithBitmap(
+                        template,
+                        sourceBitmap,
+                        region = Region.topHalf,
+                        customConfidence = customConfidence,
+                        suppressError = true,
+                    ) != null
+                ) {
                     return true
                 }
             }
@@ -116,7 +142,7 @@ object DialogUtils {
         var loc: Point? = null
         for (template in titleGradientTemplates) {
             // Search for the dialog title gradient templates.
-            loc = imageUtils.findImage(template, region = Region.topHalf, tries = tries, suppressError = true).first
+            loc = imageUtils.findImage(template, region = Region.topHalf, tries = tries, confidence = customConfidence, suppressError = true).first
             if (loc != null) {
                 break
             }

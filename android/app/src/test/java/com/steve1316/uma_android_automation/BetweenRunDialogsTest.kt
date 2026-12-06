@@ -615,13 +615,32 @@ class BetweenRunDialogsTest {
                 ),
             )
 
+            // Home dialog guard uses a fixed confidence bar (0.8) independent of the player's
+            // templateMatchConfidence slider (0.5-1.0), so legacy dialog_title_gradient_1 (~0.74-0.77
+            // on real Home frames) never blocks Home even at slider 0.5.
+            assertEquals(0.8, DialogUtils.HOME_DIALOG_BANNER_CONFIDENCE)
+            for (slider in listOf(0.5, 0.65, 0.75, 0.8, 0.9)) {
+                val bar = DialogUtils.effectiveBannerConfidence(slider, DialogUtils.HOME_DIALOG_BANNER_CONFIDENCE)
+                assertEquals(0.8, bar, "Home dialog guard must stay fixed at 0.8 regardless of slider=$slider")
+                assertFalse(0.77 >= bar, "Home frame scoring 0.77 on dialog_title_gradient_1 must not trigger dialog guard at slider=$slider")
+                assertTrue(0.85 >= bar, "real dialog banner scoring 0.85 must still trigger dialog guard at slider=$slider")
+            }
+            val dialogSrc = source("$main/components/Dialog.kt")
+            val checkFn = dialogSrc.substringAfter("fun check(").substringBefore("fun titleFromPixels(")
+            assertTrue(checkFn.contains("customConfidence = customConfidence"), "DialogUtils.check must forward customConfidence to findImageWithBitmap")
+            assertTrue(checkFn.contains("confidence = customConfidence"), "DialogUtils.check must forward customConfidence to findImage")
+            assertTrue(
+                navigator.contains("private fun hasDialogBannerForHomeGuard(bitmap: Bitmap): Boolean =\n        DialogUtils.check(iu, sourceBitmap = bitmap, customConfidence = DialogUtils.HOME_DIALOG_BANNER_CONFIDENCE)"),
+                "hasDialogBannerForHomeGuard must pass DialogUtils.HOME_DIALOG_BANNER_CONFIDENCE",
+            )
+
             // Wiring: primary ButtonCareerHome, last-resort ButtonMenuBarHomeSelected, deepHomeProbe,
             // and handleHomeScreen all yield to dialog banners and title screens before tapping Home.
             assertTrue(detect.contains("ButtonCareerHome.check(iu, sourceBitmap = bitmap) &&\n            isUsableHomeScreen("))
-            assertTrue(detect.contains("ButtonMenuBarHomeSelected.check(iu, sourceBitmap = bitmap) &&\n            !DialogUtils.check(iu, sourceBitmap = bitmap) &&\n            !isTitleScreen(bitmap)"))
+            assertTrue(detect.contains("ButtonMenuBarHomeSelected.check(iu, sourceBitmap = bitmap) &&\n            !hasDialogBannerForHomeGuard(bitmap) &&\n            !isTitleScreen(bitmap)"))
             val deepProbe = detect.substringAfter("if (deepHomeProbe) {")
             assertTrue(
-                deepProbe.indexOf("if (!DialogUtils.check(iu, sourceBitmap = bitmap) && !isTitleScreen(bitmap))") in 0 until deepProbe.indexOf("ButtonCareerHomeText.check("),
+                deepProbe.indexOf("if (!hasDialogBannerForHomeGuard(bitmap) && !isTitleScreen(bitmap))") in 0 until deepProbe.indexOf("ButtonCareerHomeText.check("),
                 "deepHomeProbe must guard against dialog banners and title screens before matching Home",
             )
             val homeHandler = body(navigator, "private fun handleHomeScreen(")

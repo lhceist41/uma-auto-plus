@@ -2163,7 +2163,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         if (ButtonCareerHome.check(iu, sourceBitmap = bitmap) &&
             isUsableHomeScreen(
                 careerButtonMatched = true,
-                dialogBannerUp = DialogUtils.check(iu, sourceBitmap = bitmap),
+                dialogBannerUp = hasDialogBannerForHomeGuard(bitmap),
                 titleScreenShown = isTitleScreen(bitmap),
                 umaOutingBannerShown = LabelUmaOutingBanner.check(iu, sourceBitmap = bitmap),
             )
@@ -2549,7 +2549,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         // on many screens, but if nothing else matched we're likely on the home screen
         // with the CAREER button obscured by decorative banners.
         if (ButtonMenuBarHomeSelected.check(iu, sourceBitmap = bitmap) &&
-            !DialogUtils.check(iu, sourceBitmap = bitmap) &&
+            !hasDialogBannerForHomeGuard(bitmap) &&
             !isTitleScreen(bitmap)
         ) {
             return LaunchScreenState.HOME_SCREEN
@@ -2577,7 +2577,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         }
 
         if (deepHomeProbe) {
-            if (!DialogUtils.check(iu, sourceBitmap = bitmap) && !isTitleScreen(bitmap)) {
+            if (!hasDialogBannerForHomeGuard(bitmap) && !isTitleScreen(bitmap)) {
                 if (ButtonCareerHomeText.check(iu, sourceBitmap = bitmap)) {
                     MessageLog.i(TAG, "[NAV] Deep home probe: CAREER text-crop matched after every other screen check missed -> HOME_SCREEN.")
                     return LaunchScreenState.HOME_SCREEN
@@ -2591,6 +2591,14 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
 
         return LaunchScreenState.UNKNOWN
     }
+
+    /**
+     * Checks for a modal dialog banner covering Home using a fixed confidence bar independent of
+     * the player's `debug.templateMatchConfidence` slider (0.5-1.0), so lowered confidence never
+     * lets legacy `dialog_title_gradient_1` (~0.74-0.77 on real Home frames) block Home launches.
+     */
+    private fun hasDialogBannerForHomeGuard(bitmap: Bitmap): Boolean =
+        DialogUtils.check(iu, sourceBitmap = bitmap, customConfidence = DialogUtils.HOME_DIALOG_BANNER_CONFIDENCE)
 
     /** The persistent Skip pill's state on [bitmap]; Off is the template or the pill's colours ([skipOffPillByColour]). */
     private fun readSkipPill(bitmap: Bitmap): PersistentSkipState =
@@ -5747,7 +5755,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         val bitmap = iu.getSourceBitmap()
         if (!isUsableHomeScreen(
                 careerButtonMatched = true,
-                dialogBannerUp = DialogUtils.check(iu, sourceBitmap = bitmap),
+                dialogBannerUp = hasDialogBannerForHomeGuard(bitmap),
                 titleScreenShown = isTitleScreen(bitmap),
                 umaOutingBannerShown = LabelUmaOutingBanner.check(iu, sourceBitmap = bitmap),
             )
