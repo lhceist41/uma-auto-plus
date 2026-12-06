@@ -491,10 +491,26 @@ class RunRetryAndResumeTest {
                 "failure before Start Career after Support Deck restart must halt with run 1 pending",
             )
 
-            // Wiring: StartModule uses isPositiveCareerSignalState in the non-Home branch, never unconditional true.
-            assertTrue(
-                startModule.contains("CareerLaunchNavigator.isPositiveCareerSignalState("),
-                "cold-start non-Home branch must require a positive career signal",
+            // Wiring: StartModule's non-Home cold-start branch assigns coldStartConfirmedCareer strictly
+            // from isPositiveCareerSignalState(...) with no unconditional `true ||` bypass.
+            val nonHomeBranch =
+                startModule
+                    .substringAfter("} else if (coldStartNavigator != null) {")
+                    .substringBefore("}")
+            val nonHomeCode =
+                nonHomeBranch
+                    .lines()
+                    .map { it.substringBefore("//").trim() }
+                    .filter { it.isNotEmpty() }
+                    .joinToString(" ")
+                    .replace(Regex("""\s+"""), " ")
+                    .replace("( ", "(")
+                    .replace(", )", ")")
+                    .replace(" )", ")")
+            assertEquals(
+                "coldStartConfirmedCareer = CareerLaunchNavigator.isPositiveCareerSignalState(coldStartNavigator.lastHomeProbeState, coldStartNavigator.lastHomeProbeQuickModeDialog)",
+                nonHomeCode,
+                "cold-start non-Home branch must assign coldStartConfirmedCareer strictly from isPositiveCareerSignalState",
             )
             assertTrue(
                 startModule.contains("coldStartConfirmedCareer = navResult.careerLaunched || navResult.careerResumed"),

@@ -328,6 +328,21 @@ class RaceEntryRobustnessTest {
             assertEquals(540.0 to 960.0, Racing.raceFallbackTapPoint(isLetterboxed = true, width = 1080, height = 1920))
             assertEquals(350.0 to 450.0, Racing.raceFallbackTapPoint(isLetterboxed = false, width = 1080, height = 1920))
 
+            // Non-black bottom band (v=40 > 18) with black top band (v=0) and brighter middle (v=120 > 40 + 4)
+            // must be rejected by the bottom-bar threshold, not only by middle-vs-bar contrast.
+            val dimBottomBandSampler =
+                SparkPixelSampler { _, y ->
+                    when {
+                        y < 700 -> 0xFF000000.toInt()
+                        y <= 1200 -> 0xFF787878.toInt()
+                        else -> 0xFF282828.toInt()
+                    }
+                }
+            assertFalse(
+                Racing.isLetterboxedRaceScene(dimBottomBandSampler, 1080, 1920),
+                "a dim non-black bottom band (v=40) must reject letterboxing even when middle is brighter",
+            )
+
             // Dim letterboxed post-race scene matching the real stuck Grandmasters finale frames
             // (pure-black bars at 0, dim figures in the middle picture band with max channel 2..15).
             val dimStuckLetterbox =
