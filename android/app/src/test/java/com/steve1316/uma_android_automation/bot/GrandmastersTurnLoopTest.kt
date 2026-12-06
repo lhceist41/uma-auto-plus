@@ -12,6 +12,7 @@ import com.steve1316.uma_android_automation.bot.campaigns.parsePendingSpecialRac
 import com.steve1316.uma_android_automation.bot.campaigns.parsePendingSpecialRaceState
 import com.steve1316.uma_android_automation.bot.campaigns.resolveSpecialRaceFlagAfterExit
 import com.steve1316.uma_android_automation.bot.campaigns.restoreSpecialRaceFlagOnInit
+import com.steve1316.uma_android_automation.bot.campaigns.specialRaceTraineeToken
 import com.steve1316.uma_android_automation.components.ButtonRecreation
 import com.steve1316.uma_android_automation.components.ButtonRecreationGrandmasters
 import com.steve1316.uma_android_automation.components.DialogInterface
@@ -1054,13 +1055,153 @@ class GrandmastersTurnLoopTest {
             assertEquals(0, launchRetries)
 
             // Wiring: handleStandaloneRace seeds racing.retriesThisRace from restoredSpecialRaceRetries,
-            // and handleScenarioTryAgain persists updated retriesThisRace immediately.
+            // init restores racing.retriesThisRace immediately before any dialog can run,
+            // and handleScenarioTryAgain persists updated retriesThisRace and keeps preserveRetries armed.
             val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText().replace("\r\n", "\n")
+            val initBlock = gmSrc.substringAfter("init {").substringBefore("private fun setPendingSpecialRace")
+            assertTrue(
+                initBlock.contains("if (restoredInSpecial && restoredSpecialRaceRetries > 0) {\n            racing.retriesThisRace = maxOf(racing.retriesThisRace, restoredSpecialRaceRetries)\n            racing.resetForSpecialRace(preserveRetries = true)\n        }"),
+                "init must restore racing.retriesThisRace and preserveRetries immediately before tryHandleAllDialogs can run on an open Try Again dialog",
+            )
             val standalone = gmSrc.substringAfter("override fun handleStandaloneRace(): Boolean").substringBefore("private fun maybeAbsorbWisdomOnRaceDay")
             assertTrue(standalone.contains("if (restoredSpecialRaceRetries > racing.retriesThisRace)"))
             assertTrue(standalone.contains("racing.retriesThisRace = restoredSpecialRaceRetries"))
             val tryAgainBlock = gmSrc.substringAfter("override fun handleScenarioTryAgain(").substringBefore("companion object")
             assertTrue(tryAgainBlock.contains("setPendingSpecialRace(true, retriesUsed = it)"))
+            assertTrue(tryAgainBlock.contains("racing.resetForSpecialRace(preserveRetries = true)"))
+        }
+
+        @Test
+        fun `outfit preset, base preset, and no-preset tokens match across both restart and same-process queue retry`() {
+            val t0 = 3_000_000L
+
+            // 1. Outfit preset: appliedPresetTrainee has "[Peak Blue] Biwa Hayahide", OCR trainee.name has "Biwa_Hayahide".
+            val outfitWriteToken = specialRaceTraineeToken("[Peak Blue] Biwa Hayahide", "", ocrTraineeName = "Biwa_Hayahide")
+            val outfitInitToken = specialRaceTraineeToken("[Peak Blue] Biwa Hayahide", "", ocrTraineeName = "")
+            assertEquals("Biwa_Hayahide", outfitWriteToken)
+            assertEquals(outfitWriteToken, outfitInitToken)
+            val outfitPersisted = encodePendingSpecialRace(active = true, nowMs = t0, retriesUsed = 1, trainee = outfitWriteToken)
+            // After process restart (in-memory cleared, persisted only):
+            val (outfitRestartFlag, outfitRestartPending, outfitRestartRetries) =
+                applySpecialRaceStateOnInit(
+                    careerInFlight = true,
+                    careerLaunched = false,
+                    inMemoryPending = false,
+                    inMemoryRetries = 0,
+                    inMemoryTrainee = "",
+                    persistedRaw = outfitPersisted,
+                    currentTrainee = outfitInitToken,
+                    nowMs = t0 + 30_000L,
+                )
+            assertTrue(outfitRestartFlag, "outfit preset special race must survive restart")
+            assertTrue(outfitRestartPending)
+            assertEquals(1, outfitRestartRetries)
+            // Same-process queue retry (in-memory carries token even without persisted row):
+            val (outfitRetryFlag, _, outfitRetryRetries) =
+                applySpecialRaceStateOnInit(
+                    careerInFlight = true,
+                    careerLaunched = false,
+                    inMemoryPending = true,
+                    inMemoryRetries = 1,
+                    inMemoryTrainee = outfitWriteToken,
+                    persistedRaw = null,
+                    currentTrainee = outfitInitToken,
+                    nowMs = t0 + 30_000L,
+                )
+            assertTrue(outfitRetryFlag, "outfit preset special race must survive same-process queue retry")
+            assertEquals(1, outfitRetryRetries)
+            // Legacy saved "[Peak_Blue]_Biwa_Hayahide" token also matches normalized init token:
+            val (legacyOutfitFlag, _, legacyOutfitRetries) =
+                applySpecialRaceStateOnInit(
+                    careerInFlight = true,
+                    careerLaunched = false,
+                    inMemoryPending = true,
+                    inMemoryRetries = 1,
+                    inMemoryTrainee = "[Peak_Blue]_Biwa_Hayahide",
+                    persistedRaw = encodePendingSpecialRace(active = true, nowMs = t0, retriesUsed = 1, trainee = "[Peak_Blue]_Biwa_Hayahide"),
+                    currentTrainee = "[Peak Blue] Biwa Hayahide",
+                    nowMs = t0 + 30_000L,
+                )
+            assertTrue(legacyOutfitFlag)
+            assertEquals(1, legacyOutfitRetries)
+
+            // 2. Base-card preset:
+            val baseWrite = specialRaceTraineeToken("Biwa Hayahide", "", ocrTraineeName = "Biwa_Hayahide")
+            val baseInit = specialRaceTraineeToken("Biwa Hayahide", "", ocrTraineeName = "")
+            assertEquals(baseWrite, baseInit)
+            val (baseFlag, _, baseRetries) =
+                applySpecialRaceStateOnInit(
+                    careerInFlight = true,
+                    careerLaunched = false,
+                    inMemoryPending = true,
+                    inMemoryRetries = 1,
+                    inMemoryTrainee = baseWrite,
+                    persistedRaw = encodePendingSpecialRace(active = true, nowMs = t0, retriesUsed = 1, trainee = baseWrite),
+                    currentTrainee = baseInit,
+                    nowMs = t0 + 30_000L,
+                )
+            assertTrue(baseFlag)
+            assertEquals(1, baseRetries)
+
+            // 3. No preset with custom profile AND no preset with blank default profile:
+            val customWrite = specialRaceTraineeToken("", "GM_Runs", ocrTraineeName = "Biwa_Hayahide")
+            val customInit = specialRaceTraineeToken("", "GM_Runs", ocrTraineeName = "")
+            assertEquals("GM_Runs", customWrite)
+            assertEquals(customWrite, customInit)
+            val (customFlag, _, customRetries) =
+                applySpecialRaceStateOnInit(
+                    careerInFlight = true,
+                    careerLaunched = false,
+                    inMemoryPending = true,
+                    inMemoryRetries = 1,
+                    inMemoryTrainee = customWrite,
+                    persistedRaw = encodePendingSpecialRace(active = true, nowMs = t0, retriesUsed = 1, trainee = customWrite),
+                    currentTrainee = customInit,
+                    nowMs = t0 + 30_000L,
+                )
+            assertTrue(customFlag)
+            assertEquals(1, customRetries)
+
+            val noPresetWrite = specialRaceTraineeToken("", "", ocrTraineeName = "Biwa_Hayahide")
+            val noPresetInit = specialRaceTraineeToken("", "", ocrTraineeName = "")
+            assertEquals("Biwa_Hayahide", noPresetWrite)
+            assertEquals("", noPresetInit)
+            val (noPresetFlag, _, noPresetRetries) =
+                applySpecialRaceStateOnInit(
+                    careerInFlight = true,
+                    careerLaunched = false,
+                    inMemoryPending = true,
+                    inMemoryRetries = 1,
+                    inMemoryTrainee = noPresetWrite,
+                    persistedRaw = encodePendingSpecialRace(active = true, nowMs = t0, retriesUsed = 1, trainee = noPresetWrite),
+                    currentTrainee = noPresetInit,
+                    nowMs = t0 + 30_000L,
+                )
+            assertTrue(noPresetFlag)
+            assertEquals(1, noPresetRetries)
+
+            // 4. Restart directly onto an open Try Again dialog after 1 retry already spent:
+            // init restores retriesThisRace = 1 before tryHandleAllDialogs() runs, so Try Again declines.
+            assertEquals(
+                GrandmastersTryAgainAction.CANCEL_AND_CONTINUE,
+                decideGrandmastersTryAgain(
+                    isNonFatalScenarioRace = outfitRestartFlag,
+                    disableRaceRetries = false,
+                    enableFreeRaceRetry = true,
+                    freeRetryShown = true,
+                    alarmClockPolicySkipped = false,
+                    retriesThisRace = outfitRestartRetries,
+                    raceRetriesRemaining = 3,
+                    maxRetriesPerRace = 1,
+                ),
+                "restarting on an open Try Again dialog after 1 retry already spent must not allow a second retry",
+            )
+            // Both write and init sides in Grandmasters.kt must use specialRaceTraineeToken.
+            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText().replace("\r\n", "\n")
+            val writeFn = gmSrc.substringAfter("private fun currentSpecialRaceTraineeToken()").substringBefore("init {")
+            val initFn = gmSrc.substringAfter("init {").substringBefore("private fun setPendingSpecialRace")
+            assertTrue(writeFn.contains("specialRaceTraineeToken("), "write side must use specialRaceTraineeToken")
+            assertTrue(initFn.contains("specialRaceTraineeToken("), "init side must use specialRaceTraineeToken")
         }
 
         @Test

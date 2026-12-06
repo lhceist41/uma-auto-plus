@@ -1349,6 +1349,7 @@ class Game(
                     // finale progress snapshot and stall-restart budget on the real launch here.
                     runCatching { StartModule.setQueueStateValue(myContext, CAREER_PROGRESS_SETTING, "") }
                     runCatching { Racing.resetStallRestartBudget(myContext) }
+                    runCatching { Grandmasters.clearPendingSpecialRace(myContext) }
                 }
                 if (navResult.scenarioPicked && pickedScenarioMatchesRun(navResult.pickedScenario, scenario)) careerScenarioPicked = true
                 MessageLog.i(TAG, "[INFO] Auto-navigation complete. Bot is now on the training menu.")

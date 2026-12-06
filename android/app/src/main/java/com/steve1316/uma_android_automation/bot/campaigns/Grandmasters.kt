@@ -1,10 +1,12 @@
 package com.steve1316.uma_android_automation.bot.campaigns
 
+import android.content.Context
 import com.steve1316.automation_library.utils.MessageLog
 import com.steve1316.automation_library.utils.SettingsHelper
 import com.steve1316.uma_android_automation.MainActivity
 import com.steve1316.uma_android_automation.StartModule
 import com.steve1316.uma_android_automation.bot.Campaign
+import com.steve1316.uma_android_automation.bot.deOutfitTraineeName
 import com.steve1316.uma_android_automation.bot.DialogHandlerResult
 import com.steve1316.uma_android_automation.bot.Game
 import com.steve1316.uma_android_automation.bot.GrandmastersAbsorbDecision
@@ -51,19 +53,19 @@ class Grandmasters(game: Game) : Campaign(game) {
     private var restoredSpecialRaceRetries: Int = 0
 
     private fun currentSpecialRaceTraineeToken(): String =
-        trainee.name
-            .ifBlank { SettingsHelper.getStringSetting("general", "appliedPresetTrainee") }
-            .ifBlank { SettingsHelper.getStringSetting("misc", "currentProfileName") }
-            .trim()
-            .replace(" ", "_")
+        specialRaceTraineeToken(
+            appliedPresetTrainee = SettingsHelper.getStringSetting("general", "appliedPresetTrainee"),
+            currentProfileName = SettingsHelper.getStringSetting("misc", "currentProfileName"),
+            ocrTraineeName = trainee.name,
+        )
 
     init {
         val rawPersisted = StartModule.queueStateValue(game.myContext, SPECIAL_RACE_PENDING_KEY)
         val currentTrainee =
-            SettingsHelper.getStringSetting("general", "appliedPresetTrainee")
-                .ifBlank { SettingsHelper.getStringSetting("misc", "currentProfileName") }
-                .trim()
-                .replace(" ", "_")
+            specialRaceTraineeToken(
+                appliedPresetTrainee = SettingsHelper.getStringSetting("general", "appliedPresetTrainee"),
+                currentProfileName = SettingsHelper.getStringSetting("misc", "currentProfileName"),
+            )
         val (restoredInSpecial, pendingAfterInit, restoredRetries) =
             applySpecialRaceStateOnInit(
                 careerInFlight = game.careerInFlight,
@@ -77,6 +79,12 @@ class Grandmasters(game: Game) : Campaign(game) {
             )
         inSpecialRace = restoredInSpecial
         restoredSpecialRaceRetries = if (restoredInSpecial) restoredRetries else 0
+        // Apply restored retry count immediately in init before Campaign.process() can run
+        // tryHandleAllDialogs() on an already-open Try Again dialog after a restart.
+        if (restoredInSpecial && restoredSpecialRaceRetries > 0) {
+            racing.retriesThisRace = maxOf(racing.retriesThisRace, restoredSpecialRaceRetries)
+            racing.resetForSpecialRace(preserveRetries = true)
+        }
         // Never wipe pendingSpecialRace on a cold-start probe Game(careerInFlight = false,
         // careerLaunched = false) built by CareerLaunchNavigator.ensureInitialised() before the
         // run's own Game. Clear only on positive evidence (a newly launched career, main-screen
@@ -475,7 +483,10 @@ class Grandmasters(game: Game) : Campaign(game) {
                 getRetriesThisRace = { racing.retriesThisRace },
                 setRetriesThisRace = {
                     racing.retriesThisRace = it
-                    if (inSpecialRace) setPendingSpecialRace(true, retriesUsed = it)
+                    if (inSpecialRace) {
+                        setPendingSpecialRace(true, retriesUsed = it)
+                        racing.resetForSpecialRace(preserveRetries = true)
+                    }
                 },
                 tapFreeRetryOk = { dialog.ok(game.imageUtils) },
                 tapAlarmClockTryAgain = {
@@ -518,6 +529,14 @@ class Grandmasters(game: Game) : Campaign(game) {
 
         /** Grandmasters turns 73-77 are normal training turns with an Infirmary; only turn 78 (finale race day) skips it. */
         internal fun shouldSkipInjuryCheckForDay(day: Int): Boolean = day >= 78
+
+        /** Clears in-memory and persisted special-race state when a fresh career is launched after init. */
+        internal fun clearPendingSpecialRace(context: Context) {
+            pendingSpecialRace = false
+            pendingSpecialRaceRetries = 0
+            pendingSpecialRaceTrainee = ""
+            StartModule.setQueueStateValue(context, SPECIAL_RACE_PENDING_KEY, encodePendingSpecialRace(false, System.currentTimeMillis(), 0, ""))
+        }
     }
 }
 
@@ -566,6 +585,32 @@ internal fun encodePendingSpecialRace(
     if (active) "1:$nowMs:${retriesUsed.coerceAtLeast(0)}:${trainee.trim()}" else "0"
 
 /**
+ * Canonical trainee token for Grandmasters special-race state so write-time and `init`-time
+ * compute the same identity across outfit presets (`"[Peak Blue] Biwa Hayahide"`), base-card
+ * presets, and custom profiles.
+ */
+internal fun specialRaceTraineeToken(
+    appliedPresetTrainee: String,
+    currentProfileName: String,
+    ocrTraineeName: String = "",
+): String {
+    val raw =
+        appliedPresetTrainee
+            .ifBlank { currentProfileName }
+            .ifBlank { ocrTraineeName }
+            .trim()
+    if (raw.isEmpty()) return ""
+    return deOutfitTraineeName(raw.replace('_', ' ')).trim().replace(Regex("\\s+"), "_")
+}
+
+/** Normalizes any stored or incoming trainee token (including legacy `[Outfit]_Name` rows) for comparison. */
+private fun normalizeSpecialRaceTraineeToken(token: String): String {
+    val trimmed = token.trim()
+    if (trimmed.isEmpty()) return ""
+    return deOutfitTraineeName(trimmed.replace('_', ' ')).trim().replace(Regex("\\s+"), "_")
+}
+
+/**
  * Parses persisted `queueState` value for [Grandmasters.SPECIAL_RACE_PENDING_KEY]. Accepts both the
  * legacy `"1:<atMs>"` form and `"1:<atMs>:<retriesUsed>:<trainee>"`, expires after 24 hours, and
  * rejects a marker whose saved trainee differs from [currentTrainee] when both are non-blank.
@@ -580,8 +625,8 @@ internal fun parsePendingSpecialRaceState(
     val atMs = parts.getOrNull(1)?.toLongOrNull() ?: return SpecialRacePendingState(false, 0L, 0, "")
     if (nowMs - atMs !in 0..Grandmasters.SPECIAL_RACE_PENDING_MAX_AGE_MS) return SpecialRacePendingState(false, 0L, 0, "")
     val retries = parts.getOrNull(2)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-    val savedTrainee = parts.getOrNull(3)?.trim().orEmpty()
-    val normCurrent = currentTrainee.trim()
+    val savedTrainee = normalizeSpecialRaceTraineeToken(parts.getOrNull(3).orEmpty())
+    val normCurrent = normalizeSpecialRaceTraineeToken(currentTrainee)
     if (savedTrainee.isNotEmpty() && normCurrent.isNotEmpty() && savedTrainee != normCurrent) {
         return SpecialRacePendingState(false, 0L, 0, "")
     }
@@ -609,8 +654,8 @@ internal fun applySpecialRaceStateOnInit(
     nowMs: Long,
     inMemoryTrainee: String = "",
 ): Triple<Boolean, Boolean, Int> {
-    val normCurrent = currentTrainee.trim()
-    val normInMemory = inMemoryTrainee.trim()
+    val normCurrent = normalizeSpecialRaceTraineeToken(currentTrainee)
+    val normInMemory = normalizeSpecialRaceTraineeToken(inMemoryTrainee)
     val inMemoryMatches = inMemoryPending && (normInMemory.isEmpty() || normCurrent.isEmpty() || normInMemory == normCurrent)
     val persisted = parsePendingSpecialRaceState(persistedRaw, nowMs, normCurrent)
     val effectivePending = inMemoryMatches || persisted.active
