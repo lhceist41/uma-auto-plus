@@ -182,6 +182,10 @@ class GrandConcertScenarioTest {
                     GrandConcertHandoffReason.QUICK_MODE_UNCONFIGURED,
                     (action as QuickModeAction.HandOff).handoff.reason,
                 )
+                assertFalse(
+                    action.handoff.screenNote.orEmpty().contains("Grand Concert"),
+                    "Quick Mode applies to every scenario, so handoff wording must not name Grand Concert",
+                )
             }
         }
 

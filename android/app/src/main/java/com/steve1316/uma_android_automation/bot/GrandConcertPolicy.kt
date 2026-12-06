@@ -803,7 +803,7 @@ object QuickModePlanner {
                 ?: return QuickModeAction.HandOff(
                     GrandConcertHandoff(
                         GrandConcertHandoffReason.QUICK_MODE_UNCONFIGURED,
-                        "choose a Quick Mode option in UMA Auto+ before starting a Grand Concert career",
+                        "choose a Quick Mode option in UMA Auto+ before starting a career",
                     ),
                 )
         if (selectedIndex == null) {
