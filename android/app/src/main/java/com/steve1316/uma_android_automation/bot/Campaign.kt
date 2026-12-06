@@ -3712,8 +3712,8 @@ abstract class Campaign(game: Game) : Task(game) {
         updateEstimatedRank()
         trainee.logInfo()
 
-        if (date.dayObserved) {
-            runCatching { Racing.clearStallRestartBudgetIfTurnAdvanced(game.myContext, date.day) }
+        Racing.exactObservedTurnForStallBudget(date.dayObserved, date.lastUpdateDayExact, date.day)?.let { exactTurn ->
+            runCatching { Racing.clearStallRestartBudgetIfTurnAdvanced(game.myContext, exactTurn) }
         }
 
         setFastSkipIfOff("main screen")

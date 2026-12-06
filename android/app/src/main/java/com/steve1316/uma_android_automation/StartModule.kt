@@ -798,6 +798,26 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             val reportCareerInFlight: Boolean = false,
         )
 
+        /**
+         * Formats the queue halt reason when a duplicate career-end resolver fails navigation,
+         * distinguishing a prior career that was never finalized (`careerInFlight == true`) from
+         * a relaunch failure after finalization already cleared the slot (`careerInFlight == false`).
+         */
+        internal fun duplicateFinalizeHaltReason(
+            runIndex: Int,
+            reasonKey: String,
+            careerInFlight: Boolean,
+            detail: String,
+        ): String =
+            when {
+                reasonKey == "CAREER_NOT_FINISHED" ->
+                    "run $runIndex could not finish the prior credited career: $detail"
+                careerInFlight ->
+                    "run $runIndex could not finalize the prior credited career: $detail"
+                else ->
+                    "run $runIndex could not launch after finalizing the prior credited career: $detail"
+            }
+
         /** Marks the recorded `careerEndKey` row credited to [creditedRun] when `completedRuns` increments. */
         internal fun markPersistedCareerEndCredited(
             context: Context,
@@ -2656,10 +2676,16 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     reportCareerInFlight = leftCareer,
                 )
             }
+            val failureText =
+                if (leftCareer) {
+                    "Could not finish prior credited career before run $runIndex: ${navResult.failureReason}"
+                } else {
+                    "Could not launch run $runIndex after finishing the prior credited career: ${navResult.failureReason}"
+                }
             return DuplicateCareerEndResolution(
                 TaskResult.Error(
                     code = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED,
-                    message = "Could not finish prior credited career before run $runIndex: ${navResult.failureReason}",
+                    message = failureText,
                     reasonKey = navResult.reasonKey.ifEmpty { "STUCK_ON_SCREEN" },
                     reasonTrainee = navResult.reasonTrainee,
                     reasonOutfit = navResult.reasonOutfit,
@@ -3588,13 +3614,13 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
 
                     if (enableRunQueue && unplayable == null && dupExitKind == DuplicateExitKind.FINALIZE_FAILED && effectiveResult is TaskResult.Error) {
                         val navError = effectiveResult
-                        MessageLog.e(TAG, "[QUEUE] Run $i could not finalize the prior credited career: ${navError.message}. Halting queue with run $i still pending.")
+                        val haltReason = duplicateFinalizeHaltReason(i, navError.reasonKey, dupReportCareerInFlight, navError.message)
+                        MessageLog.e(TAG, "[QUEUE] ${haltReason.replaceFirstChar { it.uppercaseChar() }}. Halting queue with run $i still pending.")
+                        queueHaltReason = haltReason
                         if (navError.reasonKey == "CAREER_NOT_FINISHED") {
-                            queueHaltReason = "run $i could not finish the prior credited career: ${navError.message}"
                             ledger.haltEnd = SessionEnd.RUN_HALTED
                             ledger.reasonKey = "CAREER_NOT_FINISHED"
                         } else {
-                            queueHaltReason = "run $i could not finalize the prior credited career: ${navError.message}"
                             ledger.haltEnd = SessionEnd.LAUNCH_FAILED_BEFORE_RUN
                             ledger.reasonKey = navError.reasonKey.ifEmpty { "STUCK_ON_SCREEN" }
                         }

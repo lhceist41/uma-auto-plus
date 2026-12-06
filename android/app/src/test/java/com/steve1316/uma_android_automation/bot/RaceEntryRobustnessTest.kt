@@ -4,6 +4,7 @@ import com.steve1316.uma_android_automation.utils.FixturePng
 import com.steve1316.uma_android_automation.utils.SparkPixelSampler
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
@@ -312,7 +313,14 @@ class RaceEntryRobustnessTest {
             val campaignInit = campaignSrc.substringAfter("init {").substringBefore("/**")
             assertTrue(campaignInit.contains("if (game.careerLaunched)"), "Campaign.init must reset stall budget only on freshly launched careers")
             assertTrue(campaignInit.contains("Racing.resetStallRestartBudget(game.myContext)"))
-            assertTrue(campaignSrc.contains("Racing.clearStallRestartBudgetIfTurnAdvanced(game.myContext, date.day)"))
+            assertTrue(campaignSrc.contains("Racing.exactObservedTurnForStallBudget(date.dayObserved, date.lastUpdateDayExact, date.day)"))
+            assertTrue(campaignSrc.contains("Racing.clearStallRestartBudgetIfTurnAdvanced(game.myContext, exactTurn)"))
+            assertTrue(racing.contains("clearStallRestartBudgetAfterCompletedRace(game.myContext, currentQueueRun, game.scenario, currentTurnObserved)"))
+
+            // Inexact turn reads (such as Grandmasters default day 73 on unreadable remaining turns) count as null.
+            assertEquals(74, Racing.exactObservedTurnForStallBudget(dayObserved = true, lastUpdateDayExact = true, day = 74))
+            assertNull(Racing.exactObservedTurnForStallBudget(dayObserved = true, lastUpdateDayExact = false, day = 73))
+            assertNull(Racing.exactObservedTurnForStallBudget(dayObserved = false, lastUpdateDayExact = true, day = 73))
 
             // Companion budget enforces once per race turn across Try Again, Racing rebuilds, same-run retries,
             // and process death, while resetting cleanly for the next launched single run or queue run.
@@ -337,6 +345,12 @@ class RaceEntryRobustnessTest {
                 afterProcessDeath.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turnObserved = null, persistedRaw = encoded, nowMs = t0 + 30_000L),
                 "persisted stall restart must also cap direct race-screen resume before date banner OCR",
             )
+            // Inexact main-screen read (mapped to null) must NOT prematurely clear an exact turn-48 cap.
+            assertEquals(
+                Racing.Companion.StallRestartTurnBudget.TurnAdvanceAction.UNCHANGED,
+                afterProcessDeath.reconcileMainScreenTurn(null, persistedRaw = encoded, nowMs = t0 + 32_000L).first,
+            )
+            assertTrue(afterProcessDeath.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turnObserved = 48, persistedRaw = encoded, nowMs = t0 + 33_000L))
             // Expired persisted record (>24h) must not block a fresh session.
             val expiredBudget = Racing.Companion.StallRestartTurnBudget()
             assertFalse(
@@ -353,6 +367,38 @@ class RaceEntryRobustnessTest {
             assertFalse(afterProcessDeath.clearIfTurnAdvanced(48, persistedRaw = encoded, nowMs = t0 + 35_000L))
             assertTrue(afterProcessDeath.clearIfTurnAdvanced(49, persistedRaw = encoded, nowMs = t0 + 35_000L))
             assertFalse(afterProcessDeath.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turnObserved = 48, nowMs = t0 + 36_000L))
+
+            // Null-turn stall record (recorded before any exact date read) binds to the first observed
+            // exact main-screen turn so the same race stays capped and the next turn clears it.
+            val nullTurnBudget = Racing.Companion.StallRestartTurnBudget()
+            val nullTurnRec = nullTurnBudget.recordRestart(queueRun = 1, scenario = "Grandmasters", turnObserved = null, nowMs = t0)
+            val nullTurnEncoded = Racing.encodeStallRestartRecord(nullTurnRec)
+            val resumedNullTurn = Racing.Companion.StallRestartTurnBudget()
+            assertTrue(resumedNullTurn.hasRestartedThisTurn(queueRun = 1, scenario = "Grandmasters", turnObserved = null, persistedRaw = nullTurnEncoded, nowMs = t0 + 20_000L))
+            // Inexact turn (null) leaves it unbound.
+            assertEquals(
+                Racing.Companion.StallRestartTurnBudget.TurnAdvanceAction.UNCHANGED,
+                resumedNullTurn.reconcileMainScreenTurn(null, persistedRaw = nullTurnEncoded, nowMs = t0 + 22_000L).first,
+            )
+            // First exact main-screen turn (74) binds it rather than leaving turn == null stuck forever.
+            val (bindAction, boundRecord) = resumedNullTurn.reconcileMainScreenTurn(74, persistedRaw = nullTurnEncoded, nowMs = t0 + 25_000L)
+            assertEquals(Racing.Companion.StallRestartTurnBudget.TurnAdvanceAction.BOUND, bindAction)
+            assertEquals(74, boundRecord?.turn)
+            // Same turn 74 stays capped; advancing to turn 75 clears it cleanly.
+            assertTrue(resumedNullTurn.hasRestartedThisTurn(queueRun = 1, scenario = "Grandmasters", turnObserved = 74, nowMs = t0 + 26_000L))
+            assertTrue(resumedNullTurn.clearIfTurnAdvanced(75, nowMs = t0 + 30_000L))
+            assertFalse(resumedNullTurn.hasRestartedThisTurn(queueRun = 1, scenario = "Grandmasters", turnObserved = 75, nowMs = t0 + 31_000L))
+
+            // Restart landing straight on a race screen (turnObserved == null): stays capped for that
+            // race, then advances once the race finishes cleanly so a subsequent race before any main
+            // screen is not blocked.
+            val directRaceResume = Racing.Companion.StallRestartTurnBudget()
+            assertTrue(directRaceResume.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turnObserved = null, persistedRaw = encoded, nowMs = t0 + 30_000L))
+            assertTrue(directRaceResume.clearIfRaceCompleted(queueRun = 2, scenario = "Grandmasters", turnObserved = null, persistedRaw = encoded, nowMs = t0 + 60_000L))
+            assertFalse(
+                directRaceResume.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turnObserved = null, nowMs = t0 + 61_000L),
+                "completing the resumed race must clear the prior stall-restart cap even before a main screen is seen",
+            )
 
             // Next single run (queueRun = null) or next queue run 1 in the same process gets a fresh budget after reset().
             val singleRunBudget = Racing.Companion.StallRestartTurnBudget()

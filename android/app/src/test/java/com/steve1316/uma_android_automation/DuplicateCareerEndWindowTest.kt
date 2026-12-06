@@ -188,6 +188,39 @@ class DuplicateCareerEndWindowTest {
         assertTrue(finalizeHaltBody.contains("queueHaltRun = i - 1"))
         assertTrue(finalizeHaltBody.contains("queueHaltCareerInFlight = dupReportCareerInFlight"))
         assertTrue(finalizeHaltBody.contains("restorePendingRun(i)"))
+        assertTrue(finalizeHaltBody.contains("duplicateFinalizeHaltReason(i, navError.reasonKey, dupReportCareerInFlight, navError.message)"))
         assertTrue(loop.contains("phase = PHASE_LAUNCHING, completedRuns = completedRuns"))
+    }
+
+    @Test
+    fun `FINALIZE_FAILED halt text distinguishes failed finalize from failed relaunch after finalize`() {
+        val finalizeFailed =
+            StartModule.duplicateFinalizeHaltReason(
+                runIndex = 2,
+                reasonKey = "STUCK_ON_SCREEN",
+                careerInFlight = true,
+                detail = "stuck on sparks",
+            )
+        assertTrue(finalizeFailed.contains("could not finalize the prior credited career"))
+        assertFalse(finalizeFailed.contains("could not launch after finalizing"))
+
+        val relaunchFailed =
+            StartModule.duplicateFinalizeHaltReason(
+                runIndex = 2,
+                reasonKey = "NO_TP",
+                careerInFlight = false,
+                detail = "out of TP",
+            )
+        assertTrue(relaunchFailed.contains("could not launch after finalizing the prior credited career"))
+        assertFalse(relaunchFailed.contains("could not finalize the prior credited career"))
+
+        val notFinished =
+            StartModule.duplicateFinalizeHaltReason(
+                runIndex = 2,
+                reasonKey = "CAREER_NOT_FINISHED",
+                careerInFlight = true,
+                detail = "finish lost",
+            )
+        assertTrue(notFinished.contains("could not finish the prior credited career"))
     }
 }

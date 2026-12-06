@@ -719,6 +719,10 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             }
         }
 
+        /** Observed exact career turn for stall-restart budgeting, or null when unread or inexact (e.g. GM default day 73). */
+        internal fun exactObservedTurnForStallBudget(dayObserved: Boolean, lastUpdateDayExact: Boolean, day: Int): Int? =
+            if (dayObserved && lastUpdateDayExact) day else null
+
         /**
          * Once-per-race-turn budget for skip-locked stall restarts. Survives Try Again,
          * [Campaign.reloadTraineeConfig] Racing rebuilds, same-run queue retries, and process death
@@ -726,6 +730,12 @@ class Racing(private val game: Game, private val campaign: Campaign) {
          * so the next single run or queue run in the same process gets its own budget.
          */
         internal class StallRestartTurnBudget {
+            internal enum class TurnAdvanceAction {
+                UNCHANGED,
+                BOUND,
+                CLEARED,
+            }
+
             private var lastRecord: StallRestartRecord? = null
 
             @Synchronized
@@ -738,9 +748,10 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             ): Boolean {
                 val active = lastRecord ?: parseStallRestartRecord(persistedRaw, nowMs)?.also { lastRecord = it } ?: return false
                 if (active.scenario != scenario || active.queueRun != queueRun) return false
-                // When either the recorded restart or the resumed race had no observed date banner
-                // (resumed directly onto the race screen), treat the matching (queueRun, scenario)
-                // marker as capping the same race until a new turn or career clears it.
+                // When either the recorded restart or the resumed race had no exact date banner
+                // (resumed directly onto the race screen or inexact finale fallback), treat the
+                // matching (queueRun, scenario) marker as capping the same race until a new turn,
+                // a completed race, or a new career clears it.
                 return active.turn == null || turnObserved == null || active.turn == turnObserved
             }
 
@@ -756,14 +767,60 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 return rec
             }
 
+            /**
+             * Reconciles a stored stall-restart marker against an exact main-screen [turnObserved]:
+             * - null [turnObserved] (unread or inexact): leaves any stored marker untouched.
+             * - active marker with null turn (recorded on a resumed race before any date read): binds
+             *   it to [turnObserved] so the same turn stays capped and the next turn clears it.
+             * - active marker on a different turn: clears the marker.
+             */
+            @Synchronized
+            fun reconcileMainScreenTurn(
+                turnObserved: Int?,
+                persistedRaw: String? = null,
+                nowMs: Long = System.currentTimeMillis(),
+            ): Pair<TurnAdvanceAction, StallRestartRecord?> {
+                val active = lastRecord ?: parseStallRestartRecord(persistedRaw, nowMs) ?: return TurnAdvanceAction.UNCHANGED to null
+                if (turnObserved == null) {
+                    lastRecord = active
+                    return TurnAdvanceAction.UNCHANGED to active
+                }
+                if (active.turn == null) {
+                    val bound = active.copy(turn = turnObserved)
+                    lastRecord = bound
+                    return TurnAdvanceAction.BOUND to bound
+                }
+                if (active.turn == turnObserved) {
+                    lastRecord = active
+                    return TurnAdvanceAction.UNCHANGED to active
+                }
+                lastRecord = null
+                return TurnAdvanceAction.CLEARED to null
+            }
+
             @Synchronized
             fun clearIfTurnAdvanced(
                 turnObserved: Int?,
                 persistedRaw: String? = null,
                 nowMs: Long = System.currentTimeMillis(),
+            ): Boolean = reconcileMainScreenTurn(turnObserved, persistedRaw, nowMs).first == TurnAdvanceAction.CLEARED
+
+            /**
+             * Clears a matching stall-restart marker once that race reaches results cleanly, so a
+             * restart that landed straight on a race screen (with `turnObserved == null`) does not
+             * keep later races blocked until a main screen is observed.
+             */
+            @Synchronized
+            fun clearIfRaceCompleted(
+                queueRun: Int?,
+                scenario: String,
+                turnObserved: Int?,
+                persistedRaw: String? = null,
+                nowMs: Long = System.currentTimeMillis(),
             ): Boolean {
                 val active = lastRecord ?: parseStallRestartRecord(persistedRaw, nowMs) ?: return false
-                if (turnObserved == null || active.turn == null || active.turn == turnObserved) return false
+                if (active.scenario != scenario || active.queueRun != queueRun) return false
+                if (active.turn != null && turnObserved != null && active.turn != turnObserved) return false
                 lastRecord = null
                 return true
             }
@@ -782,10 +839,30 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             StartModule.setQueueStateValue(context, STALL_RESTART_STATE_KEY, "")
         }
 
-        /** Clears an earlier turn's persisted stall-restart marker once the career reaches a later main-screen turn. */
+        /** Binds a null-turn marker to the first observed exact turn, or clears an earlier turn's marker once the career advances. */
         internal fun clearStallRestartBudgetIfTurnAdvanced(context: android.content.Context, turnObserved: Int) {
             val raw = StartModule.queueStateValue(context, STALL_RESTART_STATE_KEY)
-            if (stallRestartTurnBudget.clearIfTurnAdvanced(turnObserved, persistedRaw = raw)) {
+            val (action, record) = stallRestartTurnBudget.reconcileMainScreenTurn(turnObserved, persistedRaw = raw)
+            when (action) {
+                StallRestartTurnBudget.TurnAdvanceAction.CLEARED ->
+                    StartModule.setQueueStateValue(context, STALL_RESTART_STATE_KEY, "")
+                StallRestartTurnBudget.TurnAdvanceAction.BOUND ->
+                    if (record != null) {
+                        StartModule.setQueueStateValue(context, STALL_RESTART_STATE_KEY, encodeStallRestartRecord(record))
+                    }
+                StallRestartTurnBudget.TurnAdvanceAction.UNCHANGED -> Unit
+            }
+        }
+
+        /** Clears a matching stall-restart marker once the race reaches results cleanly. */
+        internal fun clearStallRestartBudgetAfterCompletedRace(
+            context: android.content.Context,
+            queueRun: Int?,
+            scenario: String,
+            turnObserved: Int?,
+        ) {
+            val raw = StartModule.queueStateValue(context, STALL_RESTART_STATE_KEY)
+            if (stallRestartTurnBudget.clearIfRaceCompleted(queueRun, scenario, turnObserved, persistedRaw = raw)) {
                 StartModule.setQueueStateValue(context, STALL_RESTART_STATE_KEY, "")
             }
         }
@@ -2987,7 +3064,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         // ~60-120s, which a fixed iteration cap outlasted before control fell to the campaign loop's unknown-screen stop. A genuinely hung race still bails.
         val raceStartMs = System.currentTimeMillis()
         val maxRaceDurationMs = 210_000L
-        val currentTurnObserved = if (campaign.date.dayObserved) campaign.date.day else null
+        val currentTurnObserved = exactObservedTurnForStallBudget(campaign.date.dayObserved, campaign.date.lastUpdateDayExact, campaign.date.day)
         val currentQueueRun = CareerFinalizeGate.context?.queueRun
         val persistedStallRaw = runCatching { StartModule.queueStateValue(game.myContext, STALL_RESTART_STATE_KEY) }.getOrNull()
         val stallTracker = SkipLockedRaceStallTracker()
@@ -3099,6 +3176,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
                 ButtonNext.check(game.imageUtils, sourceBitmap = bitmap) -> {
                     MessageLog.i(TAG, "[RACE] Reached race results screen. Exiting race retry loop...")
+                    runCatching { clearStallRestartBudgetAfterCompletedRace(game.myContext, currentQueueRun, game.scenario, currentTurnObserved) }
                     return true
                 }
 
@@ -3134,7 +3212,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                                     "skipLocked=${stallTracker.skipLocked}, photo=${stallTracker.photoSeenSinceLastControl}, still=${stallTracker.isSceneStill(nowMs)}). Triggering closing restart.",
                             )
                             stallTracker.markRestartTriggered()
-                            val restartTurnObserved = if (campaign.date.dayObserved) campaign.date.day else null
+                            val restartTurnObserved = exactObservedTurnForStallBudget(campaign.date.dayObserved, campaign.date.lastUpdateDayExact, campaign.date.day)
                             val stallRecord = stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, restartTurnObserved, nowMs)
                             runCatching { StartModule.setQueueStateValue(game.myContext, STALL_RESTART_STATE_KEY, encodeStallRestartRecord(stallRecord)) }
                             game.reopenGame(attempt = 2)
