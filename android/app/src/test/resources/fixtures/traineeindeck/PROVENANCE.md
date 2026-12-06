@@ -10,6 +10,7 @@ Every other fixture PNG is a negative.
 | trainee_in_deck_before_borrow.png | The slot 2 case before the Friends card was borrowed (empty Friends slot): the tag is already shown. |
 | support_formation_valid.png | The same Deck 7, including the same Agnes Tachyon card, with another trainee: no tag, Start Career enabled. |
 | borrow_picker_duplicate_support.png | The Borrow Card picker with red "Duplicate Support" tags on its rows. |
+| deck2_speed4_stamina2.png | The career-start Support Formation on Deck 2 with 3 Speed + 2 Stamina + borrowed Speed (legend reads Speed x4, Stamina x2). Top HUD band (`y = 0..225`) masked solid black to remove Team Rank badge, account number, TP/RP, money, Carats, and Menu; pixels below `y = 225` are unmodified from the live capture. |
 
 ## Source and colour
 
@@ -17,3 +18,8 @@ Every other fixture PNG is a negative.
 identical pixels. The failure they document: with a required deck holding a card of the trainee's
 own character, the bot pressed the disabled Start Career five times and then stopped with a reason
 about an empty deck slot.
+
+`deck2_speed4_stamina2.png` was captured on 2026-12-06 (1080x1920 RGBA) and masked over `y = 0..225`
+(`sha256: 9f73068af259949848eaf97338716f561efcd9e9733fe14ad8c48c30f6eac2f5`). It documents the
+`tesseract_digits` miss that reported `Speed=0, Stamina=2` on a 4-Speed / 2-Stamina deck and pins
+`utils/SupportDeckTypeProbe.kt`.

@@ -1,8 +1,12 @@
 package com.steve1316.uma_android_automation
 
+import com.steve1316.uma_android_automation.utils.FixturePng
+import com.steve1316.uma_android_automation.utils.SparkPixelSampler
+import com.steve1316.uma_android_automation.utils.SupportDeckTypeProbe
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
@@ -81,13 +85,235 @@ class DeckTypeCountsTest {
         assertTrue(src.substringAfter("private fun runBorrowStep(").substringBefore("private fun ").contains("performBorrowReplacement(duplicateDeckPill, traineeDeckPill, viaMessage)"))
     }
 
-    private fun source(relative: String): String {
+    @Test
+    @DisplayName("masked Deck 2 fixture reads exact Speed 4 Stamina 2 with top HUD blacked out")
+    fun maskedDeck2FixtureReadsExact() {
+        val img = loadFixture("traineeindeck/deck2_speed4_stamina2.png")
+        assertEquals(1080, img.width)
+        assertEquals(1920, img.height)
+        // Confirm top HUD band (y = 0..225: Team Rank badge, account number, TP/RP, money, Carats) is solid black.
+        for (y in listOf(0, 60, 120, 180, 225)) {
+            for (x in 0 until img.width step 40) {
+                assertEquals(0xFF000000.toInt(), img.getRGB(x, y), "expected masked black pixel at ($x,$y)")
+            }
+        }
+        val sampler = SparkPixelSampler { x, y -> img.getRGB(x, y) }
+        assertTrue(SupportDeckTypeProbe.isSixSlotSupportFormation(sampler, img.width, img.height))
+        val read = SupportDeckTypeProbe.readDeck(sampler, img.width, img.height)
+        assertNotNull(read)
+        assertArrayEquals(intArrayOf(4, 2, 0, 0, 0), read!!.exactCounts)
+    }
+
+    @Test
+    @DisplayName("all existing 6-slot Support Formation fixtures read their exact stat counts")
+    fun existingSupportFormationFixturesReadExact() {
+        val expected =
+            mapOf(
+                "traineeindeck/support_formation_valid.png" to intArrayOf(4, 0, 1, 0, 1),
+                "traineeindeck/trainee_in_deck_slot2.png" to intArrayOf(4, 0, 1, 0, 1),
+                "traineeindeck/trainee_in_deck_slot4.png" to intArrayOf(5, 0, 1, 0, 0),
+                "traineeindeck/trainee_in_deck_before_borrow.png" to intArrayOf(4, 0, 1, 0, 0),
+            )
+        for ((path, want) in expected) {
+            val img = loadFixture(path)
+            val sampler = SparkPixelSampler { x, y -> img.getRGB(x, y) }
+            val read = SupportDeckTypeProbe.readDeck(sampler, img.width, img.height)
+            assertNotNull(read, "expected 6-slot Support Formation read on $path")
+            assertArrayEquals(want, read!!.exactCounts, "wrong deck counts on $path")
+        }
+    }
+
+    @Test
+    @DisplayName("deck of 2 Speed, 1 Guts, 2 Wit, and 1 Group reads exact [2, 0, 0, 1, 2]")
+    fun deckWithTwoSpeedOneGutsTwoWitOneGroupReadsExact() {
+        val sampler =
+            syntheticSixSlotSampler(
+                slotRgb =
+                    listOf(
+                        rgb(34, 170, 255), // slot 0: Speed
+                        rgb(34, 170, 255), // slot 1: Speed
+                        rgb(255, 88, 156), // slot 2: Guts
+                        rgb(4, 194, 131), // slot 3: Wit
+                        rgb(4, 194, 131), // slot 4: Wit
+                        rgb(90, 210, 4), // slot 5: Group
+                    ),
+                legendActive = booleanArrayOf(true, false, false, true, true, false, true),
+                includeFriendsFooter = true,
+            )
+        assertTrue(SupportDeckTypeProbe.isSixSlotSupportFormation(sampler, 1080, 1920))
+        val read = SupportDeckTypeProbe.readDeck(sampler, 1080, 1920)
+        assertNotNull(read)
+        assertArrayEquals(intArrayOf(2, 0, 0, 1, 2), read!!.exactCounts)
+
+        // If the Group card badge is missing while Group legend is active, fail closed (null).
+        val brokenGroup =
+            syntheticSixSlotSampler(
+                slotRgb =
+                    listOf(
+                        rgb(34, 170, 255),
+                        rgb(34, 170, 255),
+                        rgb(255, 88, 156),
+                        rgb(4, 194, 131),
+                        rgb(4, 194, 131),
+                        rgb(245, 245, 245), // missing Group badge
+                    ),
+                legendActive = booleanArrayOf(true, false, false, true, true, false, true),
+                includeFriendsFooter = true,
+            )
+        assertNull(SupportDeckTypeProbe.readDeck(brokenGroup, 1080, 1920), "active Group legend with 0 Group badges must fail closed")
+    }
+
+    @Test
+    @DisplayName("5-card deck editor without Friends slot footer and every non-formation fixture return null")
+    fun rejectsFiveCardEditorAndNonFormationScreens() {
+        // Same cards and legend as a valid deck, but missing the pink Friends footer on slot 6 (5-card deck editor).
+        val fiveCardEditor =
+            syntheticSixSlotSampler(
+                slotRgb =
+                    listOf(
+                        rgb(34, 170, 255),
+                        rgb(34, 170, 255),
+                        rgb(255, 88, 156),
+                        rgb(4, 194, 131),
+                        rgb(4, 194, 131),
+                        rgb(245, 245, 245),
+                    ),
+                legendActive = booleanArrayOf(true, false, false, true, true, false, false),
+                includeFriendsFooter = false,
+            )
+        assertFalse(SupportDeckTypeProbe.isSixSlotSupportFormation(fiveCardEditor, 1080, 1920))
+        assertNull(SupportDeckTypeProbe.readDeck(fiveCardEditor, 1080, 1920))
+
+        // Sweep every non-formation 1080x1920 fixture in the repo (Veteran details, race details, inspiration lists, etc.).
+        val fixturesRoot = repoFile("android/app/src/test/resources/fixtures")
+        val formationNames =
+            setOf(
+                "deck2_speed4_stamina2.png",
+                "support_formation_valid.png",
+                "trainee_in_deck_before_borrow.png",
+                "trainee_in_deck_slot2.png",
+                "trainee_in_deck_slot4.png",
+            )
+        var nonFormationChecked = 0
+        fixturesRoot.walkTopDown().filter { it.isFile && it.extension == "png" && it.name !in formationNames }.forEach { file ->
+            val img = file.inputStream().use { FixturePng.read(it) }
+            if (img.width == 1080 && img.height == 1920) {
+                nonFormationChecked++
+                val sampler = SparkPixelSampler { x, y -> img.getRGB(x, y) }
+                assertNull(
+                    SupportDeckTypeProbe.readDeck(sampler, img.width, img.height),
+                    "non-formation fixture ${file.relativeTo(fixturesRoot)} must not read as a Support Formation deck",
+                )
+            }
+        }
+        assertTrue(nonFormationChecked >= 80, "expected >= 80 non-formation 1080x1920 fixtures, checked $nonFormationChecked")
+    }
+
+    @Test
+    @DisplayName("partial pixel counts (Power + Friend ambiguity) are never trusted unless an exact OCR read agrees")
+    fun partialCountRequiresExactOcrAgreement() {
+        val powerAndFriend =
+            syntheticSixSlotSampler(
+                slotRgb =
+                    listOf(
+                        rgb(34, 170, 255), // Speed
+                        rgb(34, 170, 255), // Speed
+                        rgb(34, 170, 255), // Speed
+                        rgb(255, 179, 16), // Power
+                        rgb(4, 194, 131), // Wit
+                        rgb(255, 188, 24), // Friend
+                    ),
+                legendActive = booleanArrayOf(true, false, true, false, true, true, false),
+                includeFriendsFooter = true,
+            )
+        val read = SupportDeckTypeProbe.readDeck(powerAndFriend, 1080, 1920)
+        assertNotNull(read)
+        assertNull(read!!.exactCounts, "Power + Friend ambiguity must not emit exact pixel counts")
+        assertEquals(2, read.powerOrFriendCount)
+
+        // No OCR or disagreeing OCR must fail closed to null.
+        assertNull(SupportDeckTypeProbe.resolveDeckTypeCounts(read, null))
+        assertNull(SupportDeckTypeProbe.resolveDeckTypeCounts(read, intArrayOf(2, 0, 1, 0, 1)), "Speed disagrees with pixel read (3 vs 2)")
+        assertNull(SupportDeckTypeProbe.resolveDeckTypeCounts(read, intArrayOf(3, 0, 2, 0, 1)), "Power=2 leaves 0 Friend cards when Friend legend is active")
+        assertNull(SupportDeckTypeProbe.resolveDeckTypeCounts(read, intArrayOf(3, 1, 1, 0, 1)), "Stamina=1 disagrees with muted Stamina legend")
+
+        // Exact agreeing OCR resolves cleanly.
+        assertArrayEquals(
+            intArrayOf(3, 0, 1, 0, 1),
+            SupportDeckTypeProbe.resolveDeckTypeCounts(read, intArrayOf(3, 0, 1, 0, 1)),
+        )
+
+        // parseDeckTypeCounts rejects OCR missing an active legend stat (e.g. Speed=0 when Speed legend is active).
+        assertNull(
+            parseDeckTypeCounts(
+                listOf("", "x2", "", "", ""),
+                activeLegend = booleanArrayOf(true, true, false, false, false, false, false),
+            ),
+        )
+    }
+
+    private fun rgb(r: Int, g: Int, b: Int): Int = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+
+    private fun syntheticSixSlotSampler(
+        slotRgb: List<Int>,
+        legendActive: BooleanArray,
+        includeFriendsFooter: Boolean,
+    ): SparkPixelSampler {
+        val activeColors =
+            intArrayOf(
+                rgb(34, 170, 255), // Speed
+                rgb(254, 122, 104), // Stamina
+                rgb(255, 179, 16), // Power
+                rgb(255, 88, 156), // Guts
+                rgb(4, 194, 131), // Wit
+                rgb(255, 188, 24), // Friend
+                rgb(90, 210, 4), // Group
+            )
+        val mutedColor = rgb(95, 95, 95)
+        val white = rgb(248, 248, 248)
+        return SparkPixelSampler { x, y ->
+            when {
+                x in 300..400 && y in 350..380 -> rgb(73, 201, 73) // Deck header
+                includeFriendsFooter && x in 720..990 && y in 1185..1215 -> rgb(255, 102, 162) // Pink Friends bar
+                x in 120..180 && y in 1360..1390 -> rgb(239, 237, 243) // Reset button
+                x in 590..650 && y in 1360..1390 -> rgb(126, 204, 10) // Auto-Fill button
+                y in 1215..1230 || y in 1325..1340 -> white // Legend white flanks
+                y in 1238..1286 -> {
+                    val idx = (0 until 7).firstOrNull { kotlin.math.abs(x - (251 + it * 96)) <= 22 }
+                    if (idx != null) {
+                        if (legendActive[idx]) activeColors[idx] else mutedColor
+                    } else {
+                        white
+                    }
+                }
+                else -> {
+                    var color = white
+                    for (slot in 0 until 6) {
+                        val cx = 335 + 318 * (slot % 3)
+                        val cy = 450 + 410 * (slot / 3)
+                        if (kotlin.math.abs(x - cx) <= 20 && kotlin.math.abs(y - cy) <= 20) {
+                            color = slotRgb[slot]
+                            break
+                        }
+                    }
+                    color
+                }
+            }
+        }
+    }
+
+    private fun loadFixture(relativeUnderFixtures: String): FixturePng =
+        repoFile("android/app/src/test/resources/fixtures/$relativeUnderFixtures").inputStream().use { FixturePng.read(it) }
+
+    private fun repoFile(relative: String): File {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
             val file = File(dir, relative)
-            if (file.isFile) return file.readText().replace("\r\n", "\n")
+            if (file.exists()) return file
             dir = dir.parentFile
         }
-        error("source file not found: $relative")
+        error("path not found: $relative")
     }
+
+    private fun source(relative: String): String = repoFile(relative).readText().replace("\r\n", "\n")
 }

@@ -147,6 +147,7 @@ import com.steve1316.uma_android_automation.utils.SPARK_PAGER_HEADING_OCR_REGION
 import com.steve1316.uma_android_automation.utils.SPARK_REROLLED_TITLE_OCR_REGION
 import com.steve1316.uma_android_automation.utils.SparkListGeometry
 import com.steve1316.uma_android_automation.utils.SparkPixelSampler
+import com.steve1316.uma_android_automation.utils.SupportDeckTypeProbe
 import com.steve1316.uma_android_automation.utils.FinalConfirmationMode
 import com.steve1316.uma_android_automation.utils.FinalConfirmationTabGeometry
 import com.steve1316.uma_android_automation.utils.classifyFinalConfirmationMode
@@ -188,13 +189,17 @@ import java.util.Locale
  * screen. tesseract_digits is non-deterministic on the leading "x" ("x1" reads "1" or "11"); the count is the trailing
  * glyph and single-digit (0-6 cards of one type), so the last digit is taken and larger misreads clamped.
  */
-internal fun parseDeckTypeCounts(raws: List<String>): IntArray? {
+internal fun parseDeckTypeCounts(raws: List<String>, activeLegend: BooleanArray? = null): IntArray? {
     val digits = raws.map { raw -> raw.lastOrNull { it.isDigit() }?.digitToIntOrNull() }
     if (digits.all { it == null }) return null
     // A non-blank badge read without a digit (e.g. "x" or "X") means a badge was present but its
     // digit failed OCR; treat the row as unread rather than silently reporting 0 for that stat.
     if (raws.indices.any { digits[it] == null && raws[it].isNotBlank() }) return null
-    return IntArray(raws.size) { (digits[it] ?: 0).coerceIn(0, 6) }
+    val counts = IntArray(raws.size) { (digits[it] ?: 0).coerceIn(0, 6) }
+    if (activeLegend != null && activeLegend.size >= counts.size) {
+        if (counts.indices.any { (counts[it] > 0) != activeLegend[it] }) return null
+    }
+    return counts
 }
 
 /**
@@ -6640,9 +6645,9 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
     // drawn in the same slot and just muted when its count is 0, so these fractions are deck-agnostic.
     private val deckStatLabels = arrayOf("Speed", "Stamina", "Power", "Guts", "Wit")
     private val deckCountColFractions = floatArrayOf(0.232f, 0.323f, 0.414f, 0.505f, 0.596f)
-    private val deckCountRowYFraction = 0.677f
-    private val deckCountBoxW = 0.085f
-    private val deckCountBoxH = 0.02f
+    private val deckCountRowYFraction = 0.671f
+    private val deckCountBoxW = 0.088f
+    private val deckCountBoxH = 0.028f
 
     // Geometry of the "Deck N" selector label + its left/right arrows on the career-start Support
     // Formation screen (the explicit-deck gate reads/navigates these). Fractions of a 1080x1920
@@ -7409,25 +7414,37 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
     }
 
     /**
-     * Reads the five stat-type "xN" count badges off the Support Formation screen. An absent badge (zero of that type)
-     * reads as empty, so only a read with no digit in any box is null: a deck always has a card of some stat type, and
-     * five empty boxes mean the badges were not on screen ([parseDeckTypeCounts]). Returns counts indexed to
-     * [deckStatLabels] (Speed, Stamina, Power, Guts, Wit). Never throws except on interrupt.
+     * Reads the five stat-type counts off a verified 6-slot Support Formation screen.
+     *
+     * Prefers [SupportDeckTypeProbe.readDeck] (chrome gate + active legend + 6 card top-right type
+     * badges), which requires no OCR whenever Power and Friend are not simultaneously active. When
+     * both Power and Friend are active, falls back to exact digit-half OCR on the "xN" row and
+     * accepts the result only if the full OCR row agrees with every resolved pixel stat and legend.
      */
     private fun readDeckTypeCounts(bitmap: Bitmap): IntArray? {
+        val pixelRead =
+            SupportDeckTypeProbe.readDeck(
+                SparkPixelSampler { x, y -> bitmap.getPixel(x, y) },
+                bitmap.width,
+                bitmap.height,
+            ) ?: return null
+        if (pixelRead.exactCounts != null) return pixelRead.exactCounts
+
         val raws = ArrayList<String>(deckCountColFractions.size)
         val boxW = (bitmap.width * deckCountBoxW).toInt()
+        val digitW = (boxW * 0.58).toInt().coerceAtLeast(1)
         val boxH = (bitmap.height * deckCountBoxH).toInt()
         val y = (bitmap.height * deckCountRowYFraction).toInt()
         for (i in deckCountColFractions.indices) {
-            val x = (bitmap.width * deckCountColFractions[i]).toInt() - boxW / 2
+            val boxLeft = (bitmap.width * deckCountColFractions[i]).toInt() - boxW / 2
+            val digitLeft = boxLeft + (boxW - digitW)
             val raw =
                 try {
                     iu.performOCROnRegion(
                         bitmap,
-                        x,
+                        digitLeft,
                         y,
-                        boxW,
+                        digitW,
                         boxH,
                         useThreshold = true,
                         useGrayscale = true,
@@ -7442,7 +7459,8 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                 }
             raws.add(raw)
         }
-        return parseDeckTypeCounts(raws)
+        val ocrCounts = parseDeckTypeCounts(raws, activeLegend = pixelRead.activeLegend)
+        return SupportDeckTypeProbe.resolveDeckTypeCounts(pixelRead, ocrCounts)
     }
 
     /** One read per launch, at the Start Career tap of the Support Formation screen, where the badges are; [capture] runs only when the check is on. */
