@@ -517,12 +517,16 @@ class RunRetryAndResumeTest {
                 "cold-start Home launch confirms career only when a career launched or resumed",
             )
             val navSrc = source("android/app/src/main/java/com/steve1316/uma_android_automation/CareerLaunchNavigator.kt")
-            val homeProbeFn = navSrc.substringAfter("fun isOnHomeScreen(): Boolean {").substringBefore("fun navigate(")
-            val quickModeAssignIdx = homeProbeFn.indexOf("lastHomeProbeQuickModeDialog =")
-            val statePublishIdx = homeProbeFn.indexOf("lastHomeProbeState = state")
+            val homeProbeAfterDetect =
+                navSrc
+                    .substringAfter("fun isOnHomeScreen(): Boolean {")
+                    .substringBefore("fun navigate(")
+                    .substringAfter("val state = detectScreenState(deepHomeProbe = true)")
+            val quickModeAssignIdx = homeProbeAfterDetect.indexOf("lastHomeProbeQuickModeDialog =")
+            val statePublishIdx = homeProbeAfterDetect.indexOf("lastHomeProbeState = state")
             assertTrue(
                 quickModeAssignIdx in 0 until statePublishIdx,
-                "isOnHomeScreen must compute lastHomeProbeQuickModeDialog before publishing lastHomeProbeState",
+                "isOnHomeScreen must assign computed lastHomeProbeQuickModeDialog after detectScreenState(deepHomeProbe = true) and before publishing lastHomeProbeState",
             )
         }
 

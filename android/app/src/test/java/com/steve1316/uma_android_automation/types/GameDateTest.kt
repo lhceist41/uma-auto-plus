@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import java.io.File
 
 /**
  * Unit tests for the [GameDate] class and its companion object functions.
@@ -500,6 +501,19 @@ class GameDateTest {
             assertEquals("Grandmasters", gmFallback.scenario)
             assertFalse(gmFallback.lastUpdateDayExact)
 
+            // Pin fromDateString's finale call site so dropping `, scenario` (mutant K4a) fails immediately.
+            val gameDateSrc = source("android/app/src/main/java/com/steve1316/uma_android_automation/types/GameDate.kt")
+            val fromDateStringBody = gameDateSrc.substringAfter("fun fromDateString(").substringBefore("internal fun parsePreDebutDate(")
+            val finaleBranch = fromDateStringBody.substringAfter("if (isFinaleString(dayString, scenario)) {").substringBefore("return parseYearPhaseMonth(")
+            assertTrue(
+                finaleBranch.contains("val finalsRead = getFinalsDayWithExactness(imageUtils = imageUtils, cachedDayString = dayString, scenario = scenario)"),
+                "fromDateString must pass scenario into getFinalsDayWithExactness",
+            )
+            assertTrue(
+                finaleBranch.contains("return dateFromFinalsRead(finalsRead, scenario)"),
+                "fromDateString must pass scenario into dateFromFinalsRead so Grandmasters finale dates keep scenario",
+            )
+
             // Applying an inexact finale read after an exact turn must flip lastUpdateDayExact back to false.
             val live = GameDate(day = 72).apply { applyParsedDay(72, exact = true) }
             assertTrue(live.lastUpdateDayExact)
@@ -795,5 +809,15 @@ class GameDateTest {
                 "plainPlannedReason must format Grandmasters turn 77 without INVALID FINALE DAY",
             )
         }
+    }
+
+    private fun source(relative: String): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        repeat(8) {
+            val f = File(dir, relative)
+            if (f.isFile) return f.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        error("missing $relative")
     }
 }
