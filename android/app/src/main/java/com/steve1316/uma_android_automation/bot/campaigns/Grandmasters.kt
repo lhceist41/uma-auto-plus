@@ -48,14 +48,22 @@ class Grandmasters(game: Game) : Campaign(game) {
     private var inSpecialRace: Boolean = false
 
     init {
-        val persisted = parsePendingSpecialRace(StartModule.queueStateValue(game.myContext, SPECIAL_RACE_PENDING_KEY), System.currentTimeMillis())
-        inSpecialRace = restoreSpecialRaceFlagOnInit(game.careerInFlight, pendingSpecialRace || persisted)
+        val rawPersisted = StartModule.queueStateValue(game.myContext, SPECIAL_RACE_PENDING_KEY)
+        val (restoredInSpecial, pendingAfterInit) =
+            applySpecialRaceFlagOnInit(
+                careerInFlight = game.careerInFlight,
+                careerLaunched = game.careerLaunched,
+                inMemoryPending = pendingSpecialRace,
+                persistedRaw = rawPersisted,
+                nowMs = System.currentTimeMillis(),
+            )
+        inSpecialRace = restoredInSpecial
         // Never wipe pendingSpecialRace on a cold-start probe Game(careerInFlight = false,
         // careerLaunched = false) built by CareerLaunchNavigator.ensureInitialised() before the
         // run's own Game. Clear only on positive evidence (a newly launched career, main-screen
         // entry, standard race entry, or special-race completion).
         if (game.careerLaunched) {
-            setPendingSpecialRace(false)
+            setPendingSpecialRace(pendingAfterInit)
         }
     }
 
