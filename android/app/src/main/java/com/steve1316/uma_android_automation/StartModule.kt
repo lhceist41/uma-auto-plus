@@ -53,6 +53,7 @@ import com.steve1316.uma_android_automation.bot.careerEndKeyValue
 import com.steve1316.uma_android_automation.bot.clearCareerEndKeyCredit
 import com.steve1316.uma_android_automation.bot.hasSecureSettingsGrant as secureSettingsGranted
 import com.steve1316.uma_android_automation.bot.markCareerEndKeyCredited
+import com.steve1316.uma_android_automation.bot.migrateLegacyCareerEndKeyForLaunchingResume
 import com.steve1316.uma_android_automation.bot.parseCareerEndKey
 import com.steve1316.uma_android_automation.bot.pickedScenarioMatchesRun
 import com.steve1316.uma_android_automation.bot.rebaseCreditedKeyForFreshSession
@@ -837,6 +838,23 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             val saved = parseCareerEndKey(queueStateValue(context, CAREER_END_KEY_SETTING)) ?: return
             clearCareerEndKeyCredit(saved)?.let {
                 setQueueStateValue(context, CAREER_END_KEY_SETTING, careerEndKeyValue(it))
+            }
+        }
+
+        /**
+         * Promotes a legacy 4-field `careerEndKey` to credited when resuming a saved
+         * `PHASE_LAUNCHING` record from a prior build whose finished run was already counted.
+         */
+        internal fun migratePersistedLegacyCareerEndKeyForLaunchingResume(
+            context: Context,
+            savedPhaseWasLaunching: Boolean,
+            savedCurrentRun: Int,
+        ) {
+            if (!savedPhaseWasLaunching) return
+            val saved = parseCareerEndKey(queueStateValue(context, CAREER_END_KEY_SETTING)) ?: return
+            val migrated = migrateLegacyCareerEndKeyForLaunchingResume(saved, true, savedCurrentRun) ?: return
+            if (migrated != saved) {
+                setQueueStateValue(context, CAREER_END_KEY_SETTING, careerEndKeyValue(migrated))
             }
         }
 
@@ -3121,6 +3139,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 // has a career in the slot, so the navigator may not treat it as a career-free Start.
                 var resumeReEntersCareer = false
                 var resumedQueue = false
+                var resumedFromLaunchingRun: Int? = null
                 var resumedRotationOffset = 0
 
                 val startFromRun: Int =
@@ -3152,6 +3171,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         MessageLog.w(TAG, "[RESUME] Detected interrupted queue, last saved ${saved.ageMs / 60_000}m ago. $resumeLog")
                         sendQueueProgressEvent(next, totalRuns, "resuming", message = resumeNote)
                         resumedQueue = true
+                        if (saved.phase == PHASE_LAUNCHING) resumedFromLaunchingRun = saved.currentRun
                         resumedRotationOffset = saved.rotationOffset
                         next
                     }
@@ -3161,6 +3181,12 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 var completedRuns = priorCompletedRuns
                 if (enableRunQueue && !resumedQueue) {
                     rebasePersistedCareerEndCreditForFreshSession(context, resumedQueue = false)
+                } else if (enableRunQueue && resumedFromLaunchingRun != null) {
+                    migratePersistedLegacyCareerEndKeyForLaunchingResume(
+                        context,
+                        savedPhaseWasLaunching = true,
+                        savedCurrentRun = resumedFromLaunchingRun!!,
+                    )
                 }
                 if (resumedQueue && rotation.enabled && resumedRotationOffset != 0) {
                     rotationCursorOffset = resumedRotationOffset

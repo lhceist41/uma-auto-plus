@@ -14,6 +14,7 @@ internal data class CareerEndKey(
     val atMs: Long,
     val credited: Boolean = false,
     val creditedRun: Int? = null,
+    val legacyUnversioned: Boolean = false,
 )
 
 /** Stop keys for a resumed career halted before playing a turn; the career stays running in the game's slot. */
@@ -131,18 +132,34 @@ internal fun careerEndKeyValue(key: CareerEndKey): String =
         .put("scenario", key.scenario)
         .put("fans", key.fans)
         .put("atMs", key.atMs)
+        .put("credited", key.credited)
         .apply {
-            if (key.credited) put("credited", true)
             key.creditedRun?.let { put("creditedRun", it) }
         }.toString()
 
 /** Marks a recorded [CareerEndKey] as credited to [creditedRun] when `completedRuns` increments. */
 internal fun markCareerEndKeyCredited(saved: CareerEndKey?, creditedRun: Int): CareerEndKey? =
-    saved?.copy(credited = true, creditedRun = creditedRun)
+    saved?.copy(credited = true, creditedRun = creditedRun, legacyUnversioned = false)
 
 /** Clears the credited flag on [saved] when `haltCareerNotFinished` / `markFinishLost` revokes credit. */
 internal fun clearCareerEndKeyCredit(saved: CareerEndKey?): CareerEndKey? =
-    saved?.copy(credited = false, creditedRun = null)
+    saved?.copy(credited = false, creditedRun = null, legacyUnversioned = false)
+
+/**
+ * Upgrade bridge: a legacy 4-field [CareerEndKey] (written before `credited` was persisted) paired
+ * with a saved `PHASE_LAUNCHING` resume record represents a career whose run was already counted on
+ * the prior build (`savedCurrentRun`). Promotes it to credited so installing over a saved
+ * `PHASE_LAUNCHING` record never double-credits a leftover end screen, while modern keys whose
+ * credit was explicitly cleared (`credited=false`, `legacyUnversioned=false`) stay uncredited.
+ */
+internal fun migrateLegacyCareerEndKeyForLaunchingResume(
+    saved: CareerEndKey?,
+    savedPhaseWasLaunching: Boolean,
+    savedCurrentRun: Int,
+): CareerEndKey? {
+    if (!savedPhaseWasLaunching || saved == null || !saved.legacyUnversioned || saved.credited) return saved
+    return saved.copy(credited = true, creditedRun = savedCurrentRun.coerceAtLeast(0), legacyUnversioned = false)
+}
 
 /**
  * Re-scopes an already-credited [CareerEndKey] from an earlier queue session to `creditedRun = 0`
@@ -182,6 +199,7 @@ internal fun parseCareerEndKey(raw: String?): CareerEndKey? {
     if (raw.isNullOrBlank()) return null
     return try {
         val json = JSONObject(raw)
+        val hasCreditedField = json.has("credited")
         val credited = json.optBoolean("credited", false)
         val creditedRun = if (json.has("creditedRun") && !json.isNull("creditedRun")) json.optInt("creditedRun") else null
         CareerEndKey(
@@ -191,6 +209,7 @@ internal fun parseCareerEndKey(raw: String?): CareerEndKey? {
             atMs = json.getLong("atMs"),
             credited = credited,
             creditedRun = creditedRun,
+            legacyUnversioned = !hasCreditedField,
         )
     } catch (_: Exception) {
         null

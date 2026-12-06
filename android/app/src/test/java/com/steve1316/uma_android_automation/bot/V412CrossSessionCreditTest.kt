@@ -96,6 +96,50 @@ class V412CrossSessionCreditTest {
         assertTrue(rebaseIdx in 0 until loopIdx, "fresh non-resumed queue must rebase persisted credited key before the queue loop")
     }
 
+    @Test
+    fun `legacy 4-field key paired with saved PHASE_LAUNCHING promotes to credited while PHASE_CAREER and revoked keys stay uncredited`() {
+        val legacyRaw = """{"trainee":"King_Halo","scenario":"URA Finale","fans":180000,"atMs":$now}"""
+        val legacy = parseCareerEndKey(legacyRaw)!!
+        assertFalse(legacy.credited)
+        assertTrue(legacy.legacyUnversioned)
+
+        // Upgrading over a saved PHASE_LAUNCHING(1) resume record promotes the legacy 4-field key to creditedRun = 1,
+        // so resuming at run 2 sees the prior career as already credited and refuses to double-credit it.
+        val promoted =
+            parseCareerEndKey(
+                careerEndKeyValue(
+                    migrateLegacyCareerEndKeyForLaunchingResume(
+                        saved = legacy,
+                        savedPhaseWasLaunching = true,
+                        savedCurrentRun = 1,
+                    )!!,
+                ),
+            )!!
+        assertTrue(promoted.credited)
+        assertEquals(1, promoted.creditedRun)
+        assertFalse(promoted.legacyUnversioned)
+        assertTrue(
+            careerEndKeyAlreadyCredited(promoted, currentRun = 2, resumedQueue = true),
+            "promoted legacy key must treat run 1's career as already credited when resuming run 2",
+        )
+
+        // Upgrading over a saved PHASE_CAREER(1) record does NOT promote the legacy key.
+        val unpromotedCareer = migrateLegacyCareerEndKeyForLaunchingResume(legacy, savedPhaseWasLaunching = false, savedCurrentRun = 1)!!
+        assertFalse(unpromotedCareer.credited)
+
+        // A modern key whose credit was explicitly cleared ("credited": false) is NOT legacy and must never be promoted.
+        val modernRevoked = parseCareerEndKey(careerEndKeyValue(clearCareerEndKeyCredit(xCreditedByQueueARun3)!!))!!
+        assertFalse(modernRevoked.legacyUnversioned)
+        assertFalse(modernRevoked.credited)
+        val afterMigrate = migrateLegacyCareerEndKeyForLaunchingResume(modernRevoked, savedPhaseWasLaunching = true, savedCurrentRun = 1)!!
+        assertFalse(afterMigrate.credited, "explicitly revoked modern key must never be re-promoted")
+
+        val startModule = source("StartModule.kt")
+        val migrateIdx = startModule.indexOf("migratePersistedLegacyCareerEndKeyForLaunchingResume(")
+        val loopIdx = startModule.indexOf("for (i in startFromRun..totalRuns)")
+        assertTrue(migrateIdx in 0 until loopIdx, "legacy PHASE_LAUNCHING upgrade migration must run before the queue loop")
+    }
+
     private fun source(relative: String): String {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         repeat(8) {
