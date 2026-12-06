@@ -3706,11 +3706,11 @@ abstract class Campaign(game: Game) : Task(game) {
         updateEstimatedRank()
         trainee.logInfo()
 
-        setFastSkipIfOff("main screen")
-
         if (date.dayObserved) {
             runCatching { Racing.clearStallRestartBudgetIfTurnAdvanced(game.myContext, date.day) }
         }
+
+        setFastSkipIfOff("main screen")
 
         // Scenario-specific main screen entry hook (e.g. for item usage).
         onMainScreenEntry()
