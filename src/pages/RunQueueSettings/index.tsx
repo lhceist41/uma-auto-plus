@@ -359,7 +359,7 @@ const RunQueueSettings = () => {
 
                                                     <Text style={styles.inputLabel}>Preferred Borrow (optional)</Text>
                                                     <Text style={styles.inputDescription}>
-                                                        Card or character name to pin ahead of the Smart Borrow list for this trainee. Leave blank to use the Smart Borrow list.
+                                                        Card or character name to pin ahead of the Smart Borrow list for this trainee. Leave blank to use the Smart Borrow list. Only used when Smart Borrow is on.
                                                     </Text>
                                                     <TextInput
                                                         style={styles.textInput}
