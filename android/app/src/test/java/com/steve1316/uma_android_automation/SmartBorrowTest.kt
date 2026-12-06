@@ -209,7 +209,12 @@ class TraineeConflictBorrowTest {
         assertEquals(true, nav.contains("resolvePreferredBorrowName("))
         assertEquals(true, nav.contains("appliedRotationPreferredBorrowName"))
         assertEquals(2, Regex("val pinnedName = activePreferredBorrowName\\(\\)").findAll(nav).count())
-        assertEquals(true, start.contains("setAppliedRotationPreferredBorrowName(context, rotation.preferredBorrowForIndex(index))"))
+        val borrowSyncCall = "setAppliedRotationPreferredBorrowName(context, rotation.preferredBorrowForIndex(index))"
+        val resyncFn = start.substringAfter("fun resyncRotationOntoCareer(").substringBefore("\n        /**")
+        val applyFn = start.substringAfter("private fun applyRotationForRun(").substringBefore("\n    /**")
+        assertEquals(true, resyncFn.contains(borrowSyncCall))
+        assertEquals(true, applyFn.contains(borrowSyncCall))
+        assertEquals(2, Regex(Regex.escape(borrowSyncCall)).findAll(start).count())
         assertEquals(true, start.contains("setAppliedRotationPreferredBorrowName(context, \"\")"))
     }
 }

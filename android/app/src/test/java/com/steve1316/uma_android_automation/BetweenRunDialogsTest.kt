@@ -635,8 +635,25 @@ class BetweenRunDialogsTest {
             )
 
             // Wiring: primary ButtonCareerHome, last-resort ButtonMenuBarHomeSelected, deepHomeProbe,
-            // and handleHomeScreen all yield to dialog banners and title screens before tapping Home.
-            assertTrue(detect.contains("ButtonCareerHome.check(iu, sourceBitmap = bitmap) &&\n            isUsableHomeScreen("))
+            // and handleHomeScreen all yield to dialog banners and title screens before tapping Home,
+            // and pass the live dialog-banner check (never a hardcoded false) into isUsableHomeScreen.
+            val detectHomeGuard =
+                detect
+                    .substringAfter("ButtonCareerHome.check(iu, sourceBitmap = bitmap) &&")
+                    .substringBefore("return LaunchScreenState.HOME_SCREEN")
+            assertTrue(detectHomeGuard.contains("isUsableHomeScreen("))
+            assertTrue(
+                detectHomeGuard.contains("dialogBannerUp = hasDialogBannerForHomeGuard(bitmap)"),
+                "detectScreenState ButtonCareerHome must pass live hasDialogBannerForHomeGuard(bitmap) as dialogBannerUp",
+            )
+            assertTrue(
+                detectHomeGuard.contains("titleScreenShown = isTitleScreen(bitmap)"),
+                "detectScreenState ButtonCareerHome must pass live isTitleScreen(bitmap)",
+            )
+            assertTrue(
+                detectHomeGuard.contains("umaOutingBannerShown = LabelUmaOutingBanner.check(iu, sourceBitmap = bitmap)"),
+                "detectScreenState ButtonCareerHome must pass live LabelUmaOutingBanner check",
+            )
             assertTrue(detect.contains("ButtonMenuBarHomeSelected.check(iu, sourceBitmap = bitmap) &&\n            !hasDialogBannerForHomeGuard(bitmap) &&\n            !isTitleScreen(bitmap)"))
             val deepProbe = detect.substringAfter("if (deepHomeProbe) {")
             assertTrue(
@@ -644,9 +661,24 @@ class BetweenRunDialogsTest {
                 "deepHomeProbe must guard against dialog banners and title screens before matching Home",
             )
             val homeHandler = body(navigator, "private fun handleHomeScreen(")
+            val clickIdx = homeHandler.indexOf("ButtonCareerHome.click(")
+            val guardIdx = homeHandler.indexOf("isUsableHomeScreen(")
             assertTrue(
-                homeHandler.indexOf("isUsableHomeScreen(") in 0 until homeHandler.indexOf("ButtonCareerHome.click("),
+                guardIdx in 0 until clickIdx,
                 "handleHomeScreen must re-check overlay/title guards before clicking CAREER",
+            )
+            val handleHomeGuard = homeHandler.substring(guardIdx, clickIdx)
+            assertTrue(
+                handleHomeGuard.contains("dialogBannerUp = hasDialogBannerForHomeGuard(bitmap)"),
+                "handleHomeScreen must pass live hasDialogBannerForHomeGuard(bitmap) as dialogBannerUp",
+            )
+            assertTrue(
+                handleHomeGuard.contains("titleScreenShown = isTitleScreen(bitmap)"),
+                "handleHomeScreen must pass live isTitleScreen(bitmap)",
+            )
+            assertTrue(
+                handleHomeGuard.contains("umaOutingBannerShown = LabelUmaOutingBanner.check(iu, sourceBitmap = bitmap)"),
+                "handleHomeScreen must pass live LabelUmaOutingBanner check",
             )
         }
 

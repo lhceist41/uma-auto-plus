@@ -205,9 +205,14 @@ class SupportDeckSelectorTest {
         }
 
         @Test
-        fun `StartModule syncs rotation support deck overrides and resets them on non-rotation runs`() {
+        fun `StartModule syncs rotation support deck overrides at both resync and run-apply sites and resets them on non-rotation runs`() {
             val startSrc = sourceFile("StartModule.kt").readText().replace("\r\n", "\n")
-            assertTrue(startSrc.contains("setAppliedRotationSupportDeckIndex(context, rotation.supportDeckForIndex(index))"))
+            val syncCall = "setAppliedRotationSupportDeckIndex(context, rotation.supportDeckForIndex(index))"
+            val resyncFn = startSrc.substringAfter("fun resyncRotationOntoCareer(").substringBefore("\n        /**")
+            val applyFn = startSrc.substringAfter("private fun applyRotationForRun(").substringBefore("\n    /**")
+            assertTrue(resyncFn.contains(syncCall), "resyncRotationOntoCareer must sync appliedRotationSupportDeckIndex")
+            assertTrue(applyFn.contains(syncCall), "applyRotationForRun must sync appliedRotationSupportDeckIndex")
+            assertEquals(2, Regex(Regex.escape(syncCall)).findAll(startSrc).count(), "both rotation deck sync sites must stay wired")
             assertTrue(startSrc.contains("if (!(enableRunQueue && rotation.enabled)) {\n                    setAppliedRotationSupportDeckIndex(context, 0)"))
         }
 
