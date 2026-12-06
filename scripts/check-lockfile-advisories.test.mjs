@@ -15,6 +15,10 @@ test("compareSemver orders major, minor, patch, and prereleases numerically", ()
     assert.ok(compareSemver("14.0.7", "14.0.5") > 0)
     assert.ok(compareSemver("7.1.1-rc.0", "7.1.1") < 0, "prerelease must sort below release")
     assert.ok(compareSemver("7.1.1", "7.1.1-rc.0") > 0)
+    assert.ok(compareSemver("7.1.1-rc.2", "7.1.1-rc.10") < 0, "numeric prerelease identifiers compare numerically")
+    assert.ok(compareSemver("7.1.1-rc.10", "7.1.1-rc.2") > 0)
+    assert.ok(compareSemver("7.1.1-1", "7.1.1-alpha") < 0, "numeric prerelease identifier sorts below alphanumeric")
+    assert.ok(compareSemver("7.1.1-alpha", "7.1.1-alpha.1") < 0, "shorter prerelease sorts below longer with same prefix")
 })
 
 test("npm aliases, prereleases, undocumented glob specs, and empty lockfiles all fail closed", () => {

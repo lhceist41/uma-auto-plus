@@ -59,10 +59,12 @@ export function parseYarnLock(lockText) {
     return entries
 }
 
+const NUMERIC_ID = /^\d+$/
+
 /**
  * Compares two semver strings (`major.minor.patch[-prerelease]`).
  * A prerelease sorts strictly lower than its matching release (e.g. `7.1.1-rc.0 < 7.1.1`),
- * so prerelease versions of a fixed release are never treated as patched.
+ * and numeric prerelease identifiers compare numerically (e.g. `7.1.1-rc.2 < 7.1.1-rc.10`).
  */
 export function compareSemver(a, b) {
     const [coreA, preA = ""] = a.split("-", 2)
@@ -76,7 +78,18 @@ export function compareSemver(a, b) {
     if (preA === preB) return 0
     if (preA === "") return 1
     if (preB === "") return -1
-    return preA < preB ? -1 : 1
+    const idsA = preA.split(".")
+    const idsB = preB.split(".")
+    const len = Math.min(idsA.length, idsB.length)
+    for (let i = 0; i < len; i++) {
+        if (idsA[i] === idsB[i]) continue
+        const numA = NUMERIC_ID.test(idsA[i])
+        const numB = NUMERIC_ID.test(idsB[i])
+        if (numA && numB) return Number.parseInt(idsA[i], 10) - Number.parseInt(idsB[i], 10)
+        if (numA !== numB) return numA ? -1 : 1
+        return idsA[i] < idsB[i] ? -1 : 1
+    }
+    return idsA.length - idsB.length
 }
 
 /** Returns true when `version` falls inside the advisory's `[min, max]` bounds. */
