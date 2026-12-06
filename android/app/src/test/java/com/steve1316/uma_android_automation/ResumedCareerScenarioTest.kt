@@ -495,45 +495,89 @@ class ResumedCareerScenarioTest {
         }
 
         @Test
-        fun `Grand Concert main-screen theme proves GC even when the Races button is occluded by a chibi`() {
-            for (name in listOf("career_main_turn1.png", "career_after_training.png", "career_scheduled.png")) {
-                val img = loadPng("fixtures/grandconcert/$name")
-                val rawSampler = com.steve1316.uma_android_automation.utils.SparkPixelSampler { x, y -> img.getRGB(x, y) }
-                assertTrue(
-                    com.steve1316.uma_android_automation.utils.grandConcertMainScreenThemePresent(rawSampler, img.width, img.height),
-                    "$name must prove Grand Concert",
+        fun `Grand Concert top-band markers prove GC on both real chibi-occluded summer halt frames and tallphone`() {
+            val positives =
+                listOf(
+                    "fixtures/resumedscenario/gc_summer_chibi_races_1.png" to 0,
+                    "fixtures/resumedscenario/gc_summer_chibi_races_2.png" to 0,
+                    "fixtures/grandconcert/career_after_training.png" to 0,
+                    "fixtures/grandconcert/career_scheduled.png" to 0,
+                    "fixtures/tallphone/career_scheduled.png" to 94,
                 )
-                // Simulate a chibi covering the entire bottom-right Races button region (x >= 720, y >= 1500).
-                val occluded =
-                    com.steve1316.uma_android_automation.utils.SparkPixelSampler { x, y ->
-                        if (x >= 720 && y >= 1500) 0xFF886644.toInt() else img.getRGB(x, y)
-                    }
-                assertTrue(
-                    com.steve1316.uma_android_automation.utils.grandConcertMainScreenThemePresent(occluded, img.width, img.height),
-                    "$name with Races button occluded must still prove Grand Concert",
-                )
+            val savedInset = com.steve1316.uma_android_automation.utils.screenTopInset
+            try {
+                for ((path, inset) in positives) {
+                    com.steve1316.uma_android_automation.utils.screenTopInset = inset
+                    val img = loadPng(path)
+                    val rawSampler = com.steve1316.uma_android_automation.utils.SparkPixelSampler { x, y -> img.getRGB(x, y) }
+                    assertTrue(
+                        com.steve1316.uma_android_automation.utils.grandConcertCareerScreenMarkersPresent(rawSampler, img.width, img.height),
+                        "$path must prove Grand Concert via Performance Points panel + Hype Level gauge",
+                    )
+                    // Occluding the entire bottom-right Races button region cannot defeat the top-band markers.
+                    val occluded =
+                        com.steve1316.uma_android_automation.utils.SparkPixelSampler { x, y ->
+                            if (x >= 720 && y >= 1500) 0xFF886644.toInt() else img.getRGB(x, y)
+                        }
+                    assertTrue(
+                        com.steve1316.uma_android_automation.utils.grandConcertCareerScreenMarkersPresent(occluded, img.width, img.height),
+                        "$path with Races button occluded must still prove Grand Concert",
+                    )
+                }
+            } finally {
+                com.steve1316.uma_android_automation.utils.screenTopInset = savedInset
             }
         }
 
         @Test
-        fun `non-Grand-Concert main screens stay negative for the Grand Concert theme marker`() {
-            val negatives =
-                listOf(
-                    "fixtures/trainingselection/career_menu_after_back.png",
-                    "fixtures/grandconcert/quickmode_dont_use.png",
-                    "fixtures/grandmasters/main_turn_predebut.png",
-                    "fixtures/grandmasters/main_gm_phase_5turns.png",
-                    "fixtures/grandmasters/main_wisdom_ready_8slots.png",
-                    "fixtures/grandmasters/main_gm_finale_race_day.png",
-                )
-            for (path in negatives) {
-                val img = loadPng(path)
-                val sampler = com.steve1316.uma_android_automation.utils.SparkPixelSampler { x, y -> img.getRGB(x, y) }
-                assertFalse(
-                    com.steve1316.uma_android_automation.utils.grandConcertMainScreenThemePresent(sampler, img.width, img.height),
-                    "$path must not read as Grand Concert",
-                )
+        fun `real Trackblazer pre-debut frame and every non-GC portrait fixture stay negative`() {
+            val tbImg = loadPng("fixtures/resumedscenario/trackblazer_predebut_negative.png")
+            val tbSampler = com.steve1316.uma_android_automation.utils.SparkPixelSampler { x, y -> tbImg.getRGB(x, y) }
+            assertFalse(
+                com.steve1316.uma_android_automation.utils.grandConcertCareerScreenMarkersPresent(tbSampler, tbImg.width, tbImg.height),
+                "real Trackblazer Junior Pre-Debut frame (with pink stat row) must never match Grand Concert",
+            )
+
+            // Sweep every full portrait PNG fixture in src/test/resources/fixtures except the known
+            // unlocked Grand Concert main-screen captures.
+            var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+            var fixturesRoot: File? = null
+            repeat(8) {
+                val candidate = File(dir, "android/app/src/test/resources/fixtures")
+                val alt = File(dir, "src/test/resources/fixtures")
+                if (candidate.isDirectory) fixturesRoot = candidate
+                else if (alt.isDirectory) fixturesRoot = alt
+                dir = dir?.parentFile
             }
+            val root = requireNotNull(fixturesRoot) { "fixtures directory not found" }
+            val expectedPositives =
+                setOf(
+                    "resumedscenario/gc_summer_chibi_races_1.png",
+                    "resumedscenario/gc_summer_chibi_races_2.png",
+                    "grandconcert/career_after_training.png",
+                    "grandconcert/career_scheduled.png",
+                    "tallphone/career_scheduled.png",
+                )
+            var checkedNegatives = 0
+            root.walkTopDown()
+                .filter { it.isFile && it.extension.equals("png", ignoreCase = true) }
+                .sortedBy { it.path }
+                .forEach { file ->
+                    val rel = file.relativeTo(root).path.replace('\\', '/')
+                    if (rel in expectedPositives) return@forEach
+                    val img = file.inputStream().use { com.steve1316.uma_android_automation.utils.FixturePng.read(it) }
+                    if (img.width < 500 || img.height < img.width) return@forEach
+                    val sampler =
+                        com.steve1316.uma_android_automation.utils.SparkPixelSampler { x, y ->
+                            img.getRGB(x.coerceIn(0, img.width - 1), y.coerceIn(0, img.height - 1))
+                        }
+                    assertFalse(
+                        com.steve1316.uma_android_automation.utils.grandConcertCareerScreenMarkersPresent(sampler, img.width, img.height),
+                        "non-GC-main fixture $rel must not match Grand Concert markers",
+                    )
+                    checkedNegatives++
+                }
+            assertTrue(checkedNegatives >= 100, "expected full-screen negative fixture sweep to cover >= 100 captures, got $checkedNegatives")
         }
 
         @Test
@@ -567,7 +611,8 @@ class ResumedCareerScenarioTest {
             assertTrue(taskSrc.contains("if (shouldRecordCareerEnd(result.code, StartModule.queueStopKey)) {\n            careerEndLedgerLine(result)?.let { MessageLog.i(TAG, it) }\n        }"))
             val campaignSrc = source("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Campaign.kt")
             val onScreen = campaignSrc.substring(campaignSrc.indexOf("private fun scenariosOnScreen()"), campaignSrc.indexOf("private fun checkReEnteredCareerScenario()"))
-            assertTrue(onScreen.contains("grandConcertMainScreenThemePresent("))
+            assertTrue(onScreen.contains("grandConcertCareerScreenMarkersPresent("))
+            assertFalse(campaignSrc.contains("grandConcertMainScreenThemePresent"), "unsafe pink stat-row probe must be removed")
         }
     }
 

@@ -114,7 +114,7 @@ import com.steve1316.uma_android_automation.utils.isMappedSurface
 import com.steve1316.uma_android_automation.utils.onScreen
 import com.steve1316.uma_android_automation.utils.SkipFixOutcome
 import com.steve1316.uma_android_automation.utils.SparkPixelSampler
-import com.steve1316.uma_android_automation.utils.grandConcertMainScreenThemePresent
+import com.steve1316.uma_android_automation.utils.grandConcertCareerScreenMarkersPresent
 import com.steve1316.uma_android_automation.utils.PagedHelpGeometry
 import com.steve1316.uma_android_automation.utils.miscNextBackSwapStreak
 import com.steve1316.uma_android_automation.utils.pagedHelpDialogPresent
@@ -613,10 +613,11 @@ abstract class Campaign(game: Game) : Task(game) {
             }
         }
         // An animated chibi on the Grand Concert main screen can cover the bottom-right Races
-        // button; fall back to the scenario's pink stat-table label row and white value cells
-        // above the action buttons so a real Grand Concert resume is not halted as unproven.
+        // button; fall back to two independent top-band Grand Concert markers (the Performance
+        // Points column and the Hype Level title band) so a real Grand Concert resume is not
+        // halted as unproven during Summer Camp or normal turns.
         if (GrandConcertScenario.KEY !in matched &&
-            grandConcertMainScreenThemePresent(SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }, bitmap.width, bitmap.height)
+            grandConcertCareerScreenMarkersPresent(SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }, bitmap.width, bitmap.height)
         ) {
             matched.add(GrandConcertScenario.KEY)
         }

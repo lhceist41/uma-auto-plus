@@ -148,18 +148,20 @@ fun grandConcertStatValueCellsAreLight(sampler: SparkPixelSampler): Boolean =
     }
 
 /**
- * True when the Grand Concert main screen's pink stat-table label row and white stat value cells
- * are both visible. Sits well above the bottom action row so an animated chibi covering the Races
- * button cannot hide Grand Concert from the re-entered career scenario check.
+ * True when two independent Grand-Concert-only main-screen markers are both present in the top
+ * band: the Performance Points panel (lavender header plus at least four of the five Da/Pa/Vo/Vi/Co
+ * colour chips in vertical order) and the Hype Level title band. Sits well above the bottom action
+ * row and does not depend on the seasonal stat-row colour, so an animated chibi covering the Races
+ * button during Summer Camp still proves Grand Concert without false-matching Trackblazer's pink
+ * stat header or any non-GC screen.
  */
-fun grandConcertMainScreenThemePresent(
+fun grandConcertCareerScreenMarkersPresent(
     screen: SparkPixelSampler,
     width: Int = 1080,
     height: Int = 1920,
-): Boolean {
-    val s = screen.onScreen(ScreenBand.BOTTOM, width, height)
-    return grandConcertPinkStatLabelRow(s) && grandConcertStatValueCellsAreLight(s)
-}
+): Boolean =
+    grandConcertPerformancePanelPresent(screen, width, height) &&
+        grandConcertHypeGaugePresent(screen.onScreen(ScreenBand.TOP, width, height))
 
 /** Observed state of the scenario / Lessons button on the career screen. All four states now
  * have a real launch-night capture (LOCKED on turn 1; UNLOCKED_SCHEDULED after a song was
