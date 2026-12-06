@@ -107,6 +107,21 @@ describe("buildRotationSnapshotRows", () => {
         expect(excludesRow?.value).toBe("")
     })
 
+    it("stamps each rotation entry's optional support deck and resets stale base decks to 0", () => {
+        const dirtyBase = { ...baseSettings, general: { ...baseSettings.general, appliedRotationSupportDeckIndex: 8 } }
+        const { rows: deckRows, missing: deckMissing } = buildRotationSnapshotRows(dirtyBase, [
+            { inGameName: "First", presetKey: preset.name, scenario: preset.scenario, supportDeckIndex: 4 },
+            { inGameName: "Second", presetKey: preset.name, scenario: preset.scenario },
+            { inGameName: "Third", presetKey: preset.name, scenario: preset.scenario, supportDeckIndex: 0 },
+            { inGameName: "Fourth", presetKey: preset.name, scenario: preset.scenario, supportDeckIndex: 11 },
+        ])
+        expect(deckMissing).toHaveLength(0)
+        expect(deckRows.find((r) => r.category === "rot0_general" && r.key === "appliedRotationSupportDeckIndex")?.value).toBe(4)
+        expect(deckRows.find((r) => r.category === "rot1_general" && r.key === "appliedRotationSupportDeckIndex")?.value).toBe(0)
+        expect(deckRows.find((r) => r.category === "rot2_general" && r.key === "appliedRotationSupportDeckIndex")?.value).toBe(0)
+        expect(deckRows.find((r) => r.category === "rot3_general" && r.key === "appliedRotationSupportDeckIndex")?.value).toBe(0)
+    })
+
     it("preserves the user's skill-spend threshold + enable flag over the preset's uniform values", () => {
         // Base = user's choice (threshold 750, mid-career check OFF); every preset ships 350 + check ON.
         // Both base values must win the merge. The threshold assertion (750 vs the preset's 350) and the

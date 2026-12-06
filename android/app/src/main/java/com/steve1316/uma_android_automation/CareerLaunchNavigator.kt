@@ -1449,7 +1449,15 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         // Explicit saved-support-formation contract for THIS launch. 0 = off (null, legacy); a
         // non-zero value is carried through even if out of range, so the deck screen fails closed on
         // it rather than silently clamping. Verification latches reset so a prior run cannot vouch.
-        requestedSupportDeckIndex = SupportDeckSelector.requestedIndexOrNull(SettingsHelper.getIntSetting("runQueue", "supportDeckIndex", 0))
+        val rotationLaunchActive =
+            SettingsHelper.getBooleanSetting("runQueue", "enableRunQueue", true) &&
+                SettingsHelper.getBooleanSetting("runQueue", "enableTraineeRotation", false)
+        requestedSupportDeckIndex =
+            SupportDeckSelector.resolveRequestedIndex(
+                rotationActive = rotationLaunchActive,
+                rotationDeckIndex = SettingsHelper.getIntSetting("general", "appliedRotationSupportDeckIndex", 0),
+                queueDeckIndex = SettingsHelper.getIntSetting("runQueue", "supportDeckIndex", 0),
+            )
         supportDeckPreBorrowVerified = false
         supportDeckPostBorrowVerified = false
         supportDeckAutoFillSuppressedLogged = false

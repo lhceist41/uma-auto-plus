@@ -113,6 +113,23 @@ class LaunchIdentityHashTest {
             assertNotEquals(v.getString("hash"), LaunchIdentityGate.stableHash(withoutRunQueue.joinToString("\n")))
         }
 
+        @Test
+        fun `per-rotation support deck changes both the launch hash and rotation queue identity`() {
+            val baseRows =
+                mapOf(
+                    "general.appliedRotationSupportDeckIndex" to "0",
+                    "runQueue.enableTraineeRotation" to "true",
+                    "runQueue.traineeRotation" to """[{"inGameName":"King Halo","presetKey":"King Halo","scenario":"Grandmasters"}]""",
+                )
+            val deckRows =
+                baseRows +
+                    ("runQueue.traineeRotation" to """[{"inGameName":"King Halo","presetKey":"King Halo","scenario":"Grandmasters","supportDeckIndex":4}]""")
+            assertNotEquals(LaunchIdentityGate.identityHash(baseRows), LaunchIdentityGate.identityHash(deckRows))
+            assertNotEquals(LaunchIdentityGate.queueIdentity(baseRows, rotation = true), LaunchIdentityGate.queueIdentity(deckRows, rotation = true))
+            val appliedDeckRows = baseRows + ("general.appliedRotationSupportDeckIndex" to "4")
+            assertNotEquals(LaunchIdentityGate.identityHash(baseRows), LaunchIdentityGate.identityHash(appliedDeckRows))
+        }
+
         private fun compareCodePoints(a: String, b: String): Int {
             val x = a.codePoints().toArray()
             val y = b.codePoints().toArray()

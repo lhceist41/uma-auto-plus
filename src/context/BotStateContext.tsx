@@ -58,6 +58,9 @@ export interface Settings {
         // the game's sticky preselection. Not user-facing controls.
         appliedPresetTrainee: string
         appliedPresetTraineeExcludes: string
+        // Internal: per-rotation saved support deck override (1..10, 0 = use queue deck), stamped into
+        // rotation snapshots and reset on non-rotation runs and Home preset applies.
+        appliedRotationSupportDeckIndex: number
         // Internal: monotonic launch-config revision, bumped on every preset apply. The Start
         // barrier reads this row back out of SQLite to prove the selected preset persisted
         // before launching (a stale read once launched the wrong trainee). Not a user control.
@@ -440,7 +443,7 @@ export interface Settings {
         // presets) the in-game Trainee Select matcher must skip. A bare base-name target is
         // outfit-insensitive, so without this the bot can pick the wrong owned outfit. Derived on
         // preset pick; empty/absent for outfit-specific entries and pre-existing configs.
-        traineeRotation: { inGameName: string; presetKey: string; scenario: string; excludeOutfits?: string[] }[]
+        traineeRotation: { inGameName: string; presetKey: string; scenario: string; excludeOutfits?: string[]; supportDeckIndex?: number }[]
     }
 
     // Scenario specific overrides
@@ -493,6 +496,7 @@ export const defaultSettings: Settings = {
         enableRecreationCatchUp: true,
         appliedPresetTrainee: "",
         appliedPresetTraineeExcludes: "",
+        appliedRotationSupportDeckIndex: 0,
         settingsRevision: 0,
     },
     racing: {

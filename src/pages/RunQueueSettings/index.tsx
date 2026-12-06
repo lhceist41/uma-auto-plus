@@ -5,6 +5,7 @@ import { useTheme } from "../../context/ThemeContext"
 import { BotStateContext, defaultSettings } from "../../context/BotStateContext"
 import CustomSlider from "../../components/CustomSlider"
 import CustomCheckbox from "../../components/CustomCheckbox"
+import CustomSelect from "../../components/CustomSelect"
 import PresetPicker from "../../components/PresetPicker"
 import CustomButton from "../../components/CustomButton"
 import CustomTitle from "../../components/CustomTitle"
@@ -89,6 +90,13 @@ const RunQueueSettings = () => {
     const [pickerForRow, setPickerForRow] = useState<number | null>(null)
 
     const rotation = runQueueSettings.traineeRotation
+    const rotationDeckOptions = useMemo(
+        () => [
+            { value: "0", label: "Use queue default" },
+            ...Array.from({ length: 10 }, (_, idx) => ({ value: String(idx + 1), label: `Deck ${idx + 1}` })),
+        ],
+        []
+    )
     const updateRotationEntry = (index: number, patch: Partial<(typeof rotation)[number]>) => {
         updateSetting(
             "traineeRotation",
@@ -331,6 +339,22 @@ const RunQueueSettings = () => {
                                                         placeholderTextColor={colors.foreground + "55"}
                                                         autoCapitalize="none"
                                                         autoCorrect={false}
+                                                    />
+
+                                                    <Text style={styles.inputLabel}>Support Deck (optional)</Text>
+                                                    <Text style={styles.inputDescription}>
+                                                        Override Required Support Deck for this trainee (Deck 1-10). Leave on Use queue default to follow the queue setting above.
+                                                    </Text>
+                                                    <CustomSelect
+                                                        options={rotationDeckOptions}
+                                                        value={String(entry.supportDeckIndex && entry.supportDeckIndex >= 1 && entry.supportDeckIndex <= 10 ? entry.supportDeckIndex : 0)}
+                                                        onValueChange={(value) => {
+                                                            const parsed = Number(value)
+                                                            updateRotationEntry(i, {
+                                                                supportDeckIndex: Number.isInteger(parsed) && parsed >= 1 && parsed <= 10 ? parsed : undefined,
+                                                            })
+                                                        }}
+                                                        placeholder="Use queue default"
                                                     />
 
                                                     <CustomButton variant="destructive" size="sm" style={{ marginTop: 10 }} onPress={() => removeRotationEntry(i)}>

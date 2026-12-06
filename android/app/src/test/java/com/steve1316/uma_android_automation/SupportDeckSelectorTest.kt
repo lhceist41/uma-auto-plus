@@ -48,6 +48,20 @@ class SupportDeckSelectorTest {
             assertEquals(11, SupportDeckSelector.requestedIndexOrNull(11))
             assertEquals(-1, SupportDeckSelector.requestedIndexOrNull(-1))
         }
+
+        @Test
+        fun `rotation override wins when rotation is active and non-zero, else queue deck applies`() {
+            assertEquals(4, SupportDeckSelector.resolveRequestedIndex(rotationActive = true, rotationDeckIndex = 4, queueDeckIndex = 2))
+            assertEquals(2, SupportDeckSelector.resolveRequestedIndex(rotationActive = true, rotationDeckIndex = 0, queueDeckIndex = 2))
+            assertNull(SupportDeckSelector.resolveRequestedIndex(rotationActive = true, rotationDeckIndex = 0, queueDeckIndex = 0))
+            assertEquals(11, SupportDeckSelector.resolveRequestedIndex(rotationActive = true, rotationDeckIndex = 11, queueDeckIndex = 2))
+        }
+
+        @Test
+        fun `non-rotation runs ignore any leftover rotation support deck override`() {
+            assertEquals(2, SupportDeckSelector.resolveRequestedIndex(rotationActive = false, rotationDeckIndex = 4, queueDeckIndex = 2))
+            assertNull(SupportDeckSelector.resolveRequestedIndex(rotationActive = false, rotationDeckIndex = 4, queueDeckIndex = 0))
+        }
     }
 
     @Nested
@@ -184,8 +198,17 @@ class SupportDeckSelectorTest {
         @Test
         fun `navigate resolves the required deck through the selector, reset per attempt`() {
             assertTrue(nav.contains("SupportDeckSelector.requestedIndexOrNull("), "the required deck is derived through the pure gate")
+            assertTrue(nav.contains("SupportDeckSelector.resolveRequestedIndex("), "navigate must resolve per-rotation deck overrides through the selector")
+            assertTrue(nav.contains("appliedRotationSupportDeckIndex"), "navigate must read the rotation deck override")
             assertTrue(nav.contains("supportDeckPreBorrowVerified = false"), "pre-borrow verification is reset per navigate()")
             assertTrue(nav.contains("supportDeckPostBorrowVerified = false"), "post-borrow verification is reset per navigate()")
+        }
+
+        @Test
+        fun `StartModule syncs rotation support deck overrides and resets them on non-rotation runs`() {
+            val startSrc = sourceFile("StartModule.kt").readText().replace("\r\n", "\n")
+            assertTrue(startSrc.contains("setAppliedRotationSupportDeckIndex(context, rotation.supportDeckForIndex(index))"))
+            assertTrue(startSrc.contains("if (!(enableRunQueue && rotation.enabled)) {\n                    setAppliedRotationSupportDeckIndex(context, 0)"))
         }
 
         @Test

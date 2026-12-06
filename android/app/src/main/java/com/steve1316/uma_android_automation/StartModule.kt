@@ -481,11 +481,16 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             // outfit the navigator must skip that outfit's banner. Parallel to inGameNames; empty for
             // outfit-specific entries and for configs saved before this field existed.
             val excludeOutfitsByIndex: List<List<String>> = emptyList(),
+            // Optional per-slot saved support deck override (1..10; 0 = use queue deck).
+            val supportDeckByIndex: List<Int> = emptyList(),
         ) {
             val count: Int get() = inGameNames.size
 
             /** Sibling outfits to exclude for rotation slot [index], or empty if none / out of range. */
             fun excludesForIndex(index: Int): List<String> = excludeOutfitsByIndex.getOrElse(index) { emptyList() }
+
+            /** Optional saved support deck override for rotation slot [index], or 0 when absent/out of range. */
+            fun supportDeckForIndex(index: Int): Int = supportDeckByIndex.getOrElse(index) { 0 }.takeIf { it in 1..10 } ?: 0
 
             /** 0-based rotation slot for a 1-based run number (blocks of [switchEvery], cycling). */
             fun indexForRun(run: Int): Int {
@@ -853,6 +858,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             val switchEvery = maxOf(1, SettingsHelper.getIntSetting("runQueue", "switchEveryNRuns", 3))
             var names: List<String> = emptyList()
             var excludes: List<List<String>> = emptyList()
+            var supportDecks: List<Int> = emptyList()
             try {
                 val arr = JSONArray(SettingsHelper.getStringSetting("runQueue", "traineeRotation"))
                 names = (0 until arr.length()).map { arr.getJSONObject(it).optString("inGameName", "") }
@@ -865,12 +871,18 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             (0 until ex.length()).mapNotNull { j -> ex.optString(j, "").trim().takeIf { it.isNotEmpty() } }
                         }
                     }
+                supportDecks =
+                    (0 until arr.length()).map { i ->
+                        val raw = arr.getJSONObject(i).optInt("supportDeckIndex", 0)
+                        if (raw in 1..10) raw else 0
+                    }
             } catch (e: Exception) {
                 MessageLog.w(TAG, "[ROTATION] Could not parse traineeRotation list: ${e.message}")
                 names = emptyList()
                 excludes = emptyList()
+                supportDecks = emptyList()
             }
-            return RotationConfig(names.isNotEmpty(), switchEvery, names, excludes)
+            return RotationConfig(names.isNotEmpty(), switchEvery, names, excludes, supportDecks)
         }
 
         /**
@@ -1076,6 +1088,21 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             }
         }
 
+        /** Keeps the per-rotation support deck override in sync on live settings (0 resets to queue default). */
+        fun setAppliedRotationSupportDeckIndex(context: Context, deckIndex: Int) {
+            try {
+                val dbFile = File(context.filesDir, "SQLite/settings.db")
+                if (!dbFile.exists()) return
+                val normalized = if (deckIndex in 1..10) deckIndex else 0
+                SettingsDatabase.get(context).execSQL(
+                    "INSERT OR REPLACE INTO settings (category, key, value) VALUES (?, ?, ?)",
+                    arrayOf("general", "appliedRotationSupportDeckIndex", normalized.toString()),
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "[ROTATION] Failed to record rotation support deck override: ${e.message}")
+            }
+        }
+
         /**
          * Marks whether the upcoming launch must switch the in-game trainee. The launch navigator
          * clears this once its Trainee Select handler has selected + verified the target; if it is
@@ -1203,6 +1230,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             setCurrentTrainee(context, target)
             setCurrentTraineeExcludes(context, rotation.excludesForIndex(index))
             setAppliedPresetTrainee(context, target, rotation.excludesForIndex(index))
+            setAppliedRotationSupportDeckIndex(context, rotation.supportDeckForIndex(index))
             // Already in-career: no trainee switch can happen for this run, so disarm the backstop.
             setRotationSwitchPending(context, false)
             rotationCursorOffset = rotation.resyncOffsetFor(queueCurrentRun, index)
@@ -2176,6 +2204,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         setCurrentTrainee(context, target)
         setCurrentTraineeExcludes(context, rotation.excludesForIndex(index))
         setAppliedPresetTrainee(context, target, rotation.excludesForIndex(index))
+        setAppliedRotationSupportDeckIndex(context, rotation.supportDeckForIndex(index))
         // Arm the missed-detection backstop only on an actual switch; the navigator clears it when
         // Trainee Select is handled, and fails at Legacy Select if it is still armed.
         setRotationSwitchPending(context, switching)
@@ -2898,6 +2927,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 // by the cold-start snapshot load and the between-run switch further down.
                 val rotation = loadRotationConfig()
                 queueIdentity = com.steve1316.uma_android_automation.bot.LaunchIdentityGate.snapshotQueueIdentity(launchSnapshotRows, rotation.enabled)
+                if (!(enableRunQueue && rotation.enabled)) {
+                    setAppliedRotationSupportDeckIndex(context, 0)
+                }
                 if (enableRunQueue && rotation.enabled) {
                     MessageLog.i(TAG, "[ROTATION] Enabled: ${rotation.count} trainees, switching every ${rotation.switchEvery} run(s).")
                     // A rotation queue depends on the per-trainee snapshots the app's Start flow

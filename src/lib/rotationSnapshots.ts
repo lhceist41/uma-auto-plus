@@ -26,6 +26,8 @@ export interface RotationEntry {
     scenario: string
     /** Sibling-outfit names the in-game matcher must skip for a bare base-name target (see BotStateContext). */
     excludeOutfits?: string[]
+    /** Optional saved support deck (1..10) for this rotation entry; absent or 0 falls back to the queue deck. */
+    supportDeckIndex?: number
 }
 
 /** Base character name, for "did the picked character actually change?" comparisons. */
@@ -204,6 +206,8 @@ export function buildRotationSnapshotRows(base: Settings, rotation: RotationEntr
         if (merged.general) {
             merged.general.appliedPresetTrainee = entry.inGameName
             merged.general.appliedPresetTraineeExcludes = (entry.excludeOutfits ?? []).join("\n")
+            const deck = entry.supportDeckIndex
+            merged.general.appliedRotationSupportDeckIndex = typeof deck === "number" && Number.isInteger(deck) && deck >= 1 && deck <= 10 ? deck : 0
         }
 
         // Stamp the racing-drift snapshot so Game.warnOnRacingConfigDrift can flag a mismatch at

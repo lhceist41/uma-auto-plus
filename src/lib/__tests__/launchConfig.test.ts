@@ -6,6 +6,8 @@ import {
     identityFromRows,
     launchConfigIdentity,
     launchConfigIdentitiesMatch,
+    queueIdentity,
+    rowsFromSettingsObject,
     storageForm,
     verifyLaunchConfigPersisted,
 } from "../launchConfig"
@@ -492,5 +494,25 @@ describe("Start-barrier source guards", () => {
         expect(mgr).toContain("loadSettingsRowsSnapshot")
         expect(mgr).toContain("failStalledWriter")
         expect(mgr).not.toContain("loadSetting(f.category")
+    })
+
+    it("per-rotation support deck changes both the launch-config hash and the rotation queue identity", () => {
+        const base = makeSettings()
+        base.runQueue.enableRunQueue = true
+        base.runQueue.enableTraineeRotation = true
+        base.runQueue.traineeRotation = [{ inGameName: "King Halo", presetKey: "King Halo", scenario: "Grandmasters" }]
+        const withDeck = JSON.parse(JSON.stringify(base))
+        withDeck.runQueue.traineeRotation[0].supportDeckIndex = 4
+        const withOtherDeck = JSON.parse(JSON.stringify(base))
+        withOtherDeck.runQueue.traineeRotation[0].supportDeckIndex = 7
+
+        expect(launchConfigIdentity(withDeck).hash).not.toBe(launchConfigIdentity(base).hash)
+        expect(launchConfigIdentity(withDeck).hash).not.toBe(launchConfigIdentity(withOtherDeck).hash)
+        expect(queueIdentity(rowsFromSettingsObject(withDeck), true)).not.toBe(queueIdentity(rowsFromSettingsObject(base), true))
+        expect(queueIdentity(rowsFromSettingsObject(withDeck), true)).not.toBe(queueIdentity(rowsFromSettingsObject(withOtherDeck), true))
+
+        const withApplied = JSON.parse(JSON.stringify(base))
+        withApplied.general.appliedRotationSupportDeckIndex = 4
+        expect(launchConfigIdentity(withApplied).hash).not.toBe(launchConfigIdentity(base).hash)
     })
 })

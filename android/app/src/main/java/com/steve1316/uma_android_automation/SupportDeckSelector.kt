@@ -51,6 +51,23 @@ internal object SupportDeckSelector {
      */
     fun requestedIndexOrNull(rawSetting: Int): Int? = rawSetting.takeIf { it != 0 }
 
+    /**
+     * Resolves the required deck for a launch. When trainee rotation is active and the slot carries a
+     * non-zero override (`general.appliedRotationSupportDeckIndex`), that override takes precedence;
+     * otherwise the queue's `runQueue.supportDeckIndex` applies. Non-rotation runs ignore any stale
+     * rotation override.
+     */
+    fun resolveRequestedIndex(
+        rotationActive: Boolean,
+        rotationDeckIndex: Int,
+        queueDeckIndex: Int,
+    ): Int? =
+        if (rotationActive && rotationDeckIndex != 0) {
+            requestedIndexOrNull(rotationDeckIndex)
+        } else {
+            requestedIndexOrNull(queueDeckIndex)
+        }
+
     private val deckLabelRegex = Regex("""deck\s*(\d{1,2})""", RegexOption.IGNORE_CASE)
 
     /**
