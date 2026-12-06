@@ -1,4 +1,4 @@
-const { execFileSync } = require("child_process")
+const childProcess = require("child_process")
 const path = require("path")
 const fs = require("fs")
 
@@ -27,7 +27,7 @@ function buildBundleArgs(targetAssetsDir = assetsDir) {
     ]
 }
 
-function runBundle({ rootDir = projectRoot, targetAssetsDir = assetsDir } = {}) {
+function runBundle({ rootDir = projectRoot, targetAssetsDir = assetsDir, execFileSync = childProcess.execFileSync } = {}) {
     // Ensure the Android assets directory exists before attempting to generate the bundle.
     if (!fs.existsSync(targetAssetsDir)) {
         fs.mkdirSync(targetAssetsDir, { recursive: true })
