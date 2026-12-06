@@ -482,6 +482,24 @@ class GameDateTest {
             assertEquals(73, nullFallback.day)
             assertFalse(nullFallback.lastUpdateDayExact)
 
+            // Grandmasters finale reads preserve scenario so turns 76-78 format with Grandmasters labels.
+            val gmExact =
+                GameDate.resolveFinalsDayRead(
+                    dayString = "GM Underway",
+                    scenario = "Grandmasters",
+                    readTrackblazerText = { error("not called") },
+                    readGoalText = { error("not called") },
+                    readTurnsRemaining = { 0 },
+                )
+            val gmDate = GameDate.dateFromFinalsRead(gmExact, scenario = "Grandmasters")
+            assertEquals(78, gmDate.day)
+            assertEquals("Grandmasters", gmDate.scenario)
+            assertFalse(gmDate.toString().contains("INVALID FINALE DAY"), "got: $gmDate")
+            val gmFallback = GameDate.dateFromFinalsRead(GameDate.Companion.FinalsDayRead(null, false, "GM Underway"), scenario = "Grandmasters")
+            assertEquals(73, gmFallback.day)
+            assertEquals("Grandmasters", gmFallback.scenario)
+            assertFalse(gmFallback.lastUpdateDayExact)
+
             // Applying an inexact finale read after an exact turn must flip lastUpdateDayExact back to false.
             val live = GameDate(day = 72).apply { applyParsedDay(72, exact = true) }
             assertTrue(live.lastUpdateDayExact)

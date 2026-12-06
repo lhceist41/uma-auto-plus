@@ -217,7 +217,7 @@ class GameDate {
                 if (finalsRead.day == null) {
                     MessageLog.w(TAG, "[WARN] fromDateString:: Could not determine day in finale season. Defaulting to first day of finale (Turn 73).")
                 }
-                return dateFromFinalsRead(finalsRead)
+                return dateFromFinalsRead(finalsRead, scenario)
             }
 
             return parseYearPhaseMonth(dayString)?.apply { lastUpdateDayExact = true }
@@ -342,12 +342,12 @@ class GameDate {
         /** Result of reading a Finale screen's round; [exact] is false when the round could not be read and defaulted to turn 73. */
         internal data class FinalsDayRead(val day: Int?, val exact: Boolean, val dayString: String?)
 
-        /** Converts a [FinalsDayRead] into a [GameDate], defaulting an unreadable round to turn 73 with exactness false. */
-        internal fun dateFromFinalsRead(finalsRead: FinalsDayRead): GameDate =
+        /** Converts a [FinalsDayRead] into a [GameDate], preserving [scenario] and defaulting an unreadable round to turn 73 with exactness false. */
+        internal fun dateFromFinalsRead(finalsRead: FinalsDayRead, scenario: String? = null): GameDate =
             if (finalsRead.day == null) {
-                GameDate(day = 73).apply { lastUpdateDayExact = false }
+                GameDate(day = 73, scenario = scenario).apply { lastUpdateDayExact = false }
             } else {
-                GameDate(day = finalsRead.day).apply { lastUpdateDayExact = finalsRead.exact }
+                GameDate(day = finalsRead.day, scenario = scenario).apply { lastUpdateDayExact = finalsRead.exact }
             }
 
         /** Pure resolution of a Finale round read so exactness rules are directly testable without OCR fixtures. */
