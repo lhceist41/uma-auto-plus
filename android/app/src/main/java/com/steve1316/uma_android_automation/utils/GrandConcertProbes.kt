@@ -111,41 +111,13 @@ fun quickModeSelectedIndex(sampler: SparkPixelSampler): Int? {
     return selected.singleOrNull()
 }
 
-/**
- * The Grand Concert career screen paints its stat-table LABEL row pink (measured (255, 115,
- * 214) at y=1246..1252) where URA/Unity Cup paint it white-on-blue. The VALUE cells below it
- * stay white with the usual dark digits, which is why the shared grayscale stat OCR is
- * unaffected by the theme - this probe exists so that fact is pinned by a fixture instead of
- * assumed, and so a future theme change that DOES reach the value cells fails a test.
- */
+/** Geometry for the Grand Concert career screen's scenario button. */
 object GrandConcertTheme {
-    /** A point inside the pink stat-table label row. */
-    const val STAT_LABEL_X = 300
-    const val STAT_LABEL_Y = 1249
-
-    /** Points inside the stat VALUE cells' background (between digit strokes), which must stay
-     * near-white for the shared OCR to keep working. */
-    val STAT_VALUE_BG_POINTS = listOf(140 to 1300, 650 to 1300, 800 to 1300)
-
     /** The locked scenario button ("?") sits between Recreation and Races on the career screen's
      * second action row. Only its LOCKED appearance has been captured. */
     const val LESSON_SLOT_X = 663
     const val LESSON_SLOT_Y = 1690
 }
-
-fun grandConcertPinkStatLabelRow(sampler: SparkPixelSampler): Boolean {
-    val (r, g, b) = meanRgb(sampler, GrandConcertTheme.STAT_LABEL_X, GrandConcertTheme.STAT_LABEL_Y)
-    // Strong magenta: red and blue high, green clearly suppressed.
-    return r >= 230 && b >= 190 && r - g >= 90 && b - g >= 60
-}
-
-/** True when every sampled stat-value cell background is still near-white (the condition the
- * shared grayscale stat OCR depends on). */
-fun grandConcertStatValueCellsAreLight(sampler: SparkPixelSampler): Boolean =
-    GrandConcertTheme.STAT_VALUE_BG_POINTS.all { (x, y) ->
-        val (r, g, b) = meanRgb(sampler, x, y)
-        r >= 235 && g >= 235 && b >= 235
-    }
 
 /**
  * True when two independent Grand-Concert-only main-screen markers are both present in the top

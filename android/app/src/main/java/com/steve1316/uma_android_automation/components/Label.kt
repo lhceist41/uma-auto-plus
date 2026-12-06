@@ -387,7 +387,7 @@ object LabelDailySale : ComponentInterface {
 
 /** "Uma Outing!" lettering of the banner shared by the Uma Outing campaign popups, which have no dialog title. */
 object LabelUmaOutingBanner : ComponentInterface {
-    override val template = Template("components/label/uma_outing_banner", region = Region.topQuarter)
+    override val template = Template("components/label/uma_outing_banner", region = Region.topQuarter, confidence = 0.8)
 }
 
 /** The gold "1st" laurel: unlike the "Congratulations!" banner, it also appears on the finale Qualifier/Semi-Final wins ("You did it!"). */

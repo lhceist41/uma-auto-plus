@@ -469,7 +469,10 @@ class ResumedCareerScenarioTest {
             assertTrue(startModule.contains("nextRunCareerLaunched = navResult.success && navResult.careerLaunched"), "the launch between runs")
             assertTrue(startModule.contains("val careerLaunched = nextRunCareerLaunched.also { nextRunCareerLaunched = false }"), "one run consumes it")
             assertTrue(startModule.contains("Game(context, selection, careerInFlight, careerLaunched, scenarioPicked)"))
-            assertTrue(game.contains("if (navResult.careerLaunched) careerLaunched = true"), "the run's own launch")
+            assertTrue(
+                game.contains("if (navResult.careerLaunched) {\n                    careerLaunched = true"),
+                "the run's own launch",
+            )
         }
 
         @Test
@@ -623,7 +626,16 @@ class ResumedCareerScenarioTest {
             assertTrue(taskSrc.contains("if (shouldRecordCareerEnd(result.code, StartModule.queueStopKey)) {\n            careerEndLedgerLine(result)?.let { MessageLog.i(TAG, it) }\n        }"))
             val campaignSrc = source("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Campaign.kt")
             val onScreen = campaignSrc.substring(campaignSrc.indexOf("private fun scenariosOnScreen()"), campaignSrc.indexOf("private fun checkReEnteredCareerScenario()"))
-            assertTrue(onScreen.contains("grandConcertCareerScreenMarkersPresent("))
+            assertTrue(
+                onScreen.contains(
+                    "if (GrandConcertScenario.KEY !in matched &&\n" +
+                        "            grandConcertCareerScreenMarkersPresent(SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }, bitmap.width, bitmap.height)\n" +
+                        "        ) {\n" +
+                        "            matched.add(GrandConcertScenario.KEY)\n" +
+                        "        }",
+                ),
+                "scenariosOnScreen must add GrandConcertScenario.KEY via grandConcertCareerScreenMarkersPresent when the Races button is occluded",
+            )
             assertFalse(campaignSrc.contains("grandConcertMainScreenThemePresent"), "unsafe pink stat-row probe must be removed")
         }
     }

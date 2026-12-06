@@ -87,8 +87,8 @@ class UmaOutingPopupFixtureTest {
         return best
     }
 
-    /** The library's default confidence, which the label keeps. */
-    private val threshold = 0.8
+    /** Fixed template confidence on the banner label, independent of the player slider. */
+    private val threshold = LabelUmaOutingBanner.template.confidence
 
     /** Each fixture is rows 240 to 470 of its 1080x1920 frame. */
     private val outingFixtureTop = 240

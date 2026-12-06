@@ -31,6 +31,7 @@ import com.steve1316.uma_android_automation.components.DialogPurchaseDailyRaceTi
 import com.steve1316.uma_android_automation.components.DialogSessionError
 import com.steve1316.uma_android_automation.components.DialogSessionVerificationError
 import com.steve1316.uma_android_automation.components.DialogUtils
+import com.steve1316.uma_android_automation.components.LabelUmaOutingBanner
 import com.steve1316.uma_android_automation.utils.FixturePng
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -619,12 +620,18 @@ class BetweenRunDialogsTest {
             // templateMatchConfidence slider (0.5-1.0), so legacy dialog_title_gradient_1 (~0.74-0.77
             // on real Home frames) never blocks Home even at slider 0.5.
             assertEquals(0.8, DialogUtils.HOME_DIALOG_BANNER_CONFIDENCE)
+            assertEquals(0.8, LabelUmaOutingBanner.template.confidence, "LabelUmaOutingBanner must keep a fixed confidence independent of the player slider")
             for (slider in listOf(0.5, 0.65, 0.75, 0.8, 0.9)) {
                 val bar = DialogUtils.effectiveBannerConfidence(slider, DialogUtils.HOME_DIALOG_BANNER_CONFIDENCE)
                 assertEquals(0.8, bar, "Home dialog guard must stay fixed at 0.8 regardless of slider=$slider")
                 assertFalse(0.77 >= bar, "Home frame scoring 0.77 on dialog_title_gradient_1 must not trigger dialog guard at slider=$slider")
                 assertTrue(0.85 >= bar, "real dialog banner scoring 0.85 must still trigger dialog guard at slider=$slider")
             }
+            val isOnHomeFn = body(navigator, "fun isOnHomeScreen(")
+            assertTrue(
+                isOnHomeFn.contains("val state = detectScreenState(deepHomeProbe = true)"),
+                "isOnHomeScreen must delegate to detectScreenState(deepHomeProbe = true) so Home guards stay slider-independent",
+            )
             val dialogSrc = source("$main/components/Dialog.kt")
             val checkFn = dialogSrc.substringAfter("fun check(").substringBefore("fun titleFromPixels(")
             assertTrue(checkFn.contains("customConfidence = customConfidence"), "DialogUtils.check must forward customConfidence to findImageWithBitmap")

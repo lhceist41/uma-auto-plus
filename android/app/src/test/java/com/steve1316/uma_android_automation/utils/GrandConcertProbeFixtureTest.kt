@@ -284,21 +284,8 @@ class GrandConcertProbeFixtureTest {
     }
 
     @Nested
-    @DisplayName("career screen theme and the locked scenario button")
+    @DisplayName("career screen locked scenario button")
     inner class CareerScreen {
-        @Test
-        fun `the stat-table label row is the scenario's pink`() {
-            assertTrue(grandConcertPinkStatLabelRow(sampler("career_main_turn1")))
-        }
-
-        @Test
-        fun `the stat VALUE cells stay light, which is why the shared stat OCR is unaffected`() {
-            // This is the whole Layer-3 claim in one assertion: the theme recolours the label
-            // row, not the cells the digits sit in. If a future patch tints the cells, this test
-            // fails and the grayscale OCR gets re-audited before a career does.
-            assertTrue(grandConcertStatValueCellsAreLight(sampler("career_main_turn1")))
-        }
-
         @Test
         fun `the scenario button reads as locked on turn 1`() {
             assertEquals(LessonSlotState.LOCKED, grandConcertLessonSlotState(sampler("career_main_turn1")))
@@ -309,11 +296,6 @@ class GrandConcertProbeFixtureTest {
             // Launch-night captures now cover LOCKED (turn 1) and UNLOCKED_SCHEDULED (after a song
             // was scheduled); UNLOCKED (lit, nothing scheduled) is proven by the classifier.
             assertEquals(setOf("LOCKED", "UNLOCKED", "UNLOCKED_SCHEDULED", "UNKNOWN"), LessonSlotState.entries.map { it.name }.toSet())
-        }
-
-        @Test
-        fun `the pink-label probe does not fire on the Quick Mode dialog`() {
-            assertFalse(grandConcertPinkStatLabelRow(sampler("quickmode_dont_use")))
         }
     }
 
