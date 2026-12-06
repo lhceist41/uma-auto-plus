@@ -130,6 +130,23 @@ class LaunchIdentityHashTest {
             assertNotEquals(LaunchIdentityGate.identityHash(baseRows), LaunchIdentityGate.identityHash(appliedDeckRows))
         }
 
+        @Test
+        fun `per-rotation preferred borrow changes both the launch hash and rotation queue identity`() {
+            val baseRows =
+                mapOf(
+                    "general.appliedRotationPreferredBorrowName" to "",
+                    "runQueue.enableTraineeRotation" to "true",
+                    "runQueue.traineeRotation" to """[{"inGameName":"King Halo","presetKey":"King Halo","scenario":"Grandmasters"}]""",
+                )
+            val borrowRows =
+                baseRows +
+                    ("runQueue.traineeRotation" to """[{"inGameName":"King Halo","presetKey":"King Halo","scenario":"Grandmasters","preferredBorrowName":"Progenitors and Guides"}]""")
+            assertNotEquals(LaunchIdentityGate.identityHash(baseRows), LaunchIdentityGate.identityHash(borrowRows))
+            assertNotEquals(LaunchIdentityGate.queueIdentity(baseRows, rotation = true), LaunchIdentityGate.queueIdentity(borrowRows, rotation = true))
+            val appliedBorrowRows = baseRows + ("general.appliedRotationPreferredBorrowName" to "Progenitors and Guides")
+            assertNotEquals(LaunchIdentityGate.identityHash(baseRows), LaunchIdentityGate.identityHash(appliedBorrowRows))
+        }
+
         private fun compareCodePoints(a: String, b: String): Int {
             val x = a.codePoints().toArray()
             val y = b.codePoints().toArray()

@@ -122,6 +122,19 @@ describe("buildRotationSnapshotRows", () => {
         expect(deckRows.find((r) => r.category === "rot3_general" && r.key === "appliedRotationSupportDeckIndex")?.value).toBe(0)
     })
 
+    it("stamps each rotation entry's optional preferred borrow and clears stale base borrows", () => {
+        const dirtyBase = { ...baseSettings, general: { ...baseSettings.general, appliedRotationPreferredBorrowName: "Progenitors and Guides" } }
+        const { rows: borrowRows, missing: borrowMissing } = buildRotationSnapshotRows(dirtyBase, [
+            { inGameName: "First", presetKey: preset.name, scenario: preset.scenario, preferredBorrowName: " Light Hello " },
+            { inGameName: "Second", presetKey: preset.name, scenario: preset.scenario },
+            { inGameName: "Third", presetKey: preset.name, scenario: preset.scenario, preferredBorrowName: "   " },
+        ])
+        expect(borrowMissing).toHaveLength(0)
+        expect(borrowRows.find((r) => r.category === "rot0_general" && r.key === "appliedRotationPreferredBorrowName")?.value).toBe("Light Hello")
+        expect(borrowRows.find((r) => r.category === "rot1_general" && r.key === "appliedRotationPreferredBorrowName")?.value).toBe("")
+        expect(borrowRows.find((r) => r.category === "rot2_general" && r.key === "appliedRotationPreferredBorrowName")?.value).toBe("")
+    })
+
     it("preserves the user's skill-spend threshold + enable flag over the preset's uniform values", () => {
         // Base = user's choice (threshold 750, mid-career check OFF); every preset ships 350 + check ON.
         // Both base values must win the merge. The threshold assertion (750 vs the preset's 350) and the

@@ -515,4 +515,24 @@ describe("Start-barrier source guards", () => {
         withApplied.general.appliedRotationSupportDeckIndex = 4
         expect(launchConfigIdentity(withApplied).hash).not.toBe(launchConfigIdentity(base).hash)
     })
+
+    it("per-rotation preferred borrow changes both the launch-config hash and the rotation queue identity", () => {
+        const base = makeSettings()
+        base.runQueue.enableRunQueue = true
+        base.runQueue.enableTraineeRotation = true
+        base.runQueue.traineeRotation = [{ inGameName: "King Halo", presetKey: "King Halo", scenario: "Grandmasters" }]
+        const withBorrow = JSON.parse(JSON.stringify(base))
+        withBorrow.runQueue.traineeRotation[0].preferredBorrowName = "Progenitors and Guides"
+        const withOtherBorrow = JSON.parse(JSON.stringify(base))
+        withOtherBorrow.runQueue.traineeRotation[0].preferredBorrowName = "Light Hello"
+
+        expect(launchConfigIdentity(withBorrow).hash).not.toBe(launchConfigIdentity(base).hash)
+        expect(launchConfigIdentity(withBorrow).hash).not.toBe(launchConfigIdentity(withOtherBorrow).hash)
+        expect(queueIdentity(rowsFromSettingsObject(withBorrow), true)).not.toBe(queueIdentity(rowsFromSettingsObject(base), true))
+        expect(queueIdentity(rowsFromSettingsObject(withBorrow), true)).not.toBe(queueIdentity(rowsFromSettingsObject(withOtherBorrow), true))
+
+        const withApplied = JSON.parse(JSON.stringify(base))
+        withApplied.general.appliedRotationPreferredBorrowName = "Light Hello"
+        expect(launchConfigIdentity(withApplied).hash).not.toBe(launchConfigIdentity(base).hash)
+    })
 })

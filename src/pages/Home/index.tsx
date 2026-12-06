@@ -600,6 +600,7 @@ const Home = () => {
         merged.general.appliedPresetTrainee = deriveInGameName(presetName)
         merged.general.appliedPresetTraineeExcludes = deriveExcludeOutfits(presetName).join("\n")
         merged.general.appliedRotationSupportDeckIndex = 0
+        merged.general.appliedRotationPreferredBorrowName = ""
 
         // A preset change invalidates any Start launch already in flight: it was verifying a
         // different configuration. Refuse that launch so it cannot start the just-replaced preset.

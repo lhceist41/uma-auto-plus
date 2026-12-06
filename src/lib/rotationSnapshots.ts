@@ -28,6 +28,8 @@ export interface RotationEntry {
     excludeOutfits?: string[]
     /** Optional saved support deck (1..10) for this rotation entry; absent or 0 falls back to the queue deck. */
     supportDeckIndex?: number
+    /** Optional preferred Smart Borrow card or character name for this rotation entry; blank falls back to the queue borrow. */
+    preferredBorrowName?: string
 }
 
 /** Base character name, for "did the picked character actually change?" comparisons. */
@@ -208,6 +210,7 @@ export function buildRotationSnapshotRows(base: Settings, rotation: RotationEntr
             merged.general.appliedPresetTraineeExcludes = (entry.excludeOutfits ?? []).join("\n")
             const deck = entry.supportDeckIndex
             merged.general.appliedRotationSupportDeckIndex = typeof deck === "number" && Number.isInteger(deck) && deck >= 1 && deck <= 10 ? deck : 0
+            merged.general.appliedRotationPreferredBorrowName = typeof entry.preferredBorrowName === "string" ? entry.preferredBorrowName.trim() : ""
         }
 
         // Stamp the racing-drift snapshot so Game.warnOnRacingConfigDrift can flag a mismatch at

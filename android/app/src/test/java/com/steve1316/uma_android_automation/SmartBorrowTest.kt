@@ -181,4 +181,35 @@ class TraineeConflictBorrowTest {
         assertEquals(false, isTraineeConflictMessage(""))
         assertEquals(false, isTraineeConflictMessage("Start Career!"))
     }
+
+    @Test
+    @DisplayName("Rotation preferred borrow overrides queue borrow when active, else falls back cleanly")
+    fun testResolvePreferredBorrowName() {
+        assertEquals("Light Hello", resolvePreferredBorrowName(rotationActive = true, rotationBorrowName = " Light Hello ", queueBorrowName = "Kitasan Black"))
+        assertEquals("Kitasan Black", resolvePreferredBorrowName(rotationActive = true, rotationBorrowName = "   ", queueBorrowName = " Kitasan Black "))
+        assertNull(resolvePreferredBorrowName(rotationActive = true, rotationBorrowName = "", queueBorrowName = ""))
+        assertEquals("Kitasan Black", resolvePreferredBorrowName(rotationActive = false, rotationBorrowName = "Light Hello", queueBorrowName = "Kitasan Black"))
+        assertNull(resolvePreferredBorrowName(rotationActive = false, rotationBorrowName = "Light Hello", queueBorrowName = ""))
+    }
+
+    @Test
+    @DisplayName("Navigator and StartModule wire per-rotation preferred borrow and reset on non-rotation runs")
+    fun testRotationPreferredBorrowWiring() {
+        var dir: java.io.File? = java.io.File(System.getProperty("user.dir") ?: ".")
+        var root: java.io.File? = null
+        repeat(5) {
+            val a = java.io.File(dir, "src/main/java/com/steve1316/uma_android_automation")
+            val b = java.io.File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation")
+            if (a.isDirectory) root = a else if (b.isDirectory) root = b
+            dir = dir?.parentFile
+        }
+        val kotlinRoot = requireNotNull(root) { "could not locate Kotlin source root" }
+        val nav = java.io.File(kotlinRoot, "CareerLaunchNavigator.kt").readText().replace("\r\n", "\n")
+        val start = java.io.File(kotlinRoot, "StartModule.kt").readText().replace("\r\n", "\n")
+        assertEquals(true, nav.contains("resolvePreferredBorrowName("))
+        assertEquals(true, nav.contains("appliedRotationPreferredBorrowName"))
+        assertEquals(2, Regex("val pinnedName = activePreferredBorrowName\\(\\)").findAll(nav).count())
+        assertEquals(true, start.contains("setAppliedRotationPreferredBorrowName(context, rotation.preferredBorrowForIndex(index))"))
+        assertEquals(true, start.contains("setAppliedRotationPreferredBorrowName(context, \"\")"))
+    }
 }

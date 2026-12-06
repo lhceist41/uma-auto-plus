@@ -40,6 +40,23 @@ internal fun smartBorrowBestMatch(rowTexts: List<String>, priority: List<String>
 }
 
 /**
+ * Resolves the priority-zero preferred borrow name for a launch. When trainee rotation is active and
+ * the slot carries a non-blank override (`general.appliedRotationPreferredBorrowName`), that override
+ * takes precedence; otherwise `runQueue.preferredBorrowName` applies. Non-rotation runs ignore any
+ * leftover rotation override.
+ */
+internal fun resolvePreferredBorrowName(
+    rotationActive: Boolean,
+    rotationBorrowName: String,
+    queueBorrowName: String,
+): String? {
+    if (rotationActive) {
+        rotationBorrowName.trim().takeIf { it.isNotEmpty() }?.let { return it }
+    }
+    return queueBorrowName.trim().takeIf { it.isNotEmpty() }
+}
+
+/**
  * The character part of a borrow entry or row text: whatever follows the outfit's closing
  * bracket, falling back to the last line for bracketless OCR reads. The game's duplicate rule
  * is per CHARACTER, not per card, so exclusions must strip the outfit.

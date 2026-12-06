@@ -7526,7 +7526,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                 else -> null
             }
         val typeCountsReason = deckTypeCountsReason()
-        val pinnedName = SettingsHelper.getStringSetting("runQueue", "preferredBorrowName").trim().takeIf { it.isNotEmpty() }
+        val pinnedName = activePreferredBorrowName()
         val borrow = launchBorrowTap?.let { (identity, action) -> launchBorrowFromTap(identity, action, listOfNotNull(pinnedName) + SmartBorrowList.priority) }
         val borrowReason =
             when {
@@ -8233,9 +8233,20 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         data class TapSuppressed(val result: BorrowTapResult) : SmartBorrowPickOutcome()
     }
 
+    private fun activePreferredBorrowName(): String? {
+        val rotationActive =
+            SettingsHelper.getBooleanSetting("runQueue", "enableRunQueue", true) &&
+                SettingsHelper.getBooleanSetting("runQueue", "enableTraineeRotation", false)
+        return resolvePreferredBorrowName(
+            rotationActive = rotationActive,
+            rotationBorrowName = SettingsHelper.getStringSetting("general", "appliedRotationPreferredBorrowName"),
+            queueBorrowName = SettingsHelper.getStringSetting("runQueue", "preferredBorrowName"),
+        )
+    }
+
     private fun trySmartBorrowPick(replaceMode: Boolean = false): SmartBorrowPickOutcome {
         val allPriorities = mutableListOf<String>()
-        val pinnedName = SettingsHelper.getStringSetting("runQueue", "preferredBorrowName").trim().takeIf { it.isNotEmpty() }
+        val pinnedName = activePreferredBorrowName()
         pinnedName?.let { allPriorities.add(it) }
         allPriorities.addAll(SmartBorrowList.priority)
         // A pin occupies entry 0 and shifts the curated list down, which changes which find counts

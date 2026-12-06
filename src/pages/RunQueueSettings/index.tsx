@@ -357,6 +357,24 @@ const RunQueueSettings = () => {
                                                         placeholder="Use queue default"
                                                     />
 
+                                                    <Text style={styles.inputLabel}>Preferred Borrow (optional)</Text>
+                                                    <Text style={styles.inputDescription}>
+                                                        Card or character name to pin ahead of the Smart Borrow list for this trainee. Leave blank to use the queue borrow setting or Smart Borrow list.
+                                                    </Text>
+                                                    <TextInput
+                                                        style={styles.textInput}
+                                                        value={entry.preferredBorrowName ?? ""}
+                                                        onChangeText={(text) =>
+                                                            updateRotationEntry(i, {
+                                                                preferredBorrowName: text.length > 0 ? text : undefined,
+                                                            })
+                                                        }
+                                                        placeholder="e.g. Light Hello or Progenitors and Guides"
+                                                        placeholderTextColor={colors.foreground + "55"}
+                                                        autoCapitalize="none"
+                                                        autoCorrect={false}
+                                                    />
+
                                                     <CustomButton variant="destructive" size="sm" style={{ marginTop: 10 }} onPress={() => removeRotationEntry(i)}>
                                                         {`Remove Trainee #${i + 1}`}
                                                     </CustomButton>

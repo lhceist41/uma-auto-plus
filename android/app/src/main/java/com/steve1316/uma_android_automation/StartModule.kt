@@ -483,6 +483,8 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             val excludeOutfitsByIndex: List<List<String>> = emptyList(),
             // Optional per-slot saved support deck override (1..10; 0 = use queue deck).
             val supportDeckByIndex: List<Int> = emptyList(),
+            // Optional per-slot preferred Smart Borrow card override (blank = use queue borrow).
+            val preferredBorrowByIndex: List<String> = emptyList(),
         ) {
             val count: Int get() = inGameNames.size
 
@@ -491,6 +493,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
 
             /** Optional saved support deck override for rotation slot [index], or 0 when absent/out of range. */
             fun supportDeckForIndex(index: Int): Int = supportDeckByIndex.getOrElse(index) { 0 }.takeIf { it in 1..10 } ?: 0
+
+            /** Optional preferred Smart Borrow override for rotation slot [index], or empty when absent. */
+            fun preferredBorrowForIndex(index: Int): String = preferredBorrowByIndex.getOrElse(index) { "" }.trim()
 
             /** 0-based rotation slot for a 1-based run number (blocks of [switchEvery], cycling). */
             fun indexForRun(run: Int): Int {
@@ -859,6 +864,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             var names: List<String> = emptyList()
             var excludes: List<List<String>> = emptyList()
             var supportDecks: List<Int> = emptyList()
+            var preferredBorrows: List<String> = emptyList()
             try {
                 val arr = JSONArray(SettingsHelper.getStringSetting("runQueue", "traineeRotation"))
                 names = (0 until arr.length()).map { arr.getJSONObject(it).optString("inGameName", "") }
@@ -876,13 +882,15 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         val raw = arr.getJSONObject(i).optInt("supportDeckIndex", 0)
                         if (raw in 1..10) raw else 0
                     }
+                preferredBorrows = (0 until arr.length()).map { i -> arr.getJSONObject(i).optString("preferredBorrowName", "").trim() }
             } catch (e: Exception) {
                 MessageLog.w(TAG, "[ROTATION] Could not parse traineeRotation list: ${e.message}")
                 names = emptyList()
                 excludes = emptyList()
                 supportDecks = emptyList()
+                preferredBorrows = emptyList()
             }
-            return RotationConfig(names.isNotEmpty(), switchEvery, names, excludes, supportDecks)
+            return RotationConfig(names.isNotEmpty(), switchEvery, names, excludes, supportDecks, preferredBorrows)
         }
 
         /**
@@ -1103,6 +1111,20 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             }
         }
 
+        /** Keeps the per-rotation preferred Smart Borrow override in sync on live settings (blank resets to queue borrow). */
+        fun setAppliedRotationPreferredBorrowName(context: Context, borrowName: String) {
+            try {
+                val dbFile = File(context.filesDir, "SQLite/settings.db")
+                if (!dbFile.exists()) return
+                SettingsDatabase.get(context).execSQL(
+                    "INSERT OR REPLACE INTO settings (category, key, value) VALUES (?, ?, ?)",
+                    arrayOf("general", "appliedRotationPreferredBorrowName", borrowName.trim()),
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "[ROTATION] Failed to record rotation preferred borrow override: ${e.message}")
+            }
+        }
+
         /**
          * Marks whether the upcoming launch must switch the in-game trainee. The launch navigator
          * clears this once its Trainee Select handler has selected + verified the target; if it is
@@ -1231,6 +1253,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             setCurrentTraineeExcludes(context, rotation.excludesForIndex(index))
             setAppliedPresetTrainee(context, target, rotation.excludesForIndex(index))
             setAppliedRotationSupportDeckIndex(context, rotation.supportDeckForIndex(index))
+            setAppliedRotationPreferredBorrowName(context, rotation.preferredBorrowForIndex(index))
             // Already in-career: no trainee switch can happen for this run, so disarm the backstop.
             setRotationSwitchPending(context, false)
             rotationCursorOffset = rotation.resyncOffsetFor(queueCurrentRun, index)
@@ -2205,6 +2228,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         setCurrentTraineeExcludes(context, rotation.excludesForIndex(index))
         setAppliedPresetTrainee(context, target, rotation.excludesForIndex(index))
         setAppliedRotationSupportDeckIndex(context, rotation.supportDeckForIndex(index))
+        setAppliedRotationPreferredBorrowName(context, rotation.preferredBorrowForIndex(index))
         // Arm the missed-detection backstop only on an actual switch; the navigator clears it when
         // Trainee Select is handled, and fails at Legacy Select if it is still armed.
         setRotationSwitchPending(context, switching)
@@ -2929,6 +2953,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 queueIdentity = com.steve1316.uma_android_automation.bot.LaunchIdentityGate.snapshotQueueIdentity(launchSnapshotRows, rotation.enabled)
                 if (!(enableRunQueue && rotation.enabled)) {
                     setAppliedRotationSupportDeckIndex(context, 0)
+                    setAppliedRotationPreferredBorrowName(context, "")
                 }
                 if (enableRunQueue && rotation.enabled) {
                     MessageLog.i(TAG, "[ROTATION] Enabled: ${rotation.count} trainees, switching every ${rotation.switchEvery} run(s).")
