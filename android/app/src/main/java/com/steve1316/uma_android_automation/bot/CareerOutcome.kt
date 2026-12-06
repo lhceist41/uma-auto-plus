@@ -145,6 +145,17 @@ internal fun clearCareerEndKeyCredit(saved: CareerEndKey?): CareerEndKey? =
     saved?.copy(credited = false, creditedRun = null)
 
 /**
+ * Re-scopes an already-credited [CareerEndKey] from an earlier queue session to `creditedRun = 0`
+ * when a fresh, non-resumed queue begins. A later kill or bot stop inside run 1's duplicate
+ * resolver then resumes with `0 < 1` instead of comparing the prior session's run number against
+ * this session's run 1, while same-session keys keep their own `creditedRun = i`.
+ */
+internal fun rebaseCreditedKeyForFreshSession(saved: CareerEndKey?, resumedQueue: Boolean): CareerEndKey? {
+    if (resumedQueue || saved == null || !saved.credited || saved.creditedRun == 0) return saved
+    return saved.copy(creditedRun = 0)
+}
+
+/**
  * True when [saved] was already credited to an earlier run (or a prior session when starting a
  * fresh, non-resumed queue). Persisted directly on `queueState.careerEndKey` instead of inferred
  * from the saved queue phase so loop-top `PHASE_CAREER(i)` writes, mid-resolver Stops, process

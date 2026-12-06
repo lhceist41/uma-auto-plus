@@ -55,6 +55,7 @@ import com.steve1316.uma_android_automation.bot.hasSecureSettingsGrant as secure
 import com.steve1316.uma_android_automation.bot.markCareerEndKeyCredited
 import com.steve1316.uma_android_automation.bot.parseCareerEndKey
 import com.steve1316.uma_android_automation.bot.pickedScenarioMatchesRun
+import com.steve1316.uma_android_automation.bot.rebaseCreditedKeyForFreshSession
 import com.steve1316.uma_android_automation.bot.shouldClearSparkTransactionForRunResult
 import com.steve1316.uma_android_automation.bot.shouldClearVerdictForRunResult
 import com.steve1316.uma_android_automation.utils.BugReport
@@ -816,6 +817,19 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             val saved = parseCareerEndKey(queueStateValue(context, CAREER_END_KEY_SETTING)) ?: return
             clearCareerEndKeyCredit(saved)?.let {
                 setQueueStateValue(context, CAREER_END_KEY_SETTING, careerEndKeyValue(it))
+            }
+        }
+
+        /**
+         * Persists an already-credited `careerEndKey` from a prior session as `creditedRun = 0`
+         * when a fresh, non-resumed queue begins, before the loop writes `PHASE_CAREER(1)`.
+         */
+        internal fun rebasePersistedCareerEndCreditForFreshSession(context: Context, resumedQueue: Boolean) {
+            if (resumedQueue) return
+            val saved = parseCareerEndKey(queueStateValue(context, CAREER_END_KEY_SETTING)) ?: return
+            val rebased = rebaseCreditedKeyForFreshSession(saved, resumedQueue = false) ?: return
+            if (rebased != saved) {
+                setQueueStateValue(context, CAREER_END_KEY_SETTING, careerEndKeyValue(rebased))
             }
         }
 
@@ -3119,6 +3133,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 // Seeded from the persisted state so a resumed queue counts the whole queue,
                 // not just what this process launch played.
                 var completedRuns = priorCompletedRuns
+                if (enableRunQueue && !resumedQueue) {
+                    rebasePersistedCareerEndCreditForFreshSession(context, resumedQueue = false)
+                }
                 if (resumedQueue && rotation.enabled && resumedRotationOffset != 0) {
                     rotationCursorOffset = resumedRotationOffset
                     MessageLog.i(TAG, "[ROTATION] The resumed queue keeps its rotation resync (offset=$resumedRotationOffset).")
