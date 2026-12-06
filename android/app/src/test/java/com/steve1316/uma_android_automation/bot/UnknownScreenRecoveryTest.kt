@@ -1,6 +1,13 @@
 package com.steve1316.uma_android_automation.bot
 
 import com.steve1316.uma_android_automation.DebugTestGate
+import com.steve1316.uma_android_automation.components.ButtonCancel
+import com.steve1316.uma_android_automation.components.ButtonOk
+import com.steve1316.uma_android_automation.components.DialogAgeConfirmation
+import com.steve1316.uma_android_automation.components.DialogExternalLink
+import com.steve1316.uma_android_automation.components.DialogPurchaseAlarmClock
+import com.steve1316.uma_android_automation.components.DialogPurchaseDailyRaceTicket
+import com.steve1316.uma_android_automation.utils.FixturePng
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -8,6 +15,7 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import java.io.File
+import kotlin.math.sqrt
 
 /**
  * The unknown-screen recovery ladder's game-relaunch decisions, plus source guards that pin the
@@ -362,9 +370,45 @@ class UnknownScreenRecoveryTest {
         }
 
         @Test
-        fun `generic OK on an unrecognized screen is blocked while a dialog banner is up`() {
-            assertFalse(allowUnknownScreenGenericOk(dialogBannerUp = true), "must never tap generic OK over an unidentified dialog banner")
-            assertTrue(allowUnknownScreenGenericOk(dialogBannerUp = false), "bannerless award/ceremony screens may still dismiss via OK")
+        fun `generic OK on an unrecognized screen refuses both dialog banners and OK+Cancel dialogs while accepting bannerless single-OK screens`() {
+            // Accept side: bannerless single-button award/ceremony screens (no banner, no Cancel).
+            assertTrue(allowUnknownScreenGenericOk(dialogBannerUp = false, cancelButtonPresent = false))
+            // Refuse side: dialog banner up OR Cancel button present (even when DialogUtils.check missed the banner).
+            assertFalse(allowUnknownScreenGenericOk(dialogBannerUp = true, cancelButtonPresent = false))
+            assertFalse(allowUnknownScreenGenericOk(dialogBannerUp = false, cancelButtonPresent = true))
+            assertFalse(allowUnknownScreenGenericOk(dialogBannerUp = true, cancelButtonPresent = true))
+
+            // Every Carat-spend / app-exit dialog with OK also carries ButtonCancel, so gating on !cancelButtonPresent
+            // refuses them even if title banner OCR/template matching false-negatives during fade-in or scaling.
+            for (dialog in listOf(DialogPurchaseAlarmClock, DialogPurchaseDailyRaceTicket, DialogExternalLink, DialogAgeConfirmation)) {
+                assertTrue(
+                    ButtonCancel in dialog.buttons,
+                    "${dialog.name} must carry ButtonCancel so OK+Cancel refusal protects it",
+                )
+            }
+            for (dialog in listOf(DialogPurchaseAlarmClock, DialogPurchaseDailyRaceTicket, DialogExternalLink)) {
+                assertTrue(ButtonOk in dialog.buttons, "${dialog.name} carries ButtonOk alongside ButtonCancel")
+            }
+
+            // Real fixture proof: two-button Cancel dialogs (Confirm Application Close, Consecutive Race Warning, Try Again)
+            // match ButtonCancel strongly (refuse side), while a single-button/no-Cancel screen (Bonuses Updated) stays well below threshold (accept side).
+            val cancelTemplate = gray(repoFile("android/app/src/main/assets/images/${ButtonCancel.template.path}.png").inputStream().use { FixturePng.read(it) })
+            for (twoButtonFixture in listOf("postcareer/quit_game_dialog.png", "concertbonuses/warning_live.png", "grandmasters/try_again_gm_dialog.png")) {
+                val img = repoFile("android/app/src/test/resources/fixtures/$twoButtonFixture").inputStream().use { FixturePng.read(it) }
+                val score = bestBottomHalfMatch(img, cancelTemplate)
+                assertTrue(score >= 0.85, "expected ButtonCancel match on $twoButtonFixture, got $score")
+                assertFalse(
+                    allowUnknownScreenGenericOk(dialogBannerUp = false, cancelButtonPresent = score >= 0.8),
+                    "generic OK must refuse two-button fixture $twoButtonFixture even if dialogBannerUp is false",
+                )
+            }
+            val singleActionImg = repoFile("android/app/src/test/resources/fixtures/concertbonuses/bonuses_updated_live.png").inputStream().use { FixturePng.read(it) }
+            val noCancelScore = bestBottomHalfMatch(singleActionImg, cancelTemplate)
+            assertTrue(noCancelScore < 0.7, "expected no ButtonCancel on single-button bonuses_updated_live.png, got $noCancelScore")
+            assertTrue(
+                allowUnknownScreenGenericOk(dialogBannerUp = false, cancelButtonPresent = noCancelScore >= 0.8),
+                "generic OK must remain allowed on a bannerless screen without ButtonCancel",
+            )
 
             val recover =
                 sourceFile("bot/Campaign.kt")
@@ -372,14 +416,81 @@ class UnknownScreenRecoveryTest {
                     .replace("\r\n", "\n")
                     .substringAfter("private fun recoverFromUnknownScreen(count: Int) {")
             assertTrue(
-                recover.contains("if (allowUnknownScreenGenericOk(dialogBannerUp) && ButtonOk.click(game.imageUtils))"),
-                "recoverFromUnknownScreen must gate generic ButtonOk.click behind allowUnknownScreenGenericOk(dialogBannerUp)",
+                recover.contains("val cancelButtonPresent = ButtonCancel.check(game.imageUtils, sourceBitmap = recoveryBitmap)"),
+                "recoverFromUnknownScreen must probe ButtonCancel on the same recoveryBitmap",
+            )
+            assertTrue(
+                recover.contains("if (allowUnknownScreenGenericOk(dialogBannerUp, cancelButtonPresent) && ButtonOk.click(game.imageUtils, sourceBitmap = recoveryBitmap))"),
+                "recoverFromUnknownScreen must gate generic ButtonOk.click behind allowUnknownScreenGenericOk(dialogBannerUp, cancelButtonPresent)",
             )
             assertFalse(
-                recover.contains("if (ButtonOk.click(game.imageUtils))"),
+                recover.contains("if (ButtonOk.click(game.imageUtils"),
                 "recoverFromUnknownScreen must not contain an unguarded generic ButtonOk.click",
             )
         }
+    }
+
+    private class Gray(val width: Int, val height: Int, val v: DoubleArray)
+
+    private fun gray(img: FixturePng, yStart: Int = 0, yEnd: Int = img.height): Gray {
+        val h = yEnd - yStart
+        val arr = DoubleArray(img.width * h)
+        for (y in 0 until h) {
+            for (x in 0 until img.width) {
+                val argb = img.getRGB(x, yStart + y)
+                arr[y * img.width + x] = 0.114 * ((argb shr 16) and 0xFF) + 0.587 * ((argb shr 8) and 0xFF) + 0.299 * (argb and 0xFF)
+            }
+        }
+        return Gray(img.width, h, arr)
+    }
+
+    private fun bestBottomHalfMatch(img: FixturePng, t: Gray): Double {
+        val crop = gray(img, yStart = img.height / 2, yEnd = img.height)
+        val tMean = t.v.average()
+        val tc = DoubleArray(t.v.size) { t.v[it] - tMean }
+        val tNorm = sqrt(tc.sumOf { it * it })
+        val iw = crop.width + 1
+        val sum = DoubleArray(iw * (crop.height + 1))
+        val sq = DoubleArray(iw * (crop.height + 1))
+        for (y in 0 until crop.height) {
+            for (x in 0 until crop.width) {
+                val p = crop.v[y * crop.width + x]
+                val i = (y + 1) * iw + x + 1
+                sum[i] = p + sum[i - 1] + sum[i - iw] - sum[i - iw - 1]
+                sq[i] = p * p + sq[i - 1] + sq[i - iw] - sq[i - iw - 1]
+            }
+        }
+        val n = t.v.size.toDouble()
+        var best = -1.0
+        for (oy in 0..(crop.height - t.height) step 2) {
+            for (ox in 0..(crop.width - t.width) step 2) {
+                val a = oy * iw + ox
+                val b = (oy + t.height) * iw + ox
+                val s = sum[b + t.width] - sum[b] - sum[a + t.width] + sum[a]
+                val s2 = sq[b + t.width] - sq[b] - sq[a + t.width] + sq[a]
+                val variance = s2 - s * s / n
+                if (variance <= 1e-9) continue
+                var cross = 0.0
+                for (ty in 0 until t.height) {
+                    val row = (oy + ty) * crop.width + ox
+                    val trow = ty * t.width
+                    for (tx in 0 until t.width) cross += crop.v[row + tx] * tc[trow + tx]
+                }
+                val score = cross / (sqrt(variance) * tNorm)
+                if (score > best) best = score
+            }
+        }
+        return best
+    }
+
+    private fun repoFile(relative: String): File {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        repeat(8) {
+            val f = File(dir, relative)
+            if (f.isFile) return f
+            dir = dir?.parentFile
+        }
+        error("missing $relative")
     }
 
     private fun sourceFile(relative: String): File = File(kotlinRoot(), relative).also { require(it.isFile) { "missing ${it.path}" } }

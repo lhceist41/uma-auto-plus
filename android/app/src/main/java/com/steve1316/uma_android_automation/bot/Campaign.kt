@@ -5405,9 +5405,11 @@ abstract class Campaign(game: Game) : Task(game) {
             throw InterruptedException(reason)
         }
 
-        // Award/ceremony screens (the first-time trophy popup after a finals win, ending cards) have no dialog banner and ignore the legacy nudge
-        // spot; they dismiss on a standard OK or a tap near the bottom-center. Never tap generic OK while a dialog banner is up.
-        if (allowUnknownScreenGenericOk(dialogBannerUp) && ButtonOk.click(game.imageUtils)) {
+        // Award/ceremony screens (the first-time trophy popup after a finals win, ending cards) have no dialog banner and no Cancel button.
+        // Never tap generic OK while either a dialog banner or ButtonCancel is present on the same frame.
+        val recoveryBitmap = game.imageUtils.getSourceBitmap()
+        val cancelButtonPresent = ButtonCancel.check(game.imageUtils, sourceBitmap = recoveryBitmap)
+        if (allowUnknownScreenGenericOk(dialogBannerUp, cancelButtonPresent) && ButtonOk.click(game.imageUtils, sourceBitmap = recoveryBitmap)) {
             MessageLog.i(TAG, "[INFO] recoverFromUnknownScreen:: Dismissed an unrecognized screen via its OK button.")
             game.wait(1.0)
             return

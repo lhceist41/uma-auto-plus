@@ -30,11 +30,17 @@ internal fun stopIsGameUnrecoverable(attemptsUsed: Int): Boolean = attemptsUsed 
 internal fun unknownScreenNudge(count: Int, dialogBannerUp: Boolean): Pair<Double, Double> = if (dialogBannerUp || count % 2 != 0) 350.0 to 450.0 else 540.0 to 1300.0
 
 /**
- * Generic OK on an unrecognized screen is safe only when no dialog banner is up (such as an award
- * or ceremony popup). When a dialog banner is present, an unidentified OK+Cancel dialog could spend
- * Carats if generic OK were tapped, so recovery falls through to the safe nudge instead.
+ * Generic OK on an unrecognized screen is safe only when neither a dialog banner nor a Cancel
+ * button is present (such as a bannerless single-button award or ceremony popup). Every legitimate
+ * in-career OK+Cancel dialog is handled by name in DialogHandler/Campaign; an unidentified
+ * OK+Cancel dialog (even if `DialogUtils.check` missed a dimmed or non-standard title banner) can
+ * spend Carats (Purchase Alarm Clock, Purchase Daily Race Ticket) or close the game, so recovery
+ * refuses generic OK whenever either signal is present.
  */
-internal fun allowUnknownScreenGenericOk(dialogBannerUp: Boolean): Boolean = !dialogBannerUp
+internal fun allowUnknownScreenGenericOk(
+    dialogBannerUp: Boolean,
+    cancelButtonPresent: Boolean = false,
+): Boolean = !dialogBannerUp && !cancelButtonPresent
 
 /**
  * Whether UMA Auto+'s own screen is in front, set from MainActivity onResume/onPause. The capture then shows our
