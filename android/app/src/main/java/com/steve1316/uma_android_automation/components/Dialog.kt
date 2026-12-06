@@ -59,6 +59,7 @@ import com.steve1316.uma_android_automation.utils.CustomImageUtils
 import com.steve1316.uma_android_automation.utils.ScreenBand
 import com.steve1316.uma_android_automation.utils.SparkPixelSampler
 import com.steve1316.uma_android_automation.utils.grandConcertBonusesUpdatedPresent
+import com.steve1316.uma_android_automation.utils.grandmastersWisdomAcquiredDialogPresent
 import com.steve1316.uma_android_automation.utils.isMappedSurface
 import com.steve1316.uma_android_automation.utils.onScreen
 import org.opencv.core.Point
@@ -151,9 +152,13 @@ object DialogUtils {
     }
 
     /**
-     * Names the Grand Concert "Bonuses Updated!" popup, whose yellow script on a green band OCR cannot read.
-     * The green band and button match every ordinary centred dialog (Warning, Auto-Select, Restore TP),
-     * so the yellow script must also be present.
+     * Names dialogs whose stylized headers OCR cannot reliably read:
+     * - Grand Concert "Bonuses Updated!" (yellow script on a green band; the band and button match
+     *   ordinary centred dialogs, so the yellow script share must also pass)
+     * - Grandmasters "Wisdom Acquired!" (stylized header over the goddess card + Close/Confirm row)
+     *
+     * Returning the canonical title here lets [readTitle] suppress false `[ERROR] getTitle` logs
+     * and lets [getDialog] resolve the dialog directly on the first pass.
      */
     fun titleFromPixels(bitmap: Bitmap): String? {
         if (!isMappedSurface(bitmap.width, bitmap.height)) return null
@@ -161,7 +166,13 @@ object DialogUtils {
     }
 
     fun titleFromPixels(sampler: SparkPixelSampler): String? =
-        if (grandConcertBonusesUpdatedPresent(sampler) && bonusesUpdatedScriptShare(sampler) >= BONUSES_SCRIPT_MIN_SHARE) DialogBonusesUpdated.title else null
+        when {
+            grandConcertBonusesUpdatedPresent(sampler) && bonusesUpdatedScriptShare(sampler) >= BONUSES_SCRIPT_MIN_SHARE ->
+                DialogBonusesUpdated.title
+            grandmastersWisdomAcquiredDialogPresent(sampler, 1080, 1920) ->
+                DialogWisdomAcquired.title
+            else -> null
+        }
 
     internal fun titleOrPixelFallback(readTitle: String?, sampler: SparkPixelSampler): String? = readTitle ?: titleFromPixels(sampler)
 

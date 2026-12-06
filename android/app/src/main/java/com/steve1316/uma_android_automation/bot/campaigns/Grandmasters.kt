@@ -131,7 +131,16 @@ class Grandmasters(game: Game) : Campaign(game) {
         val resolved = dialog ?: DialogUtils.getDialog(game.imageUtils)
         if (resolved?.name == "wisdom_acquired") {
             MessageLog.i(TAG, "[GRANDMASTERS] Closed \"Wisdom Acquired!\" dialog; deferring absorb decision to main screen.")
-            resolved.close(game.imageUtils)
+            if (!resolved.close(game.imageUtils)) {
+                val bitmap = game.imageUtils.getSourceBitmap()
+                tapMapped(
+                    GrandmastersGeometry.WISDOM_DIALOG_CLOSE_X,
+                    GrandmastersGeometry.WISDOM_DIALOG_BUTTON_Y,
+                    ScreenBand.DIALOG,
+                    bitmap.width,
+                    bitmap.height,
+                )
+            }
             game.wait(1.0, skipWaitingForLoading = true)
             return DialogHandlerResult.Handled(resolved)
         }

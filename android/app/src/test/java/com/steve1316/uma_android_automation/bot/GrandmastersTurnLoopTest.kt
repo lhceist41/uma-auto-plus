@@ -19,6 +19,7 @@ import com.steve1316.uma_android_automation.components.DialogInterface
 import com.steve1316.uma_android_automation.components.DialogSongAcquired
 import com.steve1316.uma_android_automation.components.DialogTryAgain
 import com.steve1316.uma_android_automation.components.DialogUtils
+import com.steve1316.uma_android_automation.components.DialogWisdomAcquired
 import com.steve1316.uma_android_automation.types.GameDate
 import com.steve1316.uma_android_automation.types.RaceGrade
 import com.steve1316.uma_android_automation.utils.FixturePng
@@ -503,6 +504,37 @@ class GrandmastersTurnLoopTest {
             assertEquals("Wisdom Acquired!", DialogUtils.matchDialogTitle("Wisdom Acquired"))
             assertNotEquals(DialogSongAcquired.title, DialogUtils.matchDialogTitle("Wisdom Acquired!"))
             assertEquals(DialogSongAcquired.title, DialogUtils.matchDialogTitle("Song Acquired"))
+        }
+
+        @Test
+        fun `Wisdom Acquired stylized dialog resolves through titleFromPixels so getTitle logs no ERROR`() {
+            for (name in listOf("wisdom_acquired_blue", "wisdom_acquired_red", "wisdom_acquired_yellow")) {
+                val img = loadFixture("grandmasters", name)
+                val sampler = SparkPixelSampler { x, y -> img.getRGB(x, y) }
+                assertEquals(
+                    DialogWisdomAcquired.title,
+                    DialogUtils.titleFromPixels(sampler),
+                    "expected DialogUtils.titleFromPixels to resolve $name",
+                )
+                assertEquals(
+                    DialogWisdomAcquired.title,
+                    DialogUtils.titleOrPixelFallback(readTitle = null, sampler = sampler),
+                    "OCR miss on stylized $name must fall back to Wisdom Acquired! title",
+                )
+            }
+            for (other in listOf("absorb_confirm_blue", "try_again_gm_dialog", "complete_career_confirm", "continue_career_gm")) {
+                val img = loadFixture("grandmasters", other)
+                val sampler = SparkPixelSampler { x, y -> img.getRGB(x, y) }
+                assertNull(
+                    DialogUtils.titleFromPixels(sampler),
+                    "ordinary GM dialog $other must stay null in titleFromPixels",
+                )
+            }
+            val dialogSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/components/Dialog.kt").readText().replace("\r\n", "\n")
+            assertTrue(
+                dialogSrc.contains("if (logOnMiss && titleFromPixels(bitmap) == null) {"),
+                "DialogUtils.readTitle must suppress ERROR log whenever titleFromPixels recognizes the dialog",
+            )
         }
 
         @Test
