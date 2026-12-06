@@ -14,7 +14,7 @@ import java.io.File
  */
 @DisplayName("Title-screen pixel probe")
 class TitleScreenProbeFixtureTest {
-    private val titles = listOf("title_screen", "title_screen_other_background", "title_logging_in")
+    private val titles = listOf("title_screen", "title_screen_other_background", "title_logging_in", "title_screen_2nd_anniversary")
 
     private fun image(dir: String, name: String): FixturePng {
         val stream = requireNotNull(javaClass.getResourceAsStream("/fixtures/$dir/$name.png")) { "missing fixture $dir/$name.png" }

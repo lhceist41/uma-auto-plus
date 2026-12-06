@@ -570,6 +570,68 @@ class BetweenRunDialogsTest {
         }
 
         @Test
+        fun `usable Home screen rejects frames covered by a dialog banner, title screen, or outing popup`() {
+            assertTrue(
+                CareerLaunchNavigator.isUsableHomeScreen(
+                    careerButtonMatched = true,
+                    dialogBannerUp = false,
+                    titleScreenShown = false,
+                    umaOutingBannerShown = false,
+                ),
+            )
+            assertFalse(
+                CareerLaunchNavigator.isUsableHomeScreen(
+                    careerButtonMatched = true,
+                    dialogBannerUp = true,
+                    titleScreenShown = false,
+                    umaOutingBannerShown = false,
+                ),
+                "a Date Changed or Notices modal over dimmed Home must not classify as usable HOME_SCREEN",
+            )
+            assertFalse(
+                CareerLaunchNavigator.isUsableHomeScreen(
+                    careerButtonMatched = true,
+                    dialogBannerUp = false,
+                    titleScreenShown = true,
+                    umaOutingBannerShown = false,
+                ),
+                "a title screen must not classify as usable HOME_SCREEN",
+            )
+            assertFalse(
+                CareerLaunchNavigator.isUsableHomeScreen(
+                    careerButtonMatched = true,
+                    dialogBannerUp = false,
+                    titleScreenShown = false,
+                    umaOutingBannerShown = true,
+                ),
+                "an Uma Outing or login popup over Home must not classify as usable HOME_SCREEN",
+            )
+            assertFalse(
+                CareerLaunchNavigator.isUsableHomeScreen(
+                    careerButtonMatched = false,
+                    dialogBannerUp = false,
+                    titleScreenShown = false,
+                    umaOutingBannerShown = false,
+                ),
+            )
+
+            // Wiring: primary ButtonCareerHome, last-resort ButtonMenuBarHomeSelected, deepHomeProbe,
+            // and handleHomeScreen all yield to dialog banners and title screens before tapping Home.
+            assertTrue(detect.contains("ButtonCareerHome.check(iu, sourceBitmap = bitmap) &&\n            isUsableHomeScreen("))
+            assertTrue(detect.contains("ButtonMenuBarHomeSelected.check(iu, sourceBitmap = bitmap) &&\n            !DialogUtils.check(iu, sourceBitmap = bitmap) &&\n            !isTitleScreen(bitmap)"))
+            val deepProbe = detect.substringAfter("if (deepHomeProbe) {")
+            assertTrue(
+                deepProbe.indexOf("if (!DialogUtils.check(iu, sourceBitmap = bitmap) && !isTitleScreen(bitmap))") in 0 until deepProbe.indexOf("ButtonCareerHomeText.check("),
+                "deepHomeProbe must guard against dialog banners and title screens before matching Home",
+            )
+            val homeHandler = body(navigator, "private fun handleHomeScreen(")
+            assertTrue(
+                homeHandler.indexOf("isUsableHomeScreen(") in 0 until homeHandler.indexOf("ButtonCareerHome.click("),
+                "handleHomeScreen must re-check overlay/title guards before clicking CAREER",
+            )
+        }
+
+        @Test
         fun `the handler presses only the step's taps and stops on a failure`() {
             val handler = body(navigator, "private fun handleBetweenRunDialog(")
             assertEquals(listOf("it.click(iu)"), Regex("[\\w.]+\\.click\\([^)]*\\)").findAll(handler).map { it.value }.toList())

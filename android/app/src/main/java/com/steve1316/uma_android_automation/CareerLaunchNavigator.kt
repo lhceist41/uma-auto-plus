@@ -832,6 +832,19 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         }
 
         /**
+         * A matched Home Career button only represents a usable Home screen when no modal dialog
+         * banner (such as Date Changed or Notices after the daily reset), Uma Outing/login banner,
+         * or Title Screen covers it. OpenCV template matching is brightness-invariant, so a dimmed
+         * Career button behind a modal scrim can still match and keep tapping through the overlay.
+         */
+        internal fun isUsableHomeScreen(
+            careerButtonMatched: Boolean,
+            dialogBannerUp: Boolean,
+            titleScreenShown: Boolean,
+            umaOutingBannerShown: Boolean,
+        ): Boolean = careerButtonMatched && !dialogBannerUp && !titleScreenShown && !umaOutingBannerShown
+
+        /**
          * Returns true when a stuck between-run dialog state never landed a button tap on this
          * screen, so the halt reports a dialog that could not be closed rather than a generic stall.
          */
@@ -2136,7 +2149,17 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         // We do NOT use ButtonMenuBarHomeSelected alone because that menu bar appears on
         // many intermediate screens (Scenario Select, Trainee Select, etc.) that are reached
         // from the home screen but still have the bottom nav visible.
-        if (ButtonCareerHome.check(iu, sourceBitmap = bitmap)) {
+        // Never treat a dimmed Career button behind a modal dialog (Date Changed, Notices after
+        // daily reset), Uma Outing/login overlay, or Title Screen as a usable Home screen: fall
+        // through so the dialog, title screen, or outing handler runs first.
+        if (ButtonCareerHome.check(iu, sourceBitmap = bitmap) &&
+            isUsableHomeScreen(
+                careerButtonMatched = true,
+                dialogBannerUp = DialogUtils.check(iu, sourceBitmap = bitmap),
+                titleScreenShown = isTitleScreen(bitmap),
+                umaOutingBannerShown = LabelUmaOutingBanner.check(iu, sourceBitmap = bitmap),
+            )
+        ) {
             return LaunchScreenState.HOME_SCREEN
         }
 
@@ -2517,7 +2540,10 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         // specific buttons matched. This is a weaker signal because the menu bar appears
         // on many screens, but if nothing else matched we're likely on the home screen
         // with the CAREER button obscured by decorative banners.
-        if (ButtonMenuBarHomeSelected.check(iu, sourceBitmap = bitmap)) {
+        if (ButtonMenuBarHomeSelected.check(iu, sourceBitmap = bitmap) &&
+            !DialogUtils.check(iu, sourceBitmap = bitmap) &&
+            !isTitleScreen(bitmap)
+        ) {
             return LaunchScreenState.HOME_SCREEN
         }
 
@@ -2543,13 +2569,15 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         }
 
         if (deepHomeProbe) {
-            if (ButtonCareerHomeText.check(iu, sourceBitmap = bitmap)) {
-                MessageLog.i(TAG, "[NAV] Deep home probe: CAREER text-crop matched after every other screen check missed -> HOME_SCREEN.")
-                return LaunchScreenState.HOME_SCREEN
-            }
-            if (ocrCareerLabelAtHomePosition(bitmap) != null) {
-                MessageLog.i(TAG, "[NAV] Deep home probe: OCR found the CAREER/Event label at the button position after every other screen check missed -> HOME_SCREEN.")
-                return LaunchScreenState.HOME_SCREEN
+            if (!DialogUtils.check(iu, sourceBitmap = bitmap) && !isTitleScreen(bitmap)) {
+                if (ButtonCareerHomeText.check(iu, sourceBitmap = bitmap)) {
+                    MessageLog.i(TAG, "[NAV] Deep home probe: CAREER text-crop matched after every other screen check missed -> HOME_SCREEN.")
+                    return LaunchScreenState.HOME_SCREEN
+                }
+                if (ocrCareerLabelAtHomePosition(bitmap) != null) {
+                    MessageLog.i(TAG, "[NAV] Deep home probe: OCR found the CAREER/Event label at the button position after every other screen check missed -> HOME_SCREEN.")
+                    return LaunchScreenState.HOME_SCREEN
+                }
             }
         }
 
@@ -5709,6 +5737,16 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         }
         MessageLog.i(TAG, "[NAV] On home screen. Attempting to click CAREER button (multi-detector)...")
         val bitmap = iu.getSourceBitmap()
+        if (!isUsableHomeScreen(
+                careerButtonMatched = true,
+                dialogBannerUp = DialogUtils.check(iu, sourceBitmap = bitmap),
+                titleScreenShown = isTitleScreen(bitmap),
+                umaOutingBannerShown = LabelUmaOutingBanner.check(iu, sourceBitmap = bitmap),
+            )
+        ) {
+            MessageLog.i(TAG, "[NAV] [HOME] Dialog, title screen, or outing overlay appeared over Home; re-detecting before tapping CAREER.")
+            return TransitionResult.Continue
+        }
 
         // Detector 1: Full career_home template (lowered confidence 0.6)
         MessageLog.i(TAG, "[NAV] [HOME] Trying detector 1: ButtonCareerHome (full template, confidence 0.6)...")
