@@ -10587,6 +10587,11 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             } else if (handleQuickModeDialogIfPresent()) {
                 return TransitionResult.Continue
             } else if (ButtonConfirm.check(iu)) {
+                // Re-check Quick Mode right before tapping Confirm in case the dialog finished
+                // drawing between the initial post-skip probe and ButtonConfirm.check(iu).
+                if (handleQuickModeDialogIfPresent()) {
+                    return TransitionResult.Continue
+                }
                 ButtonConfirm.click(iu)
                 waitSafe(2.0)
             } else if (ButtonOk.check(iu)) {
@@ -10605,6 +10610,9 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             } else if (handleQuickModeDialogIfPresent()) {
                 return TransitionResult.Continue
             } else if (ButtonConfirm.check(iu)) {
+                if (handleQuickModeDialogIfPresent()) {
+                    return TransitionResult.Continue
+                }
                 ButtonConfirm.click(iu)
                 waitSafe(2.0)
             } else if (ButtonOk.check(iu)) {

@@ -140,6 +140,13 @@ class CinematicIntroRaceTest {
             val qmIdx = branch.indexOf("else if (handleQuickModeDialogIfPresent()) {")
             val confirmIdx = branch.indexOf("else if (ButtonConfirm.check(iu)) {")
             assertTrue(qmIdx in 0 until confirmIdx, "Quick Mode dialog helper must run before blind ButtonConfirm in both skip branches")
+            val confirmBody = branch.substring(confirmIdx).substringBefore("} else if (ButtonOk.check(iu)) {")
+            val recheckIdx = confirmBody.indexOf("if (handleQuickModeDialogIfPresent()) {")
+            val clickIdx = confirmBody.indexOf("ButtonConfirm.click(iu)")
+            assertTrue(
+                recheckIdx in 0 until clickIdx,
+                "Quick Mode dialog helper must be re-checked right before ButtonConfirm.click(iu) in case the dialog finished drawing late",
+            )
         }
         val qmPrompt = nav.substring(nav.indexOf("    private fun handleQuickModePrompt(): TransitionResult {"))
         assertTrue(qmPrompt.contains("if (!handleQuickModeDialogIfPresent() && ButtonConfirm.check(iu))"), "handleQuickModePrompt shares handleQuickModeDialogIfPresent")
