@@ -61,10 +61,25 @@ class DailyExtrasAfterCareerTest {
         assertTrue(branch.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true)"))
         val success = branch.indexOf("if (finalizeResult.success) {")
         val failure = branch.indexOf("} else if (enableRunQueue && finalizeResult.reasonKey == \"CAREER_NOT_FINISHED\")")
+        val clearCall = branch.indexOf("if (shouldClearQueueStateAfterFinalFinalize(enableRunQueue, finalizeResult.success)) clearQueueState(context)")
         val call = branch.indexOf("runDailyExtrasAfterCareer()")
         assertTrue(branch.indexOf("the game is parked on the home screen") in success until call)
+        assertTrue(clearCall in success until call, "final-run finalize success must clear queue state before runDailyExtrasAfterCareer() closes the kill window")
         assertTrue(call < failure, "only on success")
         assertTrue(branch.lastIndexOf("runsDailyExtrasAfterFinalize(SettingsHelper.getStringSetting(\"general\", \"scenario\"))", call) in success until call)
+    }
+
+    @Test
+    fun `final-run finalize success clears saved queue state before daily extras so a kill there cannot resume a finished queue`() {
+        assertTrue(StartModule.shouldClearQueueStateAfterFinalFinalize(enableRunQueue = true, finalizeSucceeded = true))
+        assertFalse(StartModule.shouldClearQueueStateAfterFinalFinalize(enableRunQueue = true, finalizeSucceeded = false))
+        assertFalse(StartModule.shouldClearQueueStateAfterFinalFinalize(enableRunQueue = false, finalizeSucceeded = true))
+        assertFalse(StartModule.shouldClearQueueStateAfterFinalFinalize(enableRunQueue = false, finalizeSucceeded = false))
+
+        // Without clearing on finalize success, PHASE_CAREER(totalRuns) left on disk during runDailyExtrasAfterCareer()
+        // would resume run totalRuns again (startFromRun == totalRuns, priorCompletedRuns == totalRuns - 1).
+        val stalePlan = StartModule.resumePlanFor(StartModule.PHASE_CAREER, currentRun = 3, savedCompletedRuns = 2)
+        assertEquals(3, stalePlan.startFromRun, "stale PHASE_CAREER(3) on disk would otherwise re-enter finished run 3 after a kill")
     }
 
     @Test

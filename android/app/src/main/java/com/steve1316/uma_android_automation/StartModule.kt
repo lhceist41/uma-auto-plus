@@ -737,6 +737,10 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             coldStartConfirmedCareer: Boolean,
         ): Boolean = runCareerInFlight || (runIndex == startFromRun && coldStartConfirmedCareer)
 
+        /** Whether the final run's `FINALIZE_TO_HOME` success should clear persisted queue state before Daily Extras runs, closing the kill window where a finished queue would otherwise resume its last run. */
+        internal fun shouldClearQueueStateAfterFinalFinalize(enableRunQueue: Boolean, finalizeSucceeded: Boolean): Boolean =
+            enableRunQueue && finalizeSucceeded
+
         /** Judged from the run's own result: an earlier errored or skipped run is not counted as completed. */
         fun finishesLastCareer(runIndex: Int, totalRuns: Int, resultCode: TaskResultCode): Boolean =
             runIndex == totalRuns && resultCode == TaskResultCode.TASK_RESULT_COMPLETE
@@ -3851,6 +3855,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         attachCareerEndSparks(ledger, i, runCareerEndSeq)
                         if (finalizeResult.success) {
                             MessageLog.i(TAG, "[QUEUE] Career-end flow finished; the game is parked on the home screen.")
+                            if (shouldClearQueueStateAfterFinalFinalize(enableRunQueue, finalizeResult.success)) clearQueueState(context)
                             if (runsDailyExtrasAfterFinalize(SettingsHelper.getStringSetting("general", "scenario"))) runDailyExtrasAfterCareer()
                         } else if (enableRunQueue && finalizeResult.reasonKey == "CAREER_NOT_FINISHED") {
                             logNavigationFailure(finalizeResult)
