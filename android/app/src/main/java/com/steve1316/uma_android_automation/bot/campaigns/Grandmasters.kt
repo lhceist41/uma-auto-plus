@@ -642,10 +642,6 @@ internal fun parsePendingSpecialRaceState(
     return SpecialRacePendingState(active = true, atMs = atMs, retriesUsed = retries, trainee = savedTrainee)
 }
 
-/** Parses persisted `queueState` value for [Grandmasters.SPECIAL_RACE_PENDING_KEY]; expires after 24 hours. */
-internal fun parsePendingSpecialRace(raw: String?, nowMs: Long): Boolean =
-    parsePendingSpecialRaceState(raw, nowMs).active
-
 /**
  * Pure initialization for [Grandmasters] special-race flag and retry count across the real queue
  * Start order: a cold-start probe builds `Game(careerInFlight = false, careerLaunched = false)`
@@ -678,26 +674,6 @@ internal fun applySpecialRaceStateOnInit(
     val pendingAfterInit = if (careerLaunched) false else effectivePending
     val retriesAfterInit = if (careerLaunched) 0 else effectiveRetries
     return Triple(restoredInSpecial, pendingAfterInit, retriesAfterInit)
-}
-
-internal fun applySpecialRaceFlagOnInit(
-    careerInFlight: Boolean,
-    careerLaunched: Boolean,
-    inMemoryPending: Boolean,
-    persistedRaw: String?,
-    nowMs: Long,
-): Pair<Boolean, Boolean> {
-    val (restoredInSpecial, pendingAfterInit, _) =
-        applySpecialRaceStateOnInit(
-            careerInFlight = careerInFlight,
-            careerLaunched = careerLaunched,
-            inMemoryPending = inMemoryPending,
-            inMemoryRetries = 0,
-            persistedRaw = persistedRaw,
-            currentTrainee = "",
-            nowMs = nowMs,
-        )
-    return restoredInSpecial to pendingAfterInit
 }
 
 /** Taps Insight Tree Close only when the Insight Tree modal is actually open on screen. */

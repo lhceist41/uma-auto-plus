@@ -98,10 +98,6 @@ object DialogUtils {
      */
     internal const val HOME_DIALOG_BANNER_CONFIDENCE: Double = 0.8
 
-    /** Mirrors [CustomImageUtils.match]: a positive [customConfidence] overrides the player's slider. */
-    internal fun effectiveBannerConfidence(playerConfidence: Double, customConfidence: Double = 0.0): Double =
-        if (customConfidence > 0.0) customConfidence else playerConfidence
-
     /**
      * Check if any dialog is currently displayed on the screen.
      *

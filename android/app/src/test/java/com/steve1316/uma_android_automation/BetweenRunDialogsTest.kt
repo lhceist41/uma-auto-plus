@@ -620,13 +620,14 @@ class BetweenRunDialogsTest {
             // templateMatchConfidence slider (0.5-1.0), so legacy dialog_title_gradient_1 (~0.74-0.77
             // on real Home frames) never blocks Home even at slider 0.5.
             assertEquals(0.8, DialogUtils.HOME_DIALOG_BANNER_CONFIDENCE)
+            assertTrue(0.77 < DialogUtils.HOME_DIALOG_BANNER_CONFIDENCE, "Home frame scoring 0.77 must stay below Home dialog guard bar")
+            assertTrue(0.85 >= DialogUtils.HOME_DIALOG_BANNER_CONFIDENCE, "real dialog banner scoring 0.85 must still exceed Home dialog guard bar")
             assertEquals(0.8, LabelUmaOutingBanner.template.confidence, "LabelUmaOutingBanner must keep a fixed confidence independent of the player slider")
-            for (slider in listOf(0.5, 0.65, 0.75, 0.8, 0.9)) {
-                val bar = DialogUtils.effectiveBannerConfidence(slider, DialogUtils.HOME_DIALOG_BANNER_CONFIDENCE)
-                assertEquals(0.8, bar, "Home dialog guard must stay fixed at 0.8 regardless of slider=$slider")
-                assertFalse(0.77 >= bar, "Home frame scoring 0.77 on dialog_title_gradient_1 must not trigger dialog guard at slider=$slider")
-                assertTrue(0.85 >= bar, "real dialog banner scoring 0.85 must still trigger dialog guard at slider=$slider")
-            }
+            val customImageUtilsSrc = source("$main/utils/CustomImageUtils.kt")
+            assertTrue(
+                customImageUtilsSrc.contains("if (customConfidence == 0.0) confidence else customConfidence"),
+                "CustomImageUtils.match must honor a positive customConfidence override regardless of the player slider",
+            )
             val isOnHomeFn = body(navigator, "fun isOnHomeScreen(")
             assertTrue(
                 isOnHomeFn.contains("val state = detectScreenState(deepHomeProbe = true)"),

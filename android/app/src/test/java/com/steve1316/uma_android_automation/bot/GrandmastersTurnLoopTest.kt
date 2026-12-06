@@ -3,12 +3,10 @@ package com.steve1316.uma_android_automation.bot
 import com.steve1316.uma_android_automation.bot.campaigns.Grandmasters
 import com.steve1316.uma_android_automation.bot.campaigns.PostAbsorbTreeCloseOutcome
 import com.steve1316.uma_android_automation.bot.campaigns.SpecialRaceEntryGuard
-import com.steve1316.uma_android_automation.bot.campaigns.applySpecialRaceFlagOnInit
 import com.steve1316.uma_android_automation.bot.campaigns.applySpecialRaceStateOnInit
 import com.steve1316.uma_android_automation.bot.campaigns.closeInsightTreeAfterAbsorb
 import com.steve1316.uma_android_automation.bot.campaigns.encodePendingSpecialRace
 import com.steve1316.uma_android_automation.bot.campaigns.executeGrandmastersTryAgain
-import com.steve1316.uma_android_automation.bot.campaigns.parsePendingSpecialRace
 import com.steve1316.uma_android_automation.bot.campaigns.parsePendingSpecialRaceState
 import com.steve1316.uma_android_automation.bot.campaigns.resolveSpecialRaceFlagAfterExit
 import com.steve1316.uma_android_automation.bot.campaigns.restoreSpecialRaceFlagOnInit
@@ -932,42 +930,48 @@ class GrandmastersTurnLoopTest {
             // wipe pendingSpecialRace, and a process death restores it from persisted queueState.
             val t0 = 1_000_000L
             val persisted = encodePendingSpecialRace(active = true, nowMs = t0)
-            assertTrue(parsePendingSpecialRace(persisted, nowMs = t0 + 60_000L))
-            assertFalse(parsePendingSpecialRace(persisted, nowMs = t0 + Grandmasters.SPECIAL_RACE_PENDING_MAX_AGE_MS + 1L))
-            assertFalse(parsePendingSpecialRace(encodePendingSpecialRace(active = false, nowMs = t0), nowMs = t0))
-            assertFalse(parsePendingSpecialRace(null, nowMs = t0))
+            assertTrue(parsePendingSpecialRaceState(persisted, nowMs = t0 + 60_000L).active)
+            assertFalse(parsePendingSpecialRaceState(persisted, nowMs = t0 + Grandmasters.SPECIAL_RACE_PENDING_MAX_AGE_MS + 1L).active)
+            assertFalse(parsePendingSpecialRaceState(encodePendingSpecialRace(active = false, nowMs = t0), nowMs = t0).active)
+            assertFalse(parsePendingSpecialRaceState(null, nowMs = t0).active)
 
             // Step 1: cold-start probe in a fresh process (inMemoryPending = false, persisted = active).
-            val (probeInSpecial, pendingAfterProbe) =
-                applySpecialRaceFlagOnInit(
+            val (probeInSpecial, pendingAfterProbe, _) =
+                applySpecialRaceStateOnInit(
                     careerInFlight = false,
                     careerLaunched = false,
                     inMemoryPending = false,
+                    inMemoryRetries = 0,
                     persistedRaw = persisted,
+                    currentTrainee = "",
                     nowMs = t0 + 10_000L,
                 )
             assertFalse(probeInSpecial, "cold-start probe itself is not in a special race")
             assertTrue(pendingAfterProbe, "cold-start probe must NOT clear the pending special-race flag")
 
             // Step 2: real resumed Game(careerInFlight=true) on the same Start restores inSpecialRace = true.
-            val (resumedInSpecial, pendingAfterResume) =
-                applySpecialRaceFlagOnInit(
+            val (resumedInSpecial, pendingAfterResume, _) =
+                applySpecialRaceStateOnInit(
                     careerInFlight = true,
                     careerLaunched = false,
                     inMemoryPending = pendingAfterProbe,
+                    inMemoryRetries = 0,
                     persistedRaw = persisted,
+                    currentTrainee = "",
                     nowMs = t0 + 15_000L,
                 )
             assertTrue(resumedInSpecial, "resumed Game after cold-start probe and process death must restore inSpecialRace = true")
             assertTrue(pendingAfterResume)
 
             // Step 3: a newly launched career clears any stale pending flag.
-            val (freshLaunchInSpecial, pendingAfterFreshLaunch) =
-                applySpecialRaceFlagOnInit(
+            val (freshLaunchInSpecial, pendingAfterFreshLaunch, _) =
+                applySpecialRaceStateOnInit(
                     careerInFlight = false,
                     careerLaunched = true,
                     inMemoryPending = true,
+                    inMemoryRetries = 0,
                     persistedRaw = persisted,
+                    currentTrainee = "",
                     nowMs = t0 + 20_000L,
                 )
             assertFalse(freshLaunchInSpecial)
