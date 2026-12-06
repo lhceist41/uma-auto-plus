@@ -7,6 +7,7 @@ import com.steve1316.automation_library.utils.MessageLog
 import com.steve1316.automation_library.utils.SQLiteSettingsManager
 import com.steve1316.automation_library.utils.SettingsHelper
 import com.steve1316.uma_android_automation.MainActivity
+import com.steve1316.uma_android_automation.StartModule
 import com.steve1316.uma_android_automation.bot.Campaign
 import com.steve1316.uma_android_automation.bot.DialogHandlerResult
 import com.steve1316.uma_android_automation.components.ButtonAgenda
@@ -678,36 +679,116 @@ class Racing(private val game: Game, private val campaign: Campaign) {
     companion object {
         private val TAG: String = "[${MainActivity.loggerTag}]Racing"
 
+        /** Queue-state key persisting the once-per-race-turn stall restart marker across process deaths. */
+        internal const val STALL_RESTART_STATE_KEY = "stallRestartBudget"
+
+        /** Same 24-hour freshness window as saved queue state. */
+        internal const val STALL_RESTART_MAX_AGE_MS: Long = 24 * 60 * 60 * 1000L
+
+        internal data class StallRestartRecord(
+            val queueRun: Int?,
+            val scenario: String,
+            val turn: Int?,
+            val atMs: Long,
+        )
+
+        internal fun encodeStallRestartRecord(record: StallRestartRecord): String =
+            org.json.JSONObject()
+                .put("queueRun", record.queueRun ?: org.json.JSONObject.NULL)
+                .put("scenario", record.scenario)
+                .put("turn", record.turn ?: org.json.JSONObject.NULL)
+                .put("atMs", record.atMs)
+                .toString()
+
+        internal fun parseStallRestartRecord(raw: String?, nowMs: Long): StallRestartRecord? {
+            if (raw.isNullOrBlank()) return null
+            return try {
+                val json = org.json.JSONObject(raw)
+                val atMs = json.getLong("atMs")
+                if (nowMs - atMs !in 0..STALL_RESTART_MAX_AGE_MS) return null
+                val queueRun = if (json.has("queueRun") && !json.isNull("queueRun")) json.getInt("queueRun") else null
+                val turn = if (json.has("turn") && !json.isNull("turn")) json.getInt("turn") else null
+                StallRestartRecord(
+                    queueRun = queueRun,
+                    scenario = json.getString("scenario"),
+                    turn = turn,
+                    atMs = atMs,
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+
         /**
-         * Process-wide once-per-race-turn budget for skip-locked stall restarts, keyed by
-         * `(queueRun, scenario, turn)`. Survives Try Again, [Campaign.reloadTraineeConfig] Racing
-         * rebuilds, and same-run queue retries so one race turn can trigger at most one stall restart.
+         * Once-per-race-turn budget for skip-locked stall restarts. Survives Try Again,
+         * [Campaign.reloadTraineeConfig] Racing rebuilds, same-run queue retries, and process death
+         * (via `queueState.stallRestartBudget`), and resets when a new career is launched or finished
+         * so the next single run or queue run in the same process gets its own budget.
          */
         internal class StallRestartTurnBudget {
-            private var lastQueueRun: Int? = null
-            private var lastScenario: String? = null
-            private var lastTurn: Int = Int.MIN_VALUE
+            private var lastRecord: StallRestartRecord? = null
 
             @Synchronized
-            fun hasRestartedThisTurn(queueRun: Int?, scenario: String, turn: Int): Boolean =
-                lastTurn == turn && lastQueueRun == queueRun && lastScenario == scenario
+            fun hasRestartedThisTurn(
+                queueRun: Int?,
+                scenario: String,
+                turnObserved: Int?,
+                persistedRaw: String? = null,
+                nowMs: Long = System.currentTimeMillis(),
+            ): Boolean {
+                val active = lastRecord ?: parseStallRestartRecord(persistedRaw, nowMs)?.also { lastRecord = it } ?: return false
+                if (active.scenario != scenario || active.queueRun != queueRun) return false
+                // When either the recorded restart or the resumed race had no observed date banner
+                // (resumed directly onto the race screen), treat the matching (queueRun, scenario)
+                // marker as capping the same race until a new turn or career clears it.
+                return active.turn == null || turnObserved == null || active.turn == turnObserved
+            }
 
             @Synchronized
-            fun recordRestart(queueRun: Int?, scenario: String, turn: Int) {
-                lastQueueRun = queueRun
-                lastScenario = scenario
-                lastTurn = turn
+            fun recordRestart(
+                queueRun: Int?,
+                scenario: String,
+                turnObserved: Int?,
+                nowMs: Long = System.currentTimeMillis(),
+            ): StallRestartRecord {
+                val rec = StallRestartRecord(queueRun = queueRun, scenario = scenario, turn = turnObserved, atMs = nowMs)
+                lastRecord = rec
+                return rec
+            }
+
+            @Synchronized
+            fun clearIfTurnAdvanced(
+                turnObserved: Int?,
+                persistedRaw: String? = null,
+                nowMs: Long = System.currentTimeMillis(),
+            ): Boolean {
+                val active = lastRecord ?: parseStallRestartRecord(persistedRaw, nowMs) ?: return false
+                if (turnObserved == null || active.turn == null || active.turn == turnObserved) return false
+                lastRecord = null
+                return true
             }
 
             @Synchronized
             fun reset() {
-                lastQueueRun = null
-                lastScenario = null
-                lastTurn = Int.MIN_VALUE
+                lastRecord = null
             }
         }
 
         internal val stallRestartTurnBudget = StallRestartTurnBudget()
+
+        /** Clears both in-memory and persisted stall-restart budget when a career launches or completes. */
+        internal fun resetStallRestartBudget(context: android.content.Context) {
+            stallRestartTurnBudget.reset()
+            StartModule.setQueueStateValue(context, STALL_RESTART_STATE_KEY, "")
+        }
+
+        /** Clears an earlier turn's persisted stall-restart marker once the career reaches a later main-screen turn. */
+        internal fun clearStallRestartBudgetIfTurnAdvanced(context: android.content.Context, turnObserved: Int) {
+            val raw = StartModule.queueStateValue(context, STALL_RESTART_STATE_KEY)
+            if (stallRestartTurnBudget.clearIfTurnAdvanced(turnObserved, persistedRaw = raw)) {
+                StartModule.setQueueStateValue(context, STALL_RESTART_STATE_KEY, "")
+            }
+        }
 
         internal fun resetStateForSpecialRace(state: RaceAttemptState, preserveRetries: Boolean = false) {
             state.lastRaceGrade = null
@@ -1272,14 +1353,20 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             // absolute brightness threshold while still rejecting uniform black/near-black fades.
             var contrastPoints = 0
             var maxMiddleChannel = 0
+            var minMiddleChannel = 255
             for (y in midYs) {
                 for (x in xs) {
                     val v = maxChannel(x, y)
                     if (v > maxMiddleChannel) maxMiddleChannel = v
+                    if (v < minMiddleChannel) minMiddleChannel = v
                     if (v >= maxBarChannel + 2) contrastPoints++
                 }
             }
-            return contrastPoints >= 3 && maxMiddleChannel >= maxBarChannel + 4
+            // Dim letterboxed scenes must also show real internal picture contrast (min..max span >= 4;
+            // real stuck frames measure min=2..max=15, span=13) so a uniform dark-grey fade (e.g. v=4)
+            // cannot trigger letterboxing.
+            val hasMiddlePictureContrast = maxMiddleChannel >= 28 || (maxMiddleChannel - minMiddleChannel) >= 4
+            return contrastPoints >= 3 && maxMiddleChannel >= maxBarChannel + 4 && hasMiddlePictureContrast
         }
 
         /**
@@ -2900,12 +2987,20 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         // ~60-120s, which a fixed iteration cap outlasted before control fell to the campaign loop's unknown-screen stop. A genuinely hung race still bails.
         val raceStartMs = System.currentTimeMillis()
         val maxRaceDurationMs = 210_000L
-        val currentTurn = campaign.date.day
+        val currentTurnObserved = if (campaign.date.dayObserved) campaign.date.day else null
         val currentQueueRun = CareerFinalizeGate.context?.queueRun
+        val persistedStallRaw = runCatching { StartModule.queueStateValue(game.myContext, STALL_RESTART_STATE_KEY) }.getOrNull()
         val stallTracker = SkipLockedRaceStallTracker()
         stallTracker.onRaceStart(
             raceStartMs,
-            restartAlreadyUsedForRace = stallRestartTurnBudget.hasRestartedThisTurn(currentQueueRun, game.scenario, currentTurn),
+            restartAlreadyUsedForRace =
+                stallRestartTurnBudget.hasRestartedThisTurn(
+                    queueRun = currentQueueRun,
+                    scenario = game.scenario,
+                    turnObserved = currentTurnObserved,
+                    persistedRaw = persistedStallRaw,
+                    nowMs = raceStartMs,
+                ),
         )
 
         do {
@@ -3039,7 +3134,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                                     "skipLocked=${stallTracker.skipLocked}, photo=${stallTracker.photoSeenSinceLastControl}, still=${stallTracker.isSceneStill(nowMs)}). Triggering closing restart.",
                             )
                             stallTracker.markRestartTriggered()
-                            stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, campaign.date.day)
+                            val restartTurnObserved = if (campaign.date.dayObserved) campaign.date.day else null
+                            val stallRecord = stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, restartTurnObserved, nowMs)
+                            runCatching { StartModule.setQueueStateValue(game.myContext, STALL_RESTART_STATE_KEY, encodeStallRestartRecord(stallRecord)) }
                             game.reopenGame(attempt = 2)
                             return false
                         }

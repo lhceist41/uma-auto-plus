@@ -299,22 +299,70 @@ class RaceEntryRobustnessTest {
             assertTrue(loop.contains("game.reopenGame(attempt = 2)"))
             assertTrue(loop.contains("isLetterboxedRaceScene("))
             assertTrue(loop.contains("raceFallbackTapPoint(isLetterboxed = true"))
-            // Per-turn stall-restart budget is wired to companion StallRestartTurnBudget and never cleared on ButtonNext.
-            assertTrue(loop.contains("restartAlreadyUsedForRace = stallRestartTurnBudget.hasRestartedThisTurn(currentQueueRun, game.scenario, currentTurn)"))
-            assertTrue(loop.contains("stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, campaign.date.day)"))
+            // Per-turn stall-restart budget is wired to companion StallRestartTurnBudget with persistence,
+            // cleared on newly launched / completed careers and turn advances, and never cleared on ButtonNext.
+            assertTrue(loop.contains("stallRestartTurnBudget.hasRestartedThisTurn("))
+            assertTrue(loop.contains("persistedRaw = persistedStallRaw"))
+            assertTrue(loop.contains("val stallRecord = stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, restartTurnObserved, nowMs)"))
+            assertTrue(loop.contains("StartModule.setQueueStateValue(game.myContext, STALL_RESTART_STATE_KEY, encodeStallRestartRecord(stallRecord))"))
             val nextBranch = loop.substringAfter("ButtonNext.check(game.imageUtils, sourceBitmap = bitmap) -> {").substringBefore("return true")
             assertFalse(nextBranch.contains("stallRestartTurnBudget"), "ButtonNext must not clear the once-per-race-turn stall-restart cap")
 
-            // Companion budget enforces once per race turn across Try Again, Racing rebuilds, and same-run retries.
+            val campaignSrc = sourceFile("bot/Campaign.kt").readText().replace("\r\n", "\n")
+            val campaignInit = campaignSrc.substringAfter("init {").substringBefore("/**")
+            assertTrue(campaignInit.contains("if (game.careerLaunched)"), "Campaign.init must reset stall budget only on freshly launched careers")
+            assertTrue(campaignInit.contains("Racing.resetStallRestartBudget(game.myContext)"))
+            assertTrue(campaignSrc.contains("Racing.clearStallRestartBudgetIfTurnAdvanced(game.myContext, date.day)"))
+
+            // Companion budget enforces once per race turn across Try Again, Racing rebuilds, same-run retries,
+            // and process death, while resetting cleanly for the next launched single run or queue run.
+            val t0 = 1_000_000L
             val budget = Racing.Companion.StallRestartTurnBudget()
-            assertFalse(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turn = 48))
-            budget.recordRestart(queueRun = 2, scenario = "Grandmasters", turn = 48)
-            assertTrue(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turn = 48), "same run and turn stays capped")
-            assertFalse(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turn = 72), "later turn gets its own budget")
-            assertFalse(budget.hasRestartedThisTurn(queueRun = 3, scenario = "Grandmasters", turn = 48), "later queue run gets its own budget")
-            assertFalse(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grand Concert", turn = 48), "different scenario gets its own budget")
-            budget.reset()
-            assertFalse(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turn = 48))
+            assertFalse(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turnObserved = 48, nowMs = t0))
+            val rec = budget.recordRestart(queueRun = 2, scenario = "Grandmasters", turnObserved = 48, nowMs = t0)
+            assertTrue(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turnObserved = 48, nowMs = t0 + 1_000L), "same run and turn stays capped")
+            assertFalse(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turnObserved = 72, nowMs = t0 + 1_000L), "later turn gets its own budget")
+            assertFalse(budget.hasRestartedThisTurn(queueRun = 3, scenario = "Grandmasters", turnObserved = 48, nowMs = t0 + 1_000L), "later queue run gets its own budget")
+            assertFalse(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grand Concert", turnObserved = 48, nowMs = t0 + 1_000L), "different scenario gets its own budget")
+
+            // Process death: fresh budget instance restores the persisted marker and caps the resumed race
+            // even when date.dayObserved is false (turnObserved == null on direct race-screen resume).
+            val encoded = Racing.encodeStallRestartRecord(rec)
+            val afterProcessDeath = Racing.Companion.StallRestartTurnBudget()
+            assertTrue(
+                afterProcessDeath.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turnObserved = 48, persistedRaw = encoded, nowMs = t0 + 30_000L),
+                "persisted stall restart must cap same run and turn after process death",
+            )
+            assertTrue(
+                afterProcessDeath.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turnObserved = null, persistedRaw = encoded, nowMs = t0 + 30_000L),
+                "persisted stall restart must also cap direct race-screen resume before date banner OCR",
+            )
+            // Expired persisted record (>24h) must not block a fresh session.
+            val expiredBudget = Racing.Companion.StallRestartTurnBudget()
+            assertFalse(
+                expiredBudget.hasRestartedThisTurn(
+                    queueRun = 2,
+                    scenario = "Grandmasters",
+                    turnObserved = 48,
+                    persistedRaw = encoded,
+                    nowMs = t0 + Racing.STALL_RESTART_MAX_AGE_MS + 1L,
+                ),
+            )
+
+            // Advancing to a later main-screen turn clears the earlier turn's persisted marker.
+            assertFalse(afterProcessDeath.clearIfTurnAdvanced(48, persistedRaw = encoded, nowMs = t0 + 35_000L))
+            assertTrue(afterProcessDeath.clearIfTurnAdvanced(49, persistedRaw = encoded, nowMs = t0 + 35_000L))
+            assertFalse(afterProcessDeath.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turnObserved = 48, nowMs = t0 + 36_000L))
+
+            // Next single run (queueRun = null) or next queue run 1 in the same process gets a fresh budget after reset().
+            val singleRunBudget = Racing.Companion.StallRestartTurnBudget()
+            singleRunBudget.recordRestart(queueRun = null, scenario = "Grandmasters", turnObserved = 78, nowMs = t0)
+            assertTrue(singleRunBudget.hasRestartedThisTurn(queueRun = null, scenario = "Grandmasters", turnObserved = 78, nowMs = t0 + 1_000L))
+            singleRunBudget.reset()
+            assertFalse(
+                singleRunBudget.hasRestartedThisTurn(queueRun = null, scenario = "Grandmasters", turnObserved = 78, nowMs = t0 + 2_000L),
+                "next launched single run must not inherit the previous career's turn-78 stall-restart cap",
+            )
         }
 
         @Test
@@ -356,11 +404,33 @@ class RaceEntryRobustnessTest {
                 }
             assertTrue(Racing.isLetterboxedRaceScene(dimStuckLetterbox, 1080, 1920), "dim 2-15 letterboxed cutscene must match")
 
-            // Pure black fade and uniform near-black fade must NOT match letterbox.
+            // Pure black fade, uniform near-black fade, near-zero middle noise (v=3 on 0 bars),
+            // and uniform dark-grey fade (v=4 on 0 bars, zero middle contrast) must NOT match letterbox.
             val allBlack = SparkPixelSampler { _, _ -> 0xFF000000.toInt() }
             assertFalse(Racing.isLetterboxedRaceScene(allBlack, 1080, 1920), "pure black transition fade must not classify as letterboxed scene")
             val uniformNearBlack = SparkPixelSampler { _, _ -> 0xFF080808.toInt() }
             assertFalse(Racing.isLetterboxedRaceScene(uniformNearBlack, 1080, 1920), "uniform near-black fade must not classify as letterboxed scene")
+            val belowBarMarginNoise =
+                SparkPixelSampler { x, y ->
+                    if (y in 750..1150) {
+                        val v = if ((x + y) % 2 == 0) 3 else 0
+                        (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+                    } else {
+                        0xFF000000.toInt()
+                    }
+                }
+            assertFalse(
+                Racing.isLetterboxedRaceScene(belowBarMarginNoise, 1080, 1920),
+                "middle max channel v=3 over pure-black bars (below +4 margin) must not classify as letterboxed",
+            )
+            val uniformDarkFade =
+                SparkPixelSampler { _, y ->
+                    if (y in 750..1150) 0xFF040404.toInt() else 0xFF000000.toInt()
+                }
+            assertFalse(
+                Racing.isLetterboxedRaceScene(uniformDarkFade, 1080, 1920),
+                "flat uniform v=4 dark-grey fade with zero middle picture contrast must not classify as letterboxed",
+            )
 
             // Black top bar + lit middle + bright bottom band must NOT match (pins the bottom-bar check).
             val topBlackBottomBright =

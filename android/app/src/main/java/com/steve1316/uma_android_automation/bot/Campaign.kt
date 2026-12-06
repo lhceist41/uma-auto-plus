@@ -769,10 +769,12 @@ abstract class Campaign(game: Game) : Task(game) {
     init {
         // emit() fires after the turn's action has executed, so a failure in this sink cannot reach the decision path.
         decisionTracer?.traceSink = { evidence -> appendDecisionTrace(evidence) }
-        // Only a freshly launched career clears any prior-career finale progress snapshot; cold-start probe and resumed
-        // campaigns keep it intact so a mid-career restart can restore prior-process counters.
+        // Only a freshly launched career clears any prior-career finale progress snapshot or
+        // stall-restart budget; cold-start probe and resumed campaigns keep them intact so a
+        // mid-career restart can restore prior-process state.
         if (game.careerLaunched) {
             runCatching { StartModule.setQueueStateValue(game.myContext, CAREER_PROGRESS_SETTING, "") }
+            runCatching { Racing.resetStallRestartBudget(game.myContext) }
         }
     }
 
@@ -3706,6 +3708,10 @@ abstract class Campaign(game: Game) : Task(game) {
 
         setFastSkipIfOff("main screen")
 
+        if (date.dayObserved) {
+            runCatching { Racing.clearStallRestartBudgetIfTurnAdvanced(game.myContext, date.day) }
+        }
+
         // Scenario-specific main screen entry hook (e.g. for item usage).
         onMainScreenEntry()
 
@@ -4562,7 +4568,10 @@ abstract class Campaign(game: Game) : Task(game) {
             scenarioCareerEndRecord(careerEndFp, resolvedName, scenarioToken, outcome)?.let { OutcomeCorpus.append(game.myContext, it) }
         }.onFailure { MessageLog.w(TAG, "[OUTCOME] Failed to append the scenario career-end record: $it") }
         if (completed && trainee.fans > 0) StartModule.setQueueStateValue(game.myContext, CAREER_END_KEY_SETTING, careerEndKeyValue(CareerEndKey(resolvedName, scenarioToken, trainee.fans, nowMs)))
-        if (completed) runCatching { StartModule.setQueueStateValue(game.myContext, CAREER_PROGRESS_SETTING, "") }
+        if (completed) {
+            runCatching { StartModule.setQueueStateValue(game.myContext, CAREER_PROGRESS_SETTING, "") }
+            runCatching { Racing.resetStallRestartBudget(game.myContext) }
+        }
 
         return buildString {
             append("[CAREER_END] result=").append(careerLedgerResult(result.code, StartModule.queueStopReason))

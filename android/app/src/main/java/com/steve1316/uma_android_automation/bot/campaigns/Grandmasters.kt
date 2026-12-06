@@ -47,32 +47,56 @@ class Grandmasters(game: Game) : Campaign(game) {
     /** True while driving a standalone post-Late-Dec special race (GR, WBC, or SWBC). */
     private var inSpecialRace: Boolean = false
 
+    /** Per-race retry count restored from persisted special-race state across a restart or queue retry. */
+    private var restoredSpecialRaceRetries: Int = 0
+
+    private fun currentSpecialRaceTraineeToken(): String =
+        trainee.name
+            .ifBlank { SettingsHelper.getStringSetting("general", "appliedPresetTrainee") }
+            .ifBlank { SettingsHelper.getStringSetting("misc", "currentProfileName") }
+            .trim()
+            .replace(" ", "_")
+
     init {
         val rawPersisted = StartModule.queueStateValue(game.myContext, SPECIAL_RACE_PENDING_KEY)
-        val (restoredInSpecial, pendingAfterInit) =
-            applySpecialRaceFlagOnInit(
+        val currentTrainee =
+            SettingsHelper.getStringSetting("general", "appliedPresetTrainee")
+                .ifBlank { SettingsHelper.getStringSetting("misc", "currentProfileName") }
+                .trim()
+                .replace(" ", "_")
+        val (restoredInSpecial, pendingAfterInit, restoredRetries) =
+            applySpecialRaceStateOnInit(
                 careerInFlight = game.careerInFlight,
                 careerLaunched = game.careerLaunched,
                 inMemoryPending = pendingSpecialRace,
+                inMemoryRetries = pendingSpecialRaceRetries,
+                inMemoryTrainee = pendingSpecialRaceTrainee,
                 persistedRaw = rawPersisted,
+                currentTrainee = currentTrainee,
                 nowMs = System.currentTimeMillis(),
             )
         inSpecialRace = restoredInSpecial
+        restoredSpecialRaceRetries = if (restoredInSpecial) restoredRetries else 0
         // Never wipe pendingSpecialRace on a cold-start probe Game(careerInFlight = false,
         // careerLaunched = false) built by CareerLaunchNavigator.ensureInitialised() before the
         // run's own Game. Clear only on positive evidence (a newly launched career, main-screen
         // entry, standard race entry, or special-race completion).
         if (game.careerLaunched) {
-            setPendingSpecialRace(pendingAfterInit)
+            setPendingSpecialRace(pendingAfterInit, retriesUsed = 0)
         }
     }
 
-    private fun setPendingSpecialRace(active: Boolean) {
+    private fun setPendingSpecialRace(active: Boolean, retriesUsed: Int = if (active) maxOf(restoredSpecialRaceRetries, racing.retriesThisRace) else 0) {
+        val clampedRetries = if (active) retriesUsed.coerceAtLeast(0) else 0
+        val traineeToken = if (active) currentSpecialRaceTraineeToken() else ""
         pendingSpecialRace = active
+        pendingSpecialRaceRetries = clampedRetries
+        pendingSpecialRaceTrainee = traineeToken
+        if (!active) restoredSpecialRaceRetries = 0
         StartModule.setQueueStateValue(
             game.myContext,
             SPECIAL_RACE_PENDING_KEY,
-            encodePendingSpecialRace(active, System.currentTimeMillis()),
+            encodePendingSpecialRace(active, System.currentTimeMillis(), clampedRetries, traineeToken),
         )
     }
 
@@ -171,13 +195,16 @@ class Grandmasters(game: Game) : Campaign(game) {
 
     override fun handleStandaloneRace(): Boolean {
         if (inSpecialRace) {
-            MessageLog.i(TAG, "[GRANDMASTERS] Resuming in-progress special race (GR/WBC/SWBC); keeping special-race retry handling active.")
+            if (restoredSpecialRaceRetries > racing.retriesThisRace) {
+                racing.retriesThisRace = restoredSpecialRaceRetries
+            }
+            MessageLog.i(TAG, "[GRANDMASTERS] Resuming in-progress special race (GR/WBC/SWBC); keeping special-race retry handling active (retriesUsed=${racing.retriesThisRace}).")
             racing.resetForSpecialRace(preserveRetries = true)
         }
         val succeeded = super.handleStandaloneRace()
         if (inSpecialRace && succeeded) {
             inSpecialRace = false
-            setPendingSpecialRace(false)
+            setPendingSpecialRace(false, retriesUsed = 0)
         }
         return succeeded
     }
@@ -446,7 +473,10 @@ class Grandmasters(game: Game) : Campaign(game) {
                 getRaceRetries = { racing.raceRetries },
                 setRaceRetries = { racing.raceRetries = it },
                 getRetriesThisRace = { racing.retriesThisRace },
-                setRetriesThisRace = { racing.retriesThisRace = it },
+                setRetriesThisRace = {
+                    racing.retriesThisRace = it
+                    if (inSpecialRace) setPendingSpecialRace(true, retriesUsed = it)
+                },
                 tapFreeRetryOk = { dialog.ok(game.imageUtils) },
                 tapAlarmClockTryAgain = {
                     game.wait(0.5)
@@ -471,6 +501,14 @@ class Grandmasters(game: Game) : Campaign(game) {
         /** Survives a mid-special-race run retry or process death so a resumed Grandmasters instance keeps special-race Try Again handling. */
         @Volatile
         internal var pendingSpecialRace: Boolean = false
+
+        /** Per-race retry count paired with [pendingSpecialRace] so a process death or queue retry never exceeds maxRetriesPerRace. */
+        @Volatile
+        internal var pendingSpecialRaceRetries: Int = 0
+
+        /** Trainee identity paired with [pendingSpecialRace] so a resumed different trainee never inherits a stale special-race marker. */
+        @Volatile
+        internal var pendingSpecialRaceTrainee: String = ""
 
         /** Queue-state key persisting [pendingSpecialRace] across process deaths. */
         internal const val SPECIAL_RACE_PENDING_KEY = "gmPendingSpecialRace"
@@ -510,23 +548,84 @@ internal fun resolveSpecialRaceFlagAfterExit(entered: Boolean, completed: Boolea
 internal fun restoreSpecialRaceFlagOnInit(careerInFlight: Boolean, pendingSpecialRace: Boolean): Boolean =
     careerInFlight && pendingSpecialRace
 
-/** Encodes [pendingSpecialRace] for persistence across process death in `queueState`. */
-internal fun encodePendingSpecialRace(active: Boolean, nowMs: Long): String =
-    if (active) "1:$nowMs" else "0"
+/** Persisted special-race marker carrying active state, timestamp, retries used, and optional trainee identity. */
+internal data class SpecialRacePendingState(
+    val active: Boolean,
+    val atMs: Long,
+    val retriesUsed: Int = 0,
+    val trainee: String = "",
+)
 
-/** Parses persisted `queueState` value for [Grandmasters.SPECIAL_RACE_PENDING_KEY]; expires after 24 hours. */
-internal fun parsePendingSpecialRace(raw: String?, nowMs: Long): Boolean {
-    if (raw.isNullOrBlank() || !raw.startsWith("1:")) return false
-    val atMs = raw.substring(2).toLongOrNull() ?: return false
-    return nowMs - atMs in 0..Grandmasters.SPECIAL_RACE_PENDING_MAX_AGE_MS
-}
+/** Encodes [pendingSpecialRace], its per-race retry count, and optional trainee identity for persistence in `queueState`. */
+internal fun encodePendingSpecialRace(
+    active: Boolean,
+    nowMs: Long,
+    retriesUsed: Int = 0,
+    trainee: String = "",
+): String =
+    if (active) "1:$nowMs:${retriesUsed.coerceAtLeast(0)}:${trainee.trim()}" else "0"
 
 /**
- * Pure simulation of [Grandmasters] init across the real queue Start order: a cold-start probe
- * builds `Game(careerInFlight = false, careerLaunched = false)` before the run's own resumed
- * `Game(careerInFlight = true, careerLaunched = false)`. The probe must NOT clear the pending flag,
- * while a newly launched career (`careerLaunched = true`) clears any stale flag.
+ * Parses persisted `queueState` value for [Grandmasters.SPECIAL_RACE_PENDING_KEY]. Accepts both the
+ * legacy `"1:<atMs>"` form and `"1:<atMs>:<retriesUsed>:<trainee>"`, expires after 24 hours, and
+ * rejects a marker whose saved trainee differs from [currentTrainee] when both are non-blank.
  */
+internal fun parsePendingSpecialRaceState(
+    raw: String?,
+    nowMs: Long,
+    currentTrainee: String = "",
+): SpecialRacePendingState {
+    if (raw.isNullOrBlank() || !raw.startsWith("1:")) return SpecialRacePendingState(false, 0L, 0, "")
+    val parts = raw.split(':', limit = 4)
+    val atMs = parts.getOrNull(1)?.toLongOrNull() ?: return SpecialRacePendingState(false, 0L, 0, "")
+    if (nowMs - atMs !in 0..Grandmasters.SPECIAL_RACE_PENDING_MAX_AGE_MS) return SpecialRacePendingState(false, 0L, 0, "")
+    val retries = parts.getOrNull(2)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+    val savedTrainee = parts.getOrNull(3)?.trim().orEmpty()
+    val normCurrent = currentTrainee.trim()
+    if (savedTrainee.isNotEmpty() && normCurrent.isNotEmpty() && savedTrainee != normCurrent) {
+        return SpecialRacePendingState(false, 0L, 0, "")
+    }
+    return SpecialRacePendingState(active = true, atMs = atMs, retriesUsed = retries, trainee = savedTrainee)
+}
+
+/** Parses persisted `queueState` value for [Grandmasters.SPECIAL_RACE_PENDING_KEY]; expires after 24 hours. */
+internal fun parsePendingSpecialRace(raw: String?, nowMs: Long): Boolean =
+    parsePendingSpecialRaceState(raw, nowMs).active
+
+/**
+ * Pure initialization for [Grandmasters] special-race flag and retry count across the real queue
+ * Start order: a cold-start probe builds `Game(careerInFlight = false, careerLaunched = false)`
+ * before the run's own resumed `Game(careerInFlight = true, careerLaunched = false)`. The probe
+ * must NOT clear the pending state, while a newly launched career (`careerLaunched = true`) clears
+ * both flag and retry count.
+ */
+internal fun applySpecialRaceStateOnInit(
+    careerInFlight: Boolean,
+    careerLaunched: Boolean,
+    inMemoryPending: Boolean,
+    inMemoryRetries: Int,
+    persistedRaw: String?,
+    currentTrainee: String,
+    nowMs: Long,
+    inMemoryTrainee: String = "",
+): Triple<Boolean, Boolean, Int> {
+    val normCurrent = currentTrainee.trim()
+    val normInMemory = inMemoryTrainee.trim()
+    val inMemoryMatches = inMemoryPending && (normInMemory.isEmpty() || normCurrent.isEmpty() || normInMemory == normCurrent)
+    val persisted = parsePendingSpecialRaceState(persistedRaw, nowMs, normCurrent)
+    val effectivePending = inMemoryMatches || persisted.active
+    val effectiveRetries =
+        if (effectivePending) {
+            maxOf(if (inMemoryMatches) inMemoryRetries.coerceAtLeast(0) else 0, persisted.retriesUsed)
+        } else {
+            0
+        }
+    val restoredInSpecial = restoreSpecialRaceFlagOnInit(careerInFlight, effectivePending)
+    val pendingAfterInit = if (careerLaunched) false else effectivePending
+    val retriesAfterInit = if (careerLaunched) 0 else effectiveRetries
+    return Triple(restoredInSpecial, pendingAfterInit, retriesAfterInit)
+}
+
 internal fun applySpecialRaceFlagOnInit(
     careerInFlight: Boolean,
     careerLaunched: Boolean,
@@ -534,9 +633,16 @@ internal fun applySpecialRaceFlagOnInit(
     persistedRaw: String?,
     nowMs: Long,
 ): Pair<Boolean, Boolean> {
-    val effectivePending = inMemoryPending || parsePendingSpecialRace(persistedRaw, nowMs)
-    val restoredInSpecial = restoreSpecialRaceFlagOnInit(careerInFlight, effectivePending)
-    val pendingAfterInit = if (careerLaunched) false else effectivePending
+    val (restoredInSpecial, pendingAfterInit, _) =
+        applySpecialRaceStateOnInit(
+            careerInFlight = careerInFlight,
+            careerLaunched = careerLaunched,
+            inMemoryPending = inMemoryPending,
+            inMemoryRetries = 0,
+            persistedRaw = persistedRaw,
+            currentTrainee = "",
+            nowMs = nowMs,
+        )
     return restoredInSpecial to pendingAfterInit
 }
 

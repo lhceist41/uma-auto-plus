@@ -388,7 +388,9 @@ class CareerEndRecordOnceTest {
             assertTrue(ledgerLine.contains("if (careerResumed) append(\" resumed=true\")"))
             assertTrue(ledgerLine.contains("append(\" finaleRaces=\").append(reportedFinaleRaces?.toString() ?: \"unknown\")"))
             assertTrue(ledgerLine.contains("append(\" finaleWins=\").append(reportedFinaleWins?.toString() ?: \"unknown\")"))
-            assertTrue(ledgerLine.contains("if (completed) runCatching { StartModule.setQueueStateValue(game.myContext, CAREER_PROGRESS_SETTING, \"\") }"))
+            val completedCleanup = ledgerLine.substringAfter("if (completed) {").substringBefore("\n        }\n")
+            assertTrue(completedCleanup.contains("StartModule.setQueueStateValue(game.myContext, CAREER_PROGRESS_SETTING, \"\")"))
+            assertTrue(completedCleanup.contains("Racing.resetStallRestartBudget(game.myContext)"))
         }
 
         private fun source(relative: String): String = File(kotlinRoot(), relative).readText().replace("\r\n", "\n")

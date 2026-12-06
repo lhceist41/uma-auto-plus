@@ -4,10 +4,12 @@ import com.steve1316.uma_android_automation.bot.campaigns.Grandmasters
 import com.steve1316.uma_android_automation.bot.campaigns.PostAbsorbTreeCloseOutcome
 import com.steve1316.uma_android_automation.bot.campaigns.SpecialRaceEntryGuard
 import com.steve1316.uma_android_automation.bot.campaigns.applySpecialRaceFlagOnInit
+import com.steve1316.uma_android_automation.bot.campaigns.applySpecialRaceStateOnInit
 import com.steve1316.uma_android_automation.bot.campaigns.closeInsightTreeAfterAbsorb
 import com.steve1316.uma_android_automation.bot.campaigns.encodePendingSpecialRace
 import com.steve1316.uma_android_automation.bot.campaigns.executeGrandmastersTryAgain
 import com.steve1316.uma_android_automation.bot.campaigns.parsePendingSpecialRace
+import com.steve1316.uma_android_automation.bot.campaigns.parsePendingSpecialRaceState
 import com.steve1316.uma_android_automation.bot.campaigns.resolveSpecialRaceFlagAfterExit
 import com.steve1316.uma_android_automation.bot.campaigns.restoreSpecialRaceFlagOnInit
 import com.steve1316.uma_android_automation.components.ButtonRecreation
@@ -946,15 +948,119 @@ class GrandmastersTurnLoopTest {
             val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText().replace("\r\n", "\n")
             val initBlock = gmSrc.substringAfter("init {").substringBefore("private fun setPendingSpecialRace")
             assertFalse(initBlock.contains("if (!inSpecialRace)"), "init must never wipe pendingSpecialRace on a cold-start probe Game")
-            assertTrue(initBlock.contains("applySpecialRaceFlagOnInit("), "init must delegate directly to applySpecialRaceFlagOnInit")
+            assertTrue(initBlock.contains("applySpecialRaceStateOnInit("), "init must delegate directly to applySpecialRaceStateOnInit")
             assertTrue(initBlock.contains("StartModule.queueStateValue(game.myContext, SPECIAL_RACE_PENDING_KEY)"))
-            assertTrue(initBlock.contains("if (game.careerLaunched) {\n            setPendingSpecialRace(pendingAfterInit)"))
+            assertTrue(initBlock.contains("if (game.careerLaunched) {\n            setPendingSpecialRace(pendingAfterInit, retriesUsed = 0)"))
             assertTrue(gmSrc.contains("inSpecialRace = resolveSpecialRaceFlagAfterExit(entered = entered, completed = completed)"))
             assertTrue(gmSrc.contains("override fun handleStandaloneRace(): Boolean"))
             val mainEntry = gmSrc.substringAfter("override fun onMainScreenEntry()").substringBefore("override fun handleRaceEvents")
             assertTrue(mainEntry.contains("inSpecialRace = false") && mainEntry.contains("setPendingSpecialRace(false)"), "main-screen entry clears special-race flag")
             val raceEvents = gmSrc.substringAfter("override fun handleRaceEvents(").substringBefore("override fun handleStandaloneRace")
             assertTrue(raceEvents.contains("inSpecialRace = false") && raceEvents.contains("setPendingSpecialRace(false)"), "standard race entry clears special-race flag")
+        }
+
+        @Test
+        fun `special-race retry count and trainee identity survive process death and never leak across trainees`() {
+            val t0 = 2_000_000L
+            val persisted = encodePendingSpecialRace(active = true, nowMs = t0, retriesUsed = 1, trainee = "Oguri_Cap")
+
+            // Same trainee after process death (inMemoryPending = false, inMemoryRetries = 0): restores both flag and retriesUsed = 1.
+            val parsedSame = parsePendingSpecialRaceState(persisted, nowMs = t0 + 30_000L, currentTrainee = "Oguri_Cap")
+            assertTrue(parsedSame.active)
+            assertEquals(1, parsedSame.retriesUsed)
+            assertEquals("Oguri_Cap", parsedSame.trainee)
+
+            // Cold-start probe followed by resumed Game in a fresh process keeps retriesUsed = 1 intact.
+            val (probeFlag, probePending, probeRetries) =
+                applySpecialRaceStateOnInit(
+                    careerInFlight = false,
+                    careerLaunched = false,
+                    inMemoryPending = false,
+                    inMemoryRetries = 0,
+                    persistedRaw = persisted,
+                    currentTrainee = "Oguri_Cap",
+                    nowMs = t0 + 40_000L,
+                )
+            assertFalse(probeFlag)
+            assertTrue(probePending)
+            assertEquals(1, probeRetries)
+
+            val (resumedFlag, resumedPending, resumedRetries) =
+                applySpecialRaceStateOnInit(
+                    careerInFlight = true,
+                    careerLaunched = false,
+                    inMemoryPending = false,
+                    inMemoryRetries = 0,
+                    persistedRaw = persisted,
+                    currentTrainee = "Oguri_Cap",
+                    nowMs = t0 + 45_000L,
+                )
+            assertTrue(resumedFlag)
+            assertTrue(resumedPending)
+            assertEquals(1, resumedRetries)
+
+            // With maxRetriesPerRace = 1 and retries restored across process death, Try Again must decline.
+            val postCrashDecision =
+                decideGrandmastersTryAgain(
+                    isNonFatalScenarioRace = true,
+                    disableRaceRetries = false,
+                    enableFreeRaceRetry = false,
+                    freeRetryShown = false,
+                    alarmClockPolicySkipped = false,
+                    retriesThisRace = resumedRetries,
+                    raceRetriesRemaining = 3,
+                    maxRetriesPerRace = 1,
+                )
+            assertEquals(GrandmastersTryAgainAction.CANCEL_AND_CONTINUE, postCrashDecision)
+
+            // Different trainee (cross-process or same-process) rejects the stale special-race marker and retries.
+            val parsedOther = parsePendingSpecialRaceState(persisted, nowMs = t0 + 45_000L, currentTrainee = "Gold_Ship")
+            assertFalse(parsedOther.active, "different trainee must not inherit a stale special-race marker")
+            assertEquals(0, parsedOther.retriesUsed)
+            val (otherFlag, otherPending, otherRetries) =
+                applySpecialRaceStateOnInit(
+                    careerInFlight = true,
+                    careerLaunched = false,
+                    inMemoryPending = true,
+                    inMemoryRetries = 1,
+                    inMemoryTrainee = "Oguri_Cap",
+                    persistedRaw = persisted,
+                    currentTrainee = "Gold_Ship",
+                    nowMs = t0 + 45_000L,
+                )
+            assertFalse(otherFlag, "same-process trainee switch must not inherit a different trainee's special-race marker")
+            assertFalse(otherPending)
+            assertEquals(0, otherRetries)
+
+            // Legacy `"1:<atMs>"` format remains backward-compatible with retriesUsed = 0.
+            val legacy = parsePendingSpecialRaceState("1:$t0", nowMs = t0 + 10_000L, currentTrainee = "Oguri_Cap")
+            assertTrue(legacy.active)
+            assertEquals(0, legacy.retriesUsed)
+
+            // Freshly launched career clears both flag and retry count.
+            val (launchFlag, launchPending, launchRetries) =
+                applySpecialRaceStateOnInit(
+                    careerInFlight = false,
+                    careerLaunched = true,
+                    inMemoryPending = true,
+                    inMemoryRetries = 1,
+                    inMemoryTrainee = "Oguri_Cap",
+                    persistedRaw = persisted,
+                    currentTrainee = "Oguri_Cap",
+                    nowMs = t0 + 50_000L,
+                )
+            assertFalse(launchFlag)
+            assertFalse(launchPending)
+            assertEquals(0, launchRetries)
+
+            // Wiring: handleStandaloneRace seeds racing.retriesThisRace from restoredSpecialRaceRetries,
+            // and handleScenarioTryAgain persists updated retriesThisRace immediately.
+            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText().replace("\r\n", "\n")
+            val standalone = gmSrc.substringAfter("override fun handleStandaloneRace(): Boolean").substringBefore("private fun maybeAbsorbWisdomOnRaceDay")
+            assertTrue(standalone.contains("if (restoredSpecialRaceRetries > racing.retriesThisRace)"))
+            assertTrue(standalone.contains("racing.retriesThisRace = restoredSpecialRaceRetries"))
+            val tryAgainBlock = gmSrc.substringAfter("override fun handleScenarioTryAgain(").substringBefore("companion object")
+            assertTrue(tryAgainBlock.contains("setPendingSpecialRace(true, retriesUsed = it)"))
         }
 
         @Test
