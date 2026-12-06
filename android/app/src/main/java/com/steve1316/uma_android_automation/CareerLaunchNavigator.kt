@@ -1319,12 +1319,12 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         if (!ensureInitialised()) return false
         return try {
             val state = detectScreenState(deepHomeProbe = true)
-            lastHomeProbeState = state
             if (state == LaunchScreenState.QUICK_MODE_PROMPT) {
                 val bmp = iu.getSourceBitmap()
                 lastHomeProbeQuickModeDialog =
                     quickModeDialogPresent(SparkPixelSampler { x, y -> bmp.getPixel(x, y) }.onScreen(ScreenBand.DIALOG, bmp.width, bmp.height))
             }
+            lastHomeProbeState = state
             if (state == LaunchScreenState.UNKNOWN) {
                 // Every caller of this probe EXPECTS the lobby (cold start, daily-reset bounce,
                 // post-restart recovery), so a screen no detector recognises is exactly what a
