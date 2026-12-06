@@ -20,8 +20,82 @@ internal fun shouldRecordCareerEnd(resultCode: TaskResultCode, queueStopKey: Str
 /** The queueState row holding the [CareerEndKey]. */
 internal const val CAREER_END_KEY_SETTING = "careerEndKey"
 
+/** The queueState row holding in-flight finale counters across a mid-career process restart. */
+internal const val CAREER_PROGRESS_SETTING = "careerProgressSnapshot"
+
+/** Per-career finale counters saved before a process restart so a resumed career keeps them. */
+internal data class CareerProgressSnapshot(
+    val trainee: String,
+    val scenario: String,
+    val finaleRaces: Int,
+    val finaleWins: Int,
+    val atMs: Long,
+)
+
 /** A day, the same window in which an interrupted queue is still resumed. */
 internal const val CAREER_END_KEY_MAX_AGE_MS: Long = 24 * 60 * 60 * 1000L
+
+internal fun careerProgressSnapshotValue(snapshot: CareerProgressSnapshot): String =
+    JSONObject()
+        .put("trainee", snapshot.trainee)
+        .put("scenario", snapshot.scenario)
+        .put("finaleRaces", snapshot.finaleRaces)
+        .put("finaleWins", snapshot.finaleWins)
+        .put("atMs", snapshot.atMs)
+        .toString()
+
+/** Null for a missing, cleared, or damaged progress snapshot row. */
+internal fun parseCareerProgressSnapshot(raw: String?): CareerProgressSnapshot? {
+    if (raw.isNullOrBlank()) return null
+    return try {
+        val json = JSONObject(raw)
+        CareerProgressSnapshot(
+            trainee = json.getString("trainee"),
+            scenario = json.getString("scenario"),
+            finaleRaces = json.getInt("finaleRaces"),
+            finaleWins = json.getInt("finaleWins"),
+            atMs = json.getLong("atMs"),
+        )
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/**
+ * Restores prior-process finale counters only for a resumed career (`!careerLaunched`) with the same
+ * known trainee and scenario inside [CAREER_END_KEY_MAX_AGE_MS].
+ */
+internal fun restoreCareerProgress(
+    saved: CareerProgressSnapshot?,
+    trainee: String,
+    scenario: String,
+    careerLaunched: Boolean,
+    nowMs: Long,
+): CareerProgressSnapshot? {
+    if (careerLaunched || saved == null) return null
+    if (trainee.isBlank() || trainee == "unknown" || scenario.isBlank() || scenario == "unknown") return null
+    if (saved.finaleRaces <= 0 || saved.finaleWins < 0 || saved.finaleWins > saved.finaleRaces) return null
+    if (saved.trainee != trainee || saved.scenario != scenario) return null
+    if (nowMs - saved.atMs !in 0..CAREER_END_KEY_MAX_AGE_MS) return null
+    return saved
+}
+
+/**
+ * Finale counts to report on `[CAREER_END]`. A resumed career that neither observed a finale race in this
+ * process nor restored prior-process counters reports null (`unknown` on the ledger line, JSON null in
+ * `careers.jsonl`) instead of zeros that look like a fresh observation.
+ */
+internal fun reportedFinaleCounts(
+    finaleRaces: Int,
+    finaleWins: Int,
+    careerResumed: Boolean,
+    restoredFromPriorProcess: Boolean,
+): Pair<Int?, Int?> =
+    if (careerResumed && finaleRaces == 0 && !restoredFromPriorProcess) {
+        null to null
+    } else {
+        finaleRaces to finaleWins
+    }
 
 /**
  * True when this completed career end, which this run did not launch, is the career last recorded: a restart or a lost Finish

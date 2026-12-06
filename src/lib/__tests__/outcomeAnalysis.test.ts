@@ -119,6 +119,17 @@ describe("parseLedgerLine", () => {
         expect(r!.finaleRaces).toBeUndefined()
         expect(r!.quality).toBeUndefined()
     })
+
+    it("parses resumed=true and unknown finale counts without turning them into zeros", () => {
+        const resumedLine =
+            "01:22:00.000 [INFO] [CAREER_END] result=COMPLETE outcome=COMPLETED resumed=true trainee=Nice_Nature scenario=Grand_Concert turn=unknown fans=210000 spd=1100 sta=600 pwr=900 grt=400 wit=700 skillPts=-1 finaleRaces=unknown finaleWins=unknown quality=COMPLETED deck=unknown"
+        const r = parseLedgerLine(resumedLine)
+        expect(r).not.toBeNull()
+        expect(r!.resumed).toBe(true)
+        expect(r!.turn).toBeNull()
+        expect(r!.finaleRaces).toBeUndefined()
+        expect(r!.finaleWins).toBeUndefined()
+    })
 })
 
 describe("harvestLogText", () => {
@@ -195,6 +206,31 @@ describe("parseJsonl", () => {
         const [r] = parseJsonl(line)
         expect(r.finaleWins).toBe(3)
         expect(r.quality).toBe("WIN")
+    })
+
+    it("parses resumed=true and null finale counts as undefined rather than zero", () => {
+        const line = JSON.stringify({
+            result: "COMPLETE",
+            outcome: "COMPLETED",
+            resumed: true,
+            trainee: "Nice_Nature",
+            scenario: "Grand_Concert",
+            turn: null,
+            fans: 210000,
+            spd: 1100,
+            sta: 600,
+            pwr: 900,
+            grt: 400,
+            wit: 700,
+            skillPts: -1,
+            finaleRaces: null,
+            finaleWins: null,
+            quality: "COMPLETED",
+        })
+        const [r] = parseJsonl(line)
+        expect(r.resumed).toBe(true)
+        expect(r.finaleRaces).toBeUndefined()
+        expect(r.finaleWins).toBeUndefined()
     })
 })
 

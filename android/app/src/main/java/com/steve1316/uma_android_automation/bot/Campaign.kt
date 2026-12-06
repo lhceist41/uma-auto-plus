@@ -463,10 +463,46 @@ abstract class Campaign(game: Game) : Task(game) {
     /** Finale-race results for the ledger win/lose signal: finaleRaces == 0 never reached a finale, finaleRaces1st < finaleRaces lost one. */
     private var finaleRaces: Int = 0
     private var finaleRaces1st: Int = 0
+    private var priorFinaleSnapshotLoaded: Boolean = false
+    private var priorFinaleRaces: Int = 0
+    private var priorFinaleWins: Int = 0
+    private var careerProgressRestored: Boolean = false
+
+    private fun resolvedTraineeToken(): String =
+        trainee.name.ifEmpty { SettingsHelper.getStringSetting("misc", "currentProfileName") }.ifEmpty { "unknown" }.replace(" ", "_")
+
+    private fun resolvedScenarioToken(): String =
+        game.scenario.ifEmpty { "unknown" }.replace(" ", "_")
+
+    private fun ensurePriorCareerProgressLoaded(traineeToken: String, scenarioToken: String, nowMs: Long) {
+        if (game.careerLaunched || priorFinaleSnapshotLoaded) return
+        if (traineeToken == "unknown" || scenarioToken == "unknown") return
+        priorFinaleSnapshotLoaded = true
+        val saved = parseCareerProgressSnapshot(runCatching { StartModule.queueStateValue(game.myContext, CAREER_PROGRESS_SETTING) }.getOrNull())
+        val restored = restoreCareerProgress(saved, traineeToken, scenarioToken, game.careerLaunched, nowMs) ?: return
+        priorFinaleRaces = restored.finaleRaces
+        priorFinaleWins = restored.finaleWins
+        careerProgressRestored = true
+    }
 
     fun noteFinaleRaceResult(won: Boolean) {
+        val nowMs = System.currentTimeMillis()
+        val traineeToken = resolvedTraineeToken()
+        val scenarioToken = resolvedScenarioToken()
+        ensurePriorCareerProgressLoaded(traineeToken, scenarioToken, nowMs)
         finaleRaces++
         if (won) finaleRaces1st++
+        if (traineeToken != "unknown" && scenarioToken != "unknown") {
+            val snapshot =
+                CareerProgressSnapshot(
+                    trainee = traineeToken,
+                    scenario = scenarioToken,
+                    finaleRaces = priorFinaleRaces + finaleRaces,
+                    finaleWins = priorFinaleWins + finaleRaces1st,
+                    atMs = nowMs,
+                )
+            runCatching { StartModule.setQueueStateValue(game.myContext, CAREER_PROGRESS_SETTING, careerProgressSnapshotValue(snapshot)) }
+        }
     }
 
     /** Whether FINALE-graded races show the 1st-place banner [Racing.finalizeRaceResults] reads. Only URA Finale is verified: Trackblazer's Climax
@@ -733,6 +769,11 @@ abstract class Campaign(game: Game) : Task(game) {
     init {
         // emit() fires after the turn's action has executed, so a failure in this sink cannot reach the decision path.
         decisionTracer?.traceSink = { evidence -> appendDecisionTrace(evidence) }
+        // Only a freshly launched career clears any prior-career finale progress snapshot; cold-start probe and resumed
+        // campaigns keep it intact so a mid-career restart can restore prior-process counters.
+        if (game.careerLaunched) {
+            runCatching { StartModule.setQueueStateValue(game.myContext, CAREER_PROGRESS_SETTING, "") }
+        }
     }
 
     /** Observational only. Stays on the debug gate even though the tracer records on the broader corpus gate; never influences a decision and
@@ -4440,28 +4481,34 @@ abstract class Campaign(game: Game) : Task(game) {
         val outcome = classifyCareerOutcome(result.code, careerForceEnded)
         StartModule.lastCareerEndOutcome = outcome
         StartModule.lastCareerEndTurn = if (date.dayObserved) date.day else null
+        val nowMs = System.currentTimeMillis()
+        ensurePriorCareerProgressLoaded(resolvedName, scenarioToken, nowMs)
+        val totalFinaleRaces = priorFinaleRaces + finaleRaces
+        val totalFinaleWins = priorFinaleWins + finaleRaces1st
+        val careerResumed = !game.careerLaunched
+        val (reportedFinaleRaces, reportedFinaleWins) =
+            reportedFinaleCounts(totalFinaleRaces, totalFinaleWins, careerResumed, careerProgressRestored)
         StartModule.lastCareerEndResult =
             careerResultAtEnd(
                 outcome,
                 trainee.estimatedRank?.rankLabel,
                 trainee.estimatedRank?.totalScore,
                 trainee.fans,
-                finaleRaces,
-                finaleRaces1st,
+                totalFinaleRaces,
+                totalFinaleWins,
                 listOf(st.speed, st.stamina, st.power, st.guts, st.wit),
                 careerEndLastKnownStats,
             )
         // Bumped last, after every stash above, so the queue report attributes them to this run only.
         StartModule.lastCareerEndSeq++
         if (outcome != "INCOMPLETE") ProgressTracker.noteProgress(ProgressEvent.CAREER_END)
-        val quality = classifyCareerQuality(outcome, finaleRaces, finaleRaces1st)
+        val quality = classifyCareerQuality(outcome, totalFinaleRaces, totalFinaleWins)
         // The deck this career's launch read, claimed by launch id only: a resumed or restarted career records "not observed".
         val launchDeck = LaunchDeckObservation.forCareer(LaunchTransactionGate.active?.id)
         val skillPts = reportedSkillPoints(trainee.skillPoints, trainee.skillPointsReads)
 
         // A restart or a lost Finish re-enters an end screen already recorded: the hand-off above still runs for the sparks, the records do not.
         val completed = result.code == TaskResultCode.TASK_RESULT_COMPLETE
-        val nowMs = System.currentTimeMillis()
         val recordedKey = parseCareerEndKey(StartModule.queueStateValue(game.myContext, CAREER_END_KEY_SETTING))
         StartModule.lastCareerEndAlreadyRecorded = false
         if (careerEndAlreadyRecorded(recordedKey, resolvedName, scenarioToken, trainee.fans, game.careerLaunched, completed, nowMs)) {
@@ -4481,6 +4528,7 @@ abstract class Campaign(game: Game) : Task(game) {
                 put("result", careerLedgerResult(result.code, StartModule.queueStopReason))
                 put("outcome", outcome)
                 forceEndReason?.let { put("forceEndReason", it) }
+                if (careerResumed) put("resumed", true)
                 put("trainee", resolvedName)
                 put("scenario", scenarioToken)
                 // Only record a turn the bot actually read. A career resumed at its Complete Career screen never reads a date and GameDate.day keeps its
@@ -4495,8 +4543,8 @@ abstract class Campaign(game: Game) : Task(game) {
                 if (careerEndLastKnownStats.isNotEmpty()) put("lastKnown", JSONArray(careerEndLastKnownStats))
                 put("skillPts", skillPts)
                 if (careerEndSkillPointsDisputed) put("skillPtsDisputed", true)
-                put("finaleRaces", finaleRaces)
-                put("finaleWins", finaleRaces1st)
+                put("finaleRaces", reportedFinaleRaces ?: JSONObject.NULL)
+                put("finaleWins", reportedFinaleWins ?: JSONObject.NULL)
                 put("quality", quality)
                 trainee.estimatedRank?.let {
                     put("estRank", it.rankLabel)
@@ -4514,11 +4562,13 @@ abstract class Campaign(game: Game) : Task(game) {
             scenarioCareerEndRecord(careerEndFp, resolvedName, scenarioToken, outcome)?.let { OutcomeCorpus.append(game.myContext, it) }
         }.onFailure { MessageLog.w(TAG, "[OUTCOME] Failed to append the scenario career-end record: $it") }
         if (completed && trainee.fans > 0) StartModule.setQueueStateValue(game.myContext, CAREER_END_KEY_SETTING, careerEndKeyValue(CareerEndKey(resolvedName, scenarioToken, trainee.fans, nowMs)))
+        if (completed) runCatching { StartModule.setQueueStateValue(game.myContext, CAREER_PROGRESS_SETTING, "") }
 
         return buildString {
             append("[CAREER_END] result=").append(careerLedgerResult(result.code, StartModule.queueStopReason))
             append(" outcome=").append(outcome)
             forceEndReason?.let { append(" forceEndReason=\"").append(it).append('"') }
+            if (careerResumed) append(" resumed=true")
             append(" trainee=").append(resolvedName)
             append(" scenario=").append(scenarioToken)
             append(" turn=").append(if (date.dayObserved) date.day.toString() else "unknown")
@@ -4531,8 +4581,8 @@ abstract class Campaign(game: Game) : Task(game) {
             if (careerEndLastKnownStats.isNotEmpty()) append(" lastKnown=").append(careerEndLastKnownStats.joinToString(","))
             append(" skillPts=").append(skillPts)
             if (careerEndSkillPointsDisputed) append(" skillPtsDisputed=true")
-            append(" finaleRaces=").append(finaleRaces)
-            append(" finaleWins=").append(finaleRaces1st)
+            append(" finaleRaces=").append(reportedFinaleRaces?.toString() ?: "unknown")
+            append(" finaleWins=").append(reportedFinaleWins?.toString() ?: "unknown")
             append(" quality=").append(quality)
             trainee.estimatedRank?.let {
                 append(" estRank=").append(it.rankLabel)

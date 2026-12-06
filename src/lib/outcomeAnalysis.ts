@@ -30,6 +30,8 @@ export interface OutcomeRecord {
     stopReason?: string
     /** Why the bot stopped the career itself (result STOPPED_BY_BOT). */
     stopKey?: string
+    /** True when the process resumed an already-open career instead of launching it, so earlier-process counters may be missing. */
+    resumed?: boolean
     trainee: string
     scenario: string
     /** End turn, or null when the bot never read an in-career date (see `isFinalizeOnly`). */
@@ -134,6 +136,12 @@ function toInt(value: string | undefined): number {
     return Number.isFinite(n) ? n : 0
 }
 
+function toOptionalInt(value: string | undefined): number | undefined {
+    if (value === undefined || value === "unknown") return undefined
+    const n = parseInt(value, 10)
+    return Number.isFinite(n) ? n : undefined
+}
+
 /**
  * Parses the turn field, which is deliberately absent-able. `unknown` (ledger line) and null/missing
  * (JSONL) both mean the bot never read an in-career date, which is NOT the same as turn 0.
@@ -181,6 +189,7 @@ export function parseLedgerLine(line: string, file?: string): OutcomeRecord | nu
         forceEndReason: fields.forceEndReason,
         stopReason: fields.stopReason,
         stopKey: fields.stopKey,
+        resumed: fields.resumed === "true" ? true : undefined,
         trainee: normalizeName(fields.trainee),
         scenario: (fields.scenario ?? "unknown").replace(/_/g, " "),
         turn: toTurn(fields.turn),
@@ -192,8 +201,8 @@ export function parseLedgerLine(line: string, file?: string): OutcomeRecord | nu
         wit: toInt(fields.wit),
         lastKnown: fields.lastKnown ? fields.lastKnown.split(",") : undefined,
         skillPts: toInt(fields.skillPts),
-        finaleRaces: fields.finaleRaces !== undefined ? toInt(fields.finaleRaces) : undefined,
-        finaleWins: fields.finaleWins !== undefined ? toInt(fields.finaleWins) : undefined,
+        finaleRaces: toOptionalInt(fields.finaleRaces),
+        finaleWins: toOptionalInt(fields.finaleWins),
         quality: fields.quality,
         source: "log",
         file,
@@ -466,6 +475,7 @@ export function parseCorpus(text: string, file?: string): ParsedCorpus {
             forceEndReason: obj.forceEndReason,
             stopReason: obj.stopReason,
             stopKey: obj.stopKey,
+            resumed: obj.resumed === true ? true : undefined,
             trainee: normalizeName(String(obj.trainee)),
             scenario: String(obj.scenario ?? "unknown").replace(/_/g, " "),
             turn: toTurn(obj.turn),
@@ -477,8 +487,8 @@ export function parseCorpus(text: string, file?: string): ParsedCorpus {
             wit: Number(obj.wit) || 0,
             lastKnown: Array.isArray(obj.lastKnown) ? obj.lastKnown.map(String) : undefined,
             skillPts: Number(obj.skillPts) || 0,
-            finaleRaces: obj.finaleRaces !== undefined ? Number(obj.finaleRaces) : undefined,
-            finaleWins: obj.finaleWins !== undefined ? Number(obj.finaleWins) : undefined,
+            finaleRaces: finiteNumber(obj.finaleRaces),
+            finaleWins: finiteNumber(obj.finaleWins),
             quality: obj.quality !== undefined ? String(obj.quality) : undefined,
             cfg: obj.cfg,
             deck: parseDeckField(obj.deck),

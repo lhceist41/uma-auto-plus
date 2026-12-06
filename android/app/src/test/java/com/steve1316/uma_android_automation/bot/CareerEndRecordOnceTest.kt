@@ -103,6 +103,41 @@ class CareerEndRecordOnceTest {
     }
 
     @Nested
+    inner class ResumedCareerCounters {
+        private val snapshot = CareerProgressSnapshot("Grass_Wonder", "URA_Finale", finaleRaces = 2, finaleWins = 2, atMs = now - 60_000L)
+
+        @Test
+        fun `progress snapshot round-trips and rejects malformed rows`() {
+            assertEquals(snapshot, parseCareerProgressSnapshot(careerProgressSnapshotValue(snapshot)))
+            assertNull(parseCareerProgressSnapshot(null))
+            assertNull(parseCareerProgressSnapshot(""))
+            assertNull(parseCareerProgressSnapshot("{broken"))
+            assertNull(parseCareerProgressSnapshot("""{"trainee":"Grass_Wonder"}"""))
+        }
+
+        @Test
+        fun `resumed career restores matching finale counters and rejects stale or freshly launched snapshots`() {
+            assertEquals(snapshot, restoreCareerProgress(snapshot, "Grass_Wonder", "URA_Finale", careerLaunched = false, nowMs = now))
+            assertNull(restoreCareerProgress(snapshot, "Grass_Wonder", "URA_Finale", careerLaunched = true, nowMs = now))
+            assertNull(restoreCareerProgress(snapshot, "Nice_Nature", "URA_Finale", careerLaunched = false, nowMs = now))
+            assertNull(restoreCareerProgress(snapshot, "Grass_Wonder", "Grand_Concert", careerLaunched = false, nowMs = now))
+            assertNull(restoreCareerProgress(snapshot, "unknown", "URA_Finale", careerLaunched = false, nowMs = now))
+            assertNull(restoreCareerProgress(snapshot, "Grass_Wonder", "URA_Finale", careerLaunched = false, nowMs = snapshot.atMs + CAREER_END_KEY_MAX_AGE_MS + 1))
+            assertNull(restoreCareerProgress(snapshot, "Grass_Wonder", "URA_Finale", careerLaunched = false, nowMs = snapshot.atMs - 1))
+            assertNull(restoreCareerProgress(snapshot.copy(finaleRaces = 0, finaleWins = 0), "Grass_Wonder", "URA_Finale", careerLaunched = false, nowMs = now))
+            assertNull(restoreCareerProgress(snapshot.copy(finaleWins = 3), "Grass_Wonder", "URA_Finale", careerLaunched = false, nowMs = now))
+        }
+
+        @Test
+        fun `resumed career reports unknown instead of fake zeros when no finale counts were restored or observed`() {
+            assertEquals(null to null, reportedFinaleCounts(0, 0, careerResumed = true, restoredFromPriorProcess = false))
+            assertEquals(2 to 2, reportedFinaleCounts(2, 2, careerResumed = true, restoredFromPriorProcess = true))
+            assertEquals(1 to 1, reportedFinaleCounts(1, 1, careerResumed = true, restoredFromPriorProcess = false))
+            assertEquals(0 to 0, reportedFinaleCounts(0, 0, careerResumed = false, restoredFromPriorProcess = false))
+        }
+    }
+
+    @Nested
     inner class Wiring {
         private val campaign = source("bot/Campaign.kt")
         private val ledgerLine = campaign.substringAfter("override fun careerEndLedgerLine(result: TaskResult): String {").substringBefore("\n    }\n")
@@ -368,6 +403,26 @@ class CareerEndRecordOnceTest {
             assertTrue(ledgerLine.contains("put(\"skillPts\", skillPts)"))
             assertTrue(ledgerLine.contains("append(\" skillPts=\").append(skillPts)"))
             assertFalse(ledgerLine.contains("trainee.skillPoints)"), "no path may print the raw starting value")
+        }
+
+        @Test
+        fun `resumed career persists finale counters, marks resumed rows, and never emits fake zeros`() {
+            val initBlock = campaign.substringAfter("init {").substringBefore("\n    }\n")
+            assertTrue(initBlock.contains("if (game.careerLaunched)"), "init must clear progress snapshot only on freshly launched careers")
+            assertTrue(initBlock.contains("CAREER_PROGRESS_SETTING"))
+            val noteMethod = campaign.substringAfter("fun noteFinaleRaceResult(won: Boolean) {").substringBefore("\n    }\n")
+            assertTrue(noteMethod.contains("ensurePriorCareerProgressLoaded("))
+            assertTrue(noteMethod.contains("CAREER_PROGRESS_SETTING"))
+            assertTrue(ledgerLine.contains("ensurePriorCareerProgressLoaded(resolvedName, scenarioToken, nowMs)"))
+            assertTrue(ledgerLine.contains("val careerResumed = !game.careerLaunched"))
+            assertTrue(ledgerLine.contains("reportedFinaleCounts(totalFinaleRaces, totalFinaleWins, careerResumed, careerProgressRestored)"))
+            assertTrue(ledgerLine.contains("if (careerResumed) put(\"resumed\", true)"))
+            assertTrue(ledgerLine.contains("put(\"finaleRaces\", reportedFinaleRaces ?: JSONObject.NULL)"))
+            assertTrue(ledgerLine.contains("put(\"finaleWins\", reportedFinaleWins ?: JSONObject.NULL)"))
+            assertTrue(ledgerLine.contains("if (careerResumed) append(\" resumed=true\")"))
+            assertTrue(ledgerLine.contains("append(\" finaleRaces=\").append(reportedFinaleRaces?.toString() ?: \"unknown\")"))
+            assertTrue(ledgerLine.contains("append(\" finaleWins=\").append(reportedFinaleWins?.toString() ?: \"unknown\")"))
+            assertTrue(ledgerLine.contains("if (completed) runCatching { StartModule.setQueueStateValue(game.myContext, CAREER_PROGRESS_SETTING, \"\") }"))
         }
 
         private fun source(relative: String): String = File(kotlinRoot(), relative).readText().replace("\r\n", "\n")
