@@ -594,6 +594,18 @@ class ResumedCareerScenarioTest {
                     "CAREER_SCENARIO_MISMATCH",
                 ),
             )
+            assertFalse(
+                com.steve1316.uma_android_automation.bot.shouldRecordCareerEnd(
+                    com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_MANUALLY_STOPPED,
+                    "SCENARIO_MISMATCH",
+                ),
+            )
+            assertFalse(
+                com.steve1316.uma_android_automation.bot.shouldRecordCareerEnd(
+                    com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_MANUALLY_STOPPED,
+                    "TRAINEE_MISMATCH",
+                ),
+            )
             assertTrue(
                 com.steve1316.uma_android_automation.bot.shouldRecordCareerEnd(
                     com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_MANUALLY_STOPPED,
