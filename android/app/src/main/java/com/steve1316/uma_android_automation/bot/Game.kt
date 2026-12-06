@@ -1342,7 +1342,14 @@ class Game(
                             ),
                     )
                 }
-                if (navResult.careerLaunched) careerLaunched = true
+                if (navResult.careerLaunched) {
+                    careerLaunched = true
+                    // Game.task (Campaign) was built in Game's constructor before navigation ran,
+                    // so Campaign.init saw careerLaunched == false. Clear any prior career's
+                    // finale progress snapshot and stall-restart budget on the real launch here.
+                    runCatching { StartModule.setQueueStateValue(myContext, CAREER_PROGRESS_SETTING, "") }
+                    runCatching { Racing.resetStallRestartBudget(myContext) }
+                }
                 if (navResult.scenarioPicked && pickedScenarioMatchesRun(navResult.pickedScenario, scenario)) careerScenarioPicked = true
                 MessageLog.i(TAG, "[INFO] Auto-navigation complete. Bot is now on the training menu.")
                 wait(2.0)

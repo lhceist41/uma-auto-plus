@@ -477,8 +477,14 @@ abstract class Campaign(game: Game) : Task(game) {
     private fun ensurePriorCareerProgressLoaded(traineeToken: String, scenarioToken: String, nowMs: Long) {
         if (game.careerLaunched || priorFinaleSnapshotLoaded) return
         if (traineeToken == "unknown" || scenarioToken == "unknown") return
+        val raw =
+            try {
+                StartModule.queueStateValue(game.myContext, CAREER_PROGRESS_SETTING)
+            } catch (_: Exception) {
+                return
+            }
         priorFinaleSnapshotLoaded = true
-        val saved = parseCareerProgressSnapshot(runCatching { StartModule.queueStateValue(game.myContext, CAREER_PROGRESS_SETTING) }.getOrNull())
+        val saved = parseCareerProgressSnapshot(raw)
         val restored = restoreCareerProgress(saved, traineeToken, scenarioToken, game.careerLaunched, nowMs) ?: return
         priorFinaleRaces = restored.finaleRaces
         priorFinaleWins = restored.finaleWins

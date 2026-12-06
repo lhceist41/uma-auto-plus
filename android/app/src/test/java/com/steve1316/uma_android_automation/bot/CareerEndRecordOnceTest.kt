@@ -3,6 +3,7 @@ package com.steve1316.uma_android_automation.bot
 import com.steve1316.uma_android_automation.types.Trainee
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
@@ -391,6 +392,40 @@ class CareerEndRecordOnceTest {
             val completedCleanup = ledgerLine.substringAfter("if (completed) {").substringBefore("\n        }\n")
             assertTrue(completedCleanup.contains("StartModule.setQueueStateValue(game.myContext, CAREER_PROGRESS_SETTING, \"\")"))
             assertTrue(completedCleanup.contains("Racing.resetStallRestartBudget(game.myContext)"))
+
+            // When Game.start launches a career itself (single run from Home or fresh queue launch),
+            // Campaign.init ran earlier with careerLaunched == false. Game.start must clear the stale
+            // finale progress snapshot and stall-restart budget right where careerLaunched = true is set.
+            val gameSrc = source("bot/Game.kt")
+            val launchBranch = gameSrc.substringAfter("if (navResult.careerLaunched) {").substringBefore("\n                }\n")
+            assertTrue(launchBranch.contains("careerLaunched = true"))
+            assertTrue(launchBranch.contains("StartModule.setQueueStateValue(myContext, CAREER_PROGRESS_SETTING, \"\")"))
+            assertTrue(launchBranch.contains("Racing.resetStallRestartBudget(myContext)"))
+
+            // Simulated restart after an incomplete same-trainee career followed by a Game.start launch:
+            // clearing CAREER_PROGRESS_SETTING on launch prevents stale counts from restoring after a restart.
+            val staleSnapshot =
+                careerProgressSnapshotValue(
+                    CareerProgressSnapshot(trainee = "Grass_Wonder", scenario = "Unity_Cup", finaleRaces = 2, finaleWins = 1, atMs = 1_000_000L),
+                )
+            assertNotNull(parseCareerProgressSnapshot(staleSnapshot))
+            val clearedOnLaunch = ""
+            assertNull(
+                restoreCareerProgress(
+                    parseCareerProgressSnapshot(clearedOnLaunch),
+                    trainee = "Grass_Wonder",
+                    scenario = "Unity_Cup",
+                    careerLaunched = false,
+                    nowMs = 1_060_000L,
+                ),
+                "stale snapshot cleared at Game.start launch must never restore after a subsequent restart",
+            )
+
+            // ensurePriorCareerProgressLoaded must read queueStateValue before latching priorFinaleSnapshotLoaded = true.
+            val loadFn = campaign.substringAfter("private fun ensurePriorCareerProgressLoaded(").substringBefore("fun noteFinaleRaceResult(")
+            val readIdx = loadFn.indexOf("StartModule.queueStateValue(game.myContext, CAREER_PROGRESS_SETTING)")
+            val latchIdx = loadFn.indexOf("priorFinaleSnapshotLoaded = true")
+            assertTrue(readIdx in 0 until latchIdx, "priorFinaleSnapshotLoaded must latch only after a successful read")
         }
 
         private fun source(relative: String): String = File(kotlinRoot(), relative).readText().replace("\r\n", "\n")
