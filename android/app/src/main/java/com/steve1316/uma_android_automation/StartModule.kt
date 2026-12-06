@@ -3174,8 +3174,8 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         val (resumeLog, resumeNote) = resumeWords(reEnter, saved.currentRun, next, totalRuns)
                         MessageLog.w(TAG, "[RESUME] Detected interrupted queue, last saved ${saved.ageMs / 60_000}m ago. $resumeLog")
                         sendQueueProgressEvent(next, totalRuns, "resuming", message = resumeNote)
-                        resumedQueue = true
                         if (saved.phase == PHASE_LAUNCHING) resumedFromLaunchingRun = saved.currentRun
+                        resumedQueue = true
                         resumedRotationOffset = saved.rotationOffset
                         next
                     }
@@ -3646,11 +3646,12 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         val navError = effectiveResult
                         val haltReason = duplicateFinalizeHaltReason(i, navError.reasonKey, dupReportCareerInFlight, navError.message)
                         MessageLog.e(TAG, "[QUEUE] ${haltReason.replaceFirstChar { it.uppercaseChar() }}. Halting queue with run $i still pending.")
-                        queueHaltReason = haltReason
                         if (navError.reasonKey == "CAREER_NOT_FINISHED") {
+                            queueHaltReason = haltReason
                             ledger.haltEnd = SessionEnd.RUN_HALTED
                             ledger.reasonKey = "CAREER_NOT_FINISHED"
                         } else {
+                            queueHaltReason = haltReason
                             ledger.haltEnd = SessionEnd.LAUNCH_FAILED_BEFORE_RUN
                             ledger.reasonKey = navError.reasonKey.ifEmpty { "STUCK_ON_SCREEN" }
                         }
