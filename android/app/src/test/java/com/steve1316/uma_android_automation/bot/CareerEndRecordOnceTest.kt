@@ -189,15 +189,25 @@ class CareerEndRecordOnceTest {
             )
 
             // PHASE_LAUNCHING resume into run i+1: prior career was already credited -> duplicate check fires.
+            // Even when a game restart in PHASE_LAUNCHING causes cold-start Continue Career / Resume to set
+            // resumeReEntersCareer = true, the duplicate check must read savedResumeReEntersCareer (captured
+            // from saved.phase == PHASE_CAREER BEFORE cold start) so run i+1 never double-credits run i.
+            val savedPhaseLaunching = com.steve1316.uma_android_automation.StartModule.PHASE_LAUNCHING
+            var liveResumeReEntersCareer = savedPhaseLaunching == com.steve1316.uma_android_automation.StartModule.PHASE_CAREER
+            val savedResumeReEntersCareer = liveResumeReEntersCareer
+            // Simulate cold-start tapping Continue Career -> navResult.careerResumed = true.
+            liveResumeReEntersCareer = true
+            assertTrue(liveResumeReEntersCareer, "cold-start Resume marks a career physically in the slot")
+            assertFalse(savedResumeReEntersCareer, "saved phase before cold start stays PHASE_LAUNCHING")
             val phaseLaunchingCredited =
                 com.steve1316.uma_android_automation.StartModule.priorCareerCreditedBeforeRun(
                     runIndex = 2,
                     startFromRun = 2,
                     resumedQueue = true,
-                    resumeReEntersCareer = false,
+                    resumeReEntersCareer = savedResumeReEntersCareer,
                     previousRunLeftCareer = false,
                 )
-            assertTrue(phaseLaunchingCredited, "PHASE_LAUNCHING resume into run i+1 already credited run i")
+            assertTrue(phaseLaunchingCredited, "PHASE_LAUNCHING resume into run i+1 already credited run i even after cold-start Resume")
             assertTrue(
                 com.steve1316.uma_android_automation.StartModule.isDuplicateCareerEndCredit(
                     resultCode = com.steve1316.uma_android_automation.bot.TaskResultCode.TASK_RESULT_COMPLETE,
@@ -296,6 +306,18 @@ class CareerEndRecordOnceTest {
             assertTrue(ledgerLine.contains("StartModule.lastCareerEndAlreadyRecorded = false"))
             assertTrue(ledgerLine.contains("StartModule.lastCareerEndAlreadyRecorded = true"))
             val startSrc = source("StartModule.kt")
+            val savedCaptureIdx = startSrc.indexOf("val savedResumeReEntersCareer = resumeReEntersCareer")
+            val coldStartMutateIdx = startSrc.indexOf("if (navResult.careerResumed) resumeReEntersCareer = true")
+            assertTrue(
+                savedCaptureIdx in 0 until coldStartMutateIdx,
+                "savedResumeReEntersCareer must be captured from saved.phase BEFORE cold start can set resumeReEntersCareer = true",
+            )
+            val creditedCall =
+                startSrc.substringAfter("val priorCareerAlreadyCredited =").substringBefore("val rotationCursorBeforeRun")
+            assertTrue(
+                creditedCall.contains("savedResumeReEntersCareer") && !creditedCall.contains("resumeReEntersCareer,"),
+                "priorCareerCreditedBeforeRun must read savedResumeReEntersCareer, never the cold-start-mutated resumeReEntersCareer",
+            )
             assertTrue(
                 startSrc.contains(
                     "isDuplicateCareerEndCredit(initialResult.code, careerEndSeqBeforeRun, lastCareerEndSeq, lastCareerEndAlreadyRecorded, priorCareerAlreadyCredited)",

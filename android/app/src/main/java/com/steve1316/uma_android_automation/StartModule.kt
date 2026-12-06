@@ -3031,6 +3031,11 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         resumedRotationOffset = saved.rotationOffset
                         next
                     }
+                // Snapshot whether the saved queue record was PHASE_CAREER BEFORE cold start runs.
+                // Cold-start Continue Career / Resume sets resumeReEntersCareer = true so Game knows a
+                // career is physically in the slot, but a PHASE_LAUNCHING resume already credited the
+                // prior career and must keep priorCareerCreditedBeforeRun = true to avoid double credit.
+                val savedResumeReEntersCareer = resumeReEntersCareer
 
                 // Seeded from the persisted state so a resumed queue counts the whole queue,
                 // not just what this process launch played.
@@ -3314,7 +3319,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             i,
                             startFromRun,
                             resumedQueue,
-                            resumeReEntersCareer,
+                            savedResumeReEntersCareer,
                             previousRunLeftCareer,
                         )
                     val rotationCursorBeforeRun = rotationCursorOffset
