@@ -2491,7 +2491,6 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 TaskResult.Error(
                     code = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED,
                     message = "Missing rotation snapshot for run $runIndex after duplicate career-end screen.",
-                    reasonKey = "NEXT_SNAPSHOT_MISSING",
                     careerStarted = true,
                 ),
                 baseline,
@@ -2502,7 +2501,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         val priorCareerComplete = true
         val navResult = navigateWithDeadline(slotReuse, previousCareerComplete = priorCareerComplete, careerInFlight = true)
         if (runIndex > 1) attachCareerEndSparks(ledger, runIndex - 1, seqAfterInitialDuplicate)
-        if (isOverlayStop(BotService.isRunning, queueStopReason, lastRunPostedException)) queueStopRequested = true
+        if (isOverlayStop(BotService.isRunning, queueStopReason, lastRunPostedException)) {
+            queueStopRequested = true
+        }
         if (!navResult.success) {
             logNavigationFailure(navResult)
             val leftCareer = navigationLeftCareer(careerExpected = true, navResult)
@@ -3253,11 +3254,11 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     // left unfinished are all still in the slot.
                     val priorCareerAlreadyCredited =
                         priorCareerCreditedBeforeRun(
-                            runIndex = i,
-                            startFromRun = startFromRun,
-                            resumedQueue = resumedQueue,
-                            resumeReEntersCareer = resumeReEntersCareer,
-                            previousRunLeftCareer = previousRunLeftCareer,
+                            i,
+                            startFromRun,
+                            resumedQueue,
+                            resumeReEntersCareer,
+                            previousRunLeftCareer,
                         )
                     val rotationCursorBeforeRun = rotationCursorOffset
                     val rotationPrevIndexBeforeRun = rotationPrevIndex
@@ -3270,9 +3271,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             coldStartConfirmedCareer,
                         )
                     nextRunCareerInFlight = runReEntersCareer
-                    var runCareerInFlight = runReEntersCareer
                     previousRunLeftCareer = false
                     var result = runSingleGame()
+                    var runCareerInFlight = runReEntersCareer
                     if (isOverlayStop(BotService.isRunning, queueStopReason, lastRunPostedException)) queueStopRequested = true
                     var duplicateResolvedOnFirstAttempt = false
                     if (enableRunQueue) {

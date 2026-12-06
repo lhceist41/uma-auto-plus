@@ -150,7 +150,10 @@ class GoalRaceRetryTest {
         fun `the purchase dialog asks whether this retry is for a lost goal race, and resets per race`() {
             assertTrue(source("$botDir/DialogHandler.kt").contains("val lostGoalRace = (game.task as? Campaign)?.isRetryingLostGoalRace() ?: false"))
             val racing = source("$botDir/Racing.kt")
-            assertTrue(racing.contains("retriesThisRace = 0\n        bRetryingLostGoalRace = false"), "reset when the race loop starts")
+            assertTrue(
+                racing.contains("if (!preserveRetries) {\n            retriesThisRace = 0\n        }\n        bRetryingLostGoalRace = false"),
+                "reset when the race loop starts (preserving retriesThisRace only for a resumed special race)",
+            )
             assertTrue(racing.contains("retriesThisRace = 0\n            bRetryingLostGoalRace = false"), "reset with the other per-race flags")
         }
 
