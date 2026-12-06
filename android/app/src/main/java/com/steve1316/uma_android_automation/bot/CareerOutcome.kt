@@ -3,8 +3,18 @@ package com.steve1316.uma_android_automation.bot
 import com.steve1316.uma_android_automation.types.StatName
 import org.json.JSONObject
 
-/** The career the last `[CAREER_END]` record was written for, stored so a restarted process can tell its end screen was already recorded. */
-internal data class CareerEndKey(val trainee: String, val scenario: String, val fans: Int, val atMs: Long)
+/**
+ * The career the last `[CAREER_END]` record was written for, stored so a restarted process can tell
+ * its end screen was already recorded and whether a queue run already credited it.
+ */
+internal data class CareerEndKey(
+    val trainee: String,
+    val scenario: String,
+    val fans: Int,
+    val atMs: Long,
+    val credited: Boolean = false,
+    val creditedRun: Int? = null,
+)
 
 /** Stop keys for a resumed career halted before playing a turn; the career stays running in the game's slot. */
 private val RESUME_HALT_STOP_KEYS = setOf("CAREER_SCENARIO_UNPROVEN", "CAREER_SCENARIO_MISMATCH")
@@ -115,7 +125,42 @@ internal fun careerEndAlreadyRecorded(
 }
 
 internal fun careerEndKeyValue(key: CareerEndKey): String =
-    JSONObject().put("trainee", key.trainee).put("scenario", key.scenario).put("fans", key.fans).put("atMs", key.atMs).toString()
+    JSONObject()
+        .put("trainee", key.trainee)
+        .put("scenario", key.scenario)
+        .put("fans", key.fans)
+        .put("atMs", key.atMs)
+        .apply {
+            if (key.credited) put("credited", true)
+            key.creditedRun?.let { put("creditedRun", it) }
+        }.toString()
+
+/** Marks a recorded [CareerEndKey] as credited to [creditedRun] when `completedRuns` increments. */
+internal fun markCareerEndKeyCredited(saved: CareerEndKey?, creditedRun: Int): CareerEndKey? =
+    saved?.copy(credited = true, creditedRun = creditedRun)
+
+/** Clears the credited flag on [saved] when `haltCareerNotFinished` / `markFinishLost` revokes credit. */
+internal fun clearCareerEndKeyCredit(saved: CareerEndKey?): CareerEndKey? =
+    saved?.copy(credited = false, creditedRun = null)
+
+/**
+ * True when [saved] was already credited to an earlier run (or a prior session when starting a
+ * fresh, non-resumed queue). Persisted directly on `queueState.careerEndKey` instead of inferred
+ * from the saved queue phase so loop-top `PHASE_CAREER(i)` writes, mid-resolver Stops, process
+ * deaths, finalize failures, and fresh queues on a leftover end screen all detect the duplicate,
+ * while a `CAREER_NOT_FINISHED` resume (credit cleared) or a kill before `PHASE_LAUNCHING(i)` save
+ * (`creditedRun == currentRun`) still credits the career once to its own run.
+ */
+internal fun careerEndKeyAlreadyCredited(
+    saved: CareerEndKey?,
+    currentRun: Int,
+    resumedQueue: Boolean,
+): Boolean {
+    if (saved == null || !saved.credited) return false
+    if (!resumedQueue) return true
+    val creditedRun = saved.creditedRun ?: return true
+    return creditedRun < currentRun
+}
 
 /** -1 (unknown) until a turn-start read succeeded: before that the trainee still holds its starting 120 or a copied skill-list value. */
 internal fun reportedSkillPoints(skillPoints: Int, skillPointsReads: Int): Int = if (skillPointsReads > 0) skillPoints else -1
@@ -125,7 +170,16 @@ internal fun parseCareerEndKey(raw: String?): CareerEndKey? {
     if (raw.isNullOrBlank()) return null
     return try {
         val json = JSONObject(raw)
-        CareerEndKey(json.getString("trainee"), json.getString("scenario"), json.getInt("fans"), json.getLong("atMs"))
+        val credited = json.optBoolean("credited", false)
+        val creditedRun = if (json.has("creditedRun") && !json.isNull("creditedRun")) json.optInt("creditedRun") else null
+        CareerEndKey(
+            trainee = json.getString("trainee"),
+            scenario = json.getString("scenario"),
+            fans = json.getInt("fans"),
+            atMs = json.getLong("atMs"),
+            credited = credited,
+            creditedRun = creditedRun,
+        )
     } catch (_: Exception) {
         null
     }

@@ -1,0 +1,193 @@
+package com.steve1316.uma_android_automation
+
+import com.steve1316.uma_android_automation.bot.CareerEndKey
+import com.steve1316.uma_android_automation.bot.TaskResult
+import com.steve1316.uma_android_automation.bot.TaskResultCode
+import com.steve1316.uma_android_automation.bot.careerEndAlreadyRecorded
+import com.steve1316.uma_android_automation.bot.careerEndKeyAlreadyCredited
+import com.steve1316.uma_android_automation.bot.careerEndKeyValue
+import com.steve1316.uma_android_automation.bot.clearCareerEndKeyCredit
+import com.steve1316.uma_android_automation.bot.markCareerEndKeyCredited
+import com.steve1316.uma_android_automation.bot.parseCareerEndKey
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.io.File
+
+/**
+ * End-to-end composition tests for the duplicate career-end credit window.
+ *
+ * Composes the real pure decisions in the Start loop's order across every trigger:
+ * - player Stop during duplicate finalize then Start
+ * - process kill right after the loop top saves `PHASE_CAREER(i)` then Start
+ * - `UNSPENT_SKILL_POINTS` or `CAREER_NOT_FINISHED` finalize failure at the resolver under both `stopOnError` values
+ * - fresh non-resumed queue started on an already-credited end screen within 24 hours
+ * - game restart during `PHASE_LAUNCHING` where cold-start taps Continue Career / Resume
+ * - `CAREER_NOT_FINISHED` resume (credit revoked) still crediting the career once to its own run
+ */
+class DuplicateCareerEndWindowTest {
+    private val now = 1_800_000_000_000L
+    private val careerX = CareerEndKey("King_Halo", "Grandmasters", fans = 180_000, atMs = now - 5 * 60 * 1000L)
+    private val creditedRun1 = markCareerEndKeyCredited(careerX, creditedRun = 1)!!
+
+    private fun startModuleSrc(): String {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".")
+        repeat(5) {
+            val a = File(dir, "src/main/java/com/steve1316/uma_android_automation/StartModule.kt")
+            if (a.isFile) return a.readText().replace("\r\n", "\n")
+            val b = File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/StartModule.kt")
+            if (b.isFile) return b.readText().replace("\r\n", "\n")
+            dir = dir?.parentFile
+        }
+        error("StartModule.kt not found")
+    }
+
+    @Test
+    fun `stop during the duplicate finalize restores PHASE_LAUNCHING and the next Start does not double-credit X`() {
+        // Start 2: resume PHASE_LAUNCHING(1) -> run 2; persisted CareerEndKey knows X was credited to run 1.
+        val plan2 = StartModule.resumePlanFor(StartModule.PHASE_LAUNCHING, 1, 1)
+        assertEquals(2, plan2.startFromRun)
+        val credited2 = careerEndKeyAlreadyCredited(creditedRun1, currentRun = plan2.startFromRun, resumedQueue = true)
+        assertTrue(StartModule.isDuplicateCareerEndCredit(TaskResultCode.TASK_RESULT_COMPLETE, 4L, 5L, alreadyRecorded = true, credited2))
+
+        // Player Stop during the duplicate finalize navigation: resolver returns a non-started nav error
+        // with careerInFlight = false so resultForStoppedRun reports MANUALLY_STOPPED while
+        // stopEndedRunLaunch restores PHASE_LAUNCHING(1) instead of leaving PHASE_CAREER(2).
+        val stopped = StartModule.duplicateCareerEndInterruptResult(stopRequested = true, skipRequested = false)!!
+        val effective = StartModule.resultForStoppedRun(stopped, null)
+        assertEquals(TaskResultCode.TASK_RESULT_MANUALLY_STOPPED, effective.code)
+        val stopEndedLaunch = StartModule.stopEndedRunLaunch(stopped, careerInFlight = false)
+        assertTrue(stopEndedLaunch, "Stop before replacement career launch restores PHASE_LAUNCHING(1)")
+        assertTrue(
+            StartModule.keepsResumeRecordAfterStop(
+                queueStopRequested = true,
+                botStopReason = null,
+                lastCareerFinished = false,
+                stopLeftCareer = false,
+                launchStopped = true,
+            ),
+        )
+
+        // Start 3: whether resuming PHASE_LAUNCHING(1) or even PHASE_CAREER(2), X is still known to be credited to run 1.
+        val plan3FromLaunching = StartModule.resumePlanFor(StartModule.PHASE_LAUNCHING, 1, 1)
+        assertEquals(2, plan3FromLaunching.startFromRun)
+        val credited3 = careerEndKeyAlreadyCredited(creditedRun1, currentRun = plan3FromLaunching.startFromRun, resumedQueue = true)
+        assertTrue(
+            StartModule.isDuplicateCareerEndCredit(TaskResultCode.TASK_RESULT_COMPLETE, 5L, 6L, alreadyRecorded = true, credited3),
+            "X must remain flagged as duplicate on the next Start after mid-finalize Stop",
+        )
+    }
+
+    @Test
+    fun `process kill after loop top saves PHASE_CAREER(2) still detects duplicate X on the next Start`() {
+        // Loop top overwrote disk with PHASE_CAREER(2, completedRuns = 1) before process death.
+        val plan3 = StartModule.resumePlanFor(StartModule.PHASE_CAREER, 2, 1)
+        assertEquals(2, plan3.startFromRun)
+        assertEquals(1, plan3.priorCompletedRuns)
+
+        // Persisted CareerEndKey survived process death with credited = true, creditedRun = 1 < 2.
+        val roundTripped = parseCareerEndKey(careerEndKeyValue(creditedRun1))
+        val alreadyRecorded = careerEndAlreadyRecorded(roundTripped, "King_Halo", "Grandmasters", 180_000, careerLaunched = false, completed = true, nowMs = now)
+        assertTrue(alreadyRecorded)
+        val credited3 = careerEndKeyAlreadyCredited(roundTripped, currentRun = plan3.startFromRun, resumedQueue = true)
+        assertTrue(
+            StartModule.isDuplicateCareerEndCredit(TaskResultCode.TASK_RESULT_COMPLETE, 5L, 6L, alreadyRecorded, credited3),
+            "process kill after loop-top PHASE_CAREER(2) must still detect X as already credited to run 1",
+        )
+    }
+
+    @Test
+    fun `failed duplicate finalize (UNSPENT_SKILL_POINTS or CAREER_NOT_FINISHED) keeps run 2 pending under both stopOnError values and reports slot occupied`() {
+        for (reasonKey in listOf("UNSPENT_SKILL_POINTS", "CAREER_NOT_FINISHED")) {
+            val nav = NavigationResult(success = false, lastDetectedState = "CAREER_SUMMARY", failureReason = "refused", reasonKey = reasonKey)
+            val leftCareer = navigationLeftCareer(careerExpected = true, nav)
+            assertTrue(leftCareer, "reportCareerInFlight must truthfully report career X still in the slot for $reasonKey")
+
+            // Counting uses careerInFlight = false and careerStarted = false so the queue halts with run 2
+            // pending at PHASE_LAUNCHING(1) regardless of whether stopOnError is true or false.
+            val (_, countingInFlight) = StartModule.duplicateCareerEndBaselineAndInFlight(true, 4L, 5L, false, relaunchCareerInFlight = false)
+            assertFalse(countingInFlight)
+            val err = TaskResult.Error(TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED, "refused", reasonKey = reasonKey, careerStarted = false)
+            assertTrue(StartModule.navigationFailedBeforeCareer(err, countingInFlight), "run 2 stays pending for $reasonKey")
+
+            // Next Start resumes run 2 (and even if a later run 3 ever saw X): X is still credited to run 1.
+            assertTrue(
+                StartModule.isDuplicateCareerEndCredit(
+                    TaskResultCode.TASK_RESULT_COMPLETE,
+                    5L,
+                    6L,
+                    alreadyRecorded = true,
+                    priorCareerAlreadyCredited = careerEndKeyAlreadyCredited(creditedRun1, currentRun = 2, resumedQueue = true),
+                ),
+            )
+            assertTrue(
+                StartModule.isDuplicateCareerEndCredit(
+                    TaskResultCode.TASK_RESULT_COMPLETE,
+                    5L,
+                    6L,
+                    alreadyRecorded = true,
+                    priorCareerAlreadyCredited = careerEndKeyAlreadyCredited(creditedRun1, currentRun = 3, resumedQueue = true),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `fresh non-resumed queue started on an already-credited end screen does not steal X as run 1`() {
+        val alreadyRecorded = careerEndAlreadyRecorded(creditedRun1, "King_Halo", "Grandmasters", 180_000, careerLaunched = false, completed = true, nowMs = now)
+        assertTrue(alreadyRecorded)
+        val credited = careerEndKeyAlreadyCredited(creditedRun1, currentRun = 1, resumedQueue = false)
+        assertTrue(credited)
+        assertTrue(
+            StartModule.isDuplicateCareerEndCredit(TaskResultCode.TASK_RESULT_COMPLETE, 0L, 1L, alreadyRecorded, credited),
+            "fresh queue on a credited end screen must finalize X uncredited and launch run 1 fresh",
+        )
+    }
+
+    @Test
+    fun `game restart in PHASE_LAUNCHING with cold-start Continue Career still treats X as duplicate`() {
+        val plan = StartModule.resumePlanFor(StartModule.PHASE_LAUNCHING, 1, 1)
+        assertEquals(2, plan.startFromRun)
+        // Cold-start Continue Career / Resume leaves resumeReEntersCareer = true in the run loop,
+        // but persisted CareerEndKey still records creditedRun = 1 < 2.
+        val credited = careerEndKeyAlreadyCredited(creditedRun1, currentRun = plan.startFromRun, resumedQueue = true)
+        assertTrue(StartModule.isDuplicateCareerEndCredit(TaskResultCode.TASK_RESULT_COMPLETE, 4L, 5L, alreadyRecorded = true, credited))
+    }
+
+    @Test
+    fun `CAREER_NOT_FINISHED resume clears persisted credit and credits X once to its own run`() {
+        // haltCareerNotFinished(1) revokes completedRuns-- and clears credit on CareerEndKey.
+        val afterHalt = clearCareerEndKeyCredit(creditedRun1)
+        val plan = StartModule.resumePlanFor(StartModule.PHASE_CAREER, 1, 0)
+        assertEquals(1, plan.startFromRun)
+        assertEquals(0, plan.priorCompletedRuns)
+
+        val alreadyRecorded = careerEndAlreadyRecorded(afterHalt, "King_Halo", "Grandmasters", 180_000, careerLaunched = false, completed = true, nowMs = now)
+        assertTrue(alreadyRecorded)
+        val credited = careerEndKeyAlreadyCredited(afterHalt, currentRun = plan.startFromRun, resumedQueue = true)
+        assertFalse(credited, "revoked credit must not trigger the duplicate path")
+        assertFalse(
+            StartModule.isDuplicateCareerEndCredit(TaskResultCode.TASK_RESULT_COMPLETE, 4L, 5L, alreadyRecorded, credited),
+            "CAREER_NOT_FINISHED resume must credit X once to run 1 without launching an extra career",
+        )
+    }
+
+    @Test
+    fun `StartModule wires persisted credit, haltCareerNotFinished clear, and pending-run resolver exits`() {
+        val src = startModuleSrc()
+        val haltBody = src.substringAfter("fun haltCareerNotFinished(run: Int) {").substringBefore("\n                }\n")
+        assertTrue(haltBody.contains("clearPersistedCareerEndCredit(context)"), "haltCareerNotFinished must clear persisted CareerEndKey credit")
+        val loop = src.substringAfter("for (i in startFromRun..totalRuns) {").substringBefore("ledger.completedRuns = completedRuns")
+        assertTrue(loop.contains("markPersistedCareerEndCredited(context, i, lastCareerEndTrainee, lastCareerEndScenario)"))
+        assertTrue(loop.contains("val priorCareerAlreadyCredited = careerEndKeyAlreadyCredited(savedCareerEndKey, i, resumedQueue)"))
+        val finalizeHaltIdx = loop.indexOf("dupExitKind == DuplicateExitKind.FINALIZE_FAILED")
+        val whenIdx = loop.indexOf("when (effectiveResult.code) {")
+        assertTrue(finalizeHaltIdx in 0 until whenIdx, "resolver finalize failure must halt with run i pending BEFORE stopOnError branching")
+        val finalizeHaltBody = loop.substring(finalizeHaltIdx, whenIdx)
+        assertTrue(finalizeHaltBody.contains("queueHaltRun = i - 1"))
+        assertTrue(finalizeHaltBody.contains("queueHaltCareerInFlight = dupReportCareerInFlight"))
+        assertTrue(finalizeHaltBody.contains("restorePendingRun(i)"))
+        assertTrue(loop.contains("phase = PHASE_LAUNCHING, completedRuns = completedRuns"))
+    }
+}

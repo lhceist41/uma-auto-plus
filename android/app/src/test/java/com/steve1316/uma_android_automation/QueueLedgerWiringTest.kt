@@ -55,8 +55,8 @@ class QueueLedgerWiringTest {
         @Test
         fun `each queueHaltReason assignment records its ending right beside it`() {
             val sites = Regex("queueHaltReason = \"").findAll(session).map { it.range.first }.toList()
-            // Sixteen: the twelve halts, a launch whose trainee cannot start with no rotation, a pre-career navigation failure, and a skip that cannot go on.
-            assertEquals(16, sites.size, "the halt sites")
+            // Nineteen: the original sixteen plus the three duplicate-resolver pending-run halts (missing snapshot, CAREER_NOT_FINISHED, and finalize failed).
+            assertEquals(19, sites.size, "the halt sites")
             val ends =
                 sites.map { site ->
                     val block = session.substring(site, session.indexOf('\n', session.indexOf('\n', site) + 1))
