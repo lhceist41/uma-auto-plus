@@ -3,7 +3,7 @@ import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
-import { checkLockfileAdvisories, compareSemver, parseYarnLock } from "./check-lockfile-advisories.mjs"
+import { checkLockfileAdvisories, compareSemver, extractPackageNameFromSpec, parseYarnLock } from "./check-lockfile-advisories.mjs"
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -58,6 +58,35 @@ test("npm aliases, prereleases, undocumented glob specs, and empty lockfiles all
     const extraCheck = checkLockfileAdvisories(extraSpecFixture)
     assert.equal(extraCheck.ok, false)
     assert.deepEqual(extraCheck.violations.map((v) => `${v.pkg}@${v.version}`), ["glob@7.2.3"])
+
+    // URL specifiers containing `@` (e.g. git+ssh://git@... or scoped https://user@...) keep the real package name.
+    assert.equal(extractPackageNameFromSpec("glob@git+ssh://git@github.com/isaacs/node-glob.git"), "glob")
+    assert.equal(extractPackageNameFromSpec("@scope/pkg@https://user@example.com/pkg.tgz"), "@scope/pkg")
+    assert.equal(extractPackageNameFromSpec("alias@npm:glob@git+ssh://git@github.com/isaacs/node-glob.git"), "glob")
+    const gitUrlFixture = [
+        '"glob@git+ssh://git@github.com/isaacs/node-glob.git":',
+        '  version "14.0.5"',
+        "",
+    ].join("\n")
+    const gitUrlCheck = checkLockfileAdvisories(gitUrlFixture)
+    assert.equal(gitUrlCheck.ok, false)
+    assert.deepEqual(gitUrlCheck.violations.map((v) => `${v.pkg}@${v.version}`), ["glob@14.0.5"])
+
+    // A non-comment lockfile block without a version line fails closed instead of being dropped silently.
+    const versionlessFixture = [
+        'cross-spawn@^7.0.6:',
+        '  version "7.1.1"',
+        "",
+        'glob@^14.0.0:',
+        '  resolved "https://registry.yarnpkg.com/glob/-/glob-14.0.5.tgz"',
+        "",
+    ].join("\n")
+    const versionlessCheck = checkLockfileAdvisories(versionlessFixture)
+    assert.equal(versionlessCheck.ok, false)
+    assert.deepEqual(
+        versionlessCheck.violations.map((v) => `${v.pkg}@${v.version}`),
+        ["<unversioned-block>@missing"],
+    )
 })
 
 test("fixture lockfile with vulnerable versions fails and reports every offending package", () => {

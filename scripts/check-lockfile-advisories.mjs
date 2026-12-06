@@ -12,11 +12,28 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 /**
- * Parses a Yarn v1 lockfile into `{ header, specs, name, version }` entries.
- * Each block's header lists one or more `name@range` specifiers resolved to a single `version`.
+ * Extracts the resolved package name from a Yarn v1 lockfile header specifier.
+ * Unwraps `alias@npm:<target>` aliases, and splits on the first separator `@` after the
+ * package name (skipping a leading `@scope/`) so URL specifiers that contain `@`
+ * (e.g. `glob@git+ssh://git@github.com/...`) keep the real package name.
  */
-export function parseYarnLock(lockText) {
+export function extractPackageNameFromSpec(spec) {
+    const npmAliasIdx = spec.indexOf("@npm:")
+    const target = npmAliasIdx > 0 ? spec.slice(npmAliasIdx + "@npm:".length) : spec
+    const searchFrom = target.startsWith("@") ? Math.max(1, target.indexOf("/") + 1) : 1
+    const at = target.indexOf("@", searchFrom)
+    return at > 0 ? target.slice(0, at) : target
+}
+
+/**
+ * Parses a Yarn v1 lockfile into `{ entries, unversionedBlocks }`.
+ * Each entry is `{ header, specs, name, version }`. Non-comment header blocks that lack a
+ * `version "..."` line are recorded in `unversionedBlocks` so callers can fail closed instead of
+ * silently dropping them.
+ */
+export function parseYarnLockDetailed(lockText) {
     const entries = []
+    const unversionedBlocks = []
     const normalized = lockText.replace(/\r\n/g, "\n")
     for (const block of normalized.split("\n\n")) {
         const lines = block
@@ -26,27 +43,18 @@ export function parseYarnLock(lockText) {
         if (lines.length === 0) continue
         const header = lines[0]
         if (!header.endsWith(":")) continue
-        const versionLine = lines.find((line) => /^\s+version\s+"[^"]+"/.test(line))
-        if (!versionLine) continue
-        const versionMatch = versionLine.match(/version\s+"([^"]+)"/)
-        if (!versionMatch) continue
         const specs = header
             .slice(0, -1)
             .split(",")
             .map((spec) => spec.trim().replace(/^"|"$/g, ""))
             .filter(Boolean)
-        const names = new Set(
-            specs
-                .map((spec) => {
-                    // Unwrap Yarn npm: aliases like `alias@npm:minimatch@^10.0.0` or
-                    // `@scope/alias@npm:@babel/traverse@^7.25.3` to the real package name.
-                    const npmAliasIdx = spec.indexOf("@npm:")
-                    const target = npmAliasIdx > 0 ? spec.slice(npmAliasIdx + "@npm:".length) : spec
-                    const at = target.lastIndexOf("@")
-                    return at > 0 ? target.slice(0, at) : target
-                })
-                .filter(Boolean),
-        )
+        const versionLine = lines.find((line) => /^\s+version\s+"[^"]+"/.test(line))
+        const versionMatch = versionLine ? versionLine.match(/version\s+"([^"]+)"/) : null
+        if (!versionMatch) {
+            unversionedBlocks.push({ header, specs })
+            continue
+        }
+        const names = new Set(specs.map(extractPackageNameFromSpec).filter(Boolean))
         for (const name of names) {
             entries.push({
                 name,
@@ -56,7 +64,15 @@ export function parseYarnLock(lockText) {
             })
         }
     }
-    return entries
+    return { entries, unversionedBlocks }
+}
+
+/**
+ * Parses a Yarn v1 lockfile into `{ header, specs, name, version }` entries.
+ * Each block's header lists one or more `name@range` specifiers resolved to a single `version`.
+ */
+export function parseYarnLock(lockText) {
+    return parseYarnLockDetailed(lockText).entries
 }
 
 const NUMERIC_ID = /^\d+$/
@@ -137,8 +153,8 @@ export const DOCUMENTED_EXCEPTIONS = [
  * explicitly documented exceptions. Fails closed on an empty/unparseable lockfile.
  */
 export function checkLockfileAdvisories(lockText, advisories = ADVISORIES, exceptions = DOCUMENTED_EXCEPTIONS) {
-    const entries = parseYarnLock(lockText)
-    if (entries.length === 0) {
+    const { entries, unversionedBlocks } = parseYarnLockDetailed(lockText)
+    if (entries.length === 0 && unversionedBlocks.length === 0) {
         return {
             ok: false,
             violations: [{ pkg: "<lockfile>", version: "none", specs: [], fixedIn: "valid non-empty yarn.lock" }],
@@ -147,6 +163,15 @@ export function checkLockfileAdvisories(lockText, advisories = ADVISORIES, excep
     }
     const violations = []
     const excepted = []
+
+    for (const block of unversionedBlocks) {
+        violations.push({
+            pkg: "<unversioned-block>",
+            version: "missing",
+            specs: block.specs,
+            fixedIn: "valid version field in yarn.lock block",
+        })
+    }
 
     for (const entry of entries) {
         const matchedRules = advisories.filter((rule) => rule.pkg === entry.name && matchesVulnerableRange(entry.version, rule))
