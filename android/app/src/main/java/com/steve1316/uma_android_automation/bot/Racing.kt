@@ -389,6 +389,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         private var stillReference: IntArray? = null
         private var stillSinceMs: Long = 0L
         private var stillCaptures: Int = 0
+        private var venueStaticReference: IntArray? = null
+        private var venueStaticSinceMs: Long = 0L
+        private var venueStaticCaptures: Int = 0
 
         fun onRaceStart(nowMs: Long, restartAlreadyUsedForRace: Boolean) {
             skipLocked = false
@@ -419,6 +422,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             if (heldMs <= 0L) return
             lastControlMs += heldMs
             if (stillReference != null) stillSinceMs += heldMs
+            if (venueStaticReference != null) venueStaticSinceMs += heldMs
         }
 
         /**
@@ -447,16 +451,38 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             } else {
                 stillCaptures++
             }
+            val mostlyStatic = venueStaticReference?.let { framesMostlyStatic(it, grid, VENUE_CAMERA_MAX_CHANGED_CELLS) } ?: false
+            if (!mostlyStatic) {
+                venueStaticReference = grid
+                venueStaticSinceMs = nowMs
+                venueStaticCaptures = 1
+            } else {
+                venueStaticCaptures++
+            }
         }
 
         fun isSceneStill(nowMs: Long): Boolean =
             stillCaptures >= FROZEN_MIN_CAPTURES && nowMs - stillSinceMs >= FROZEN_MIN_STILL_MS
+
+        fun isVenueCameraStatic(nowMs: Long): Boolean =
+            venueStaticCaptures >= FROZEN_MIN_CAPTURES && nowMs - venueStaticSinceMs >= FROZEN_MIN_STILL_MS
 
         fun shouldRestartNow(nowMs: Long): Boolean =
             isEligibleForStallProbe() &&
                 !restartTriggered &&
                 nowMs - lastControlMs >= stallThresholdMs &&
                 isSceneStill(nowMs)
+
+        /**
+         * True when the 210 s race budget ran out on a static venue-camera scene (tolerating up to
+         * [VENUE_CAMERA_MAX_CHANGED_CELLS] shimmering cells while the rest of the frame stays still).
+         * Respects the once-per-race-turn restart budget and stays false on a race that is still playing.
+         */
+        fun shouldRestartOnBudgetExpiry(nowMs: Long): Boolean =
+            isEligibleForStallProbe() &&
+                !restartTriggered &&
+                nowMs - lastControlMs >= stallThresholdMs &&
+                isVenueCameraStatic(nowMs)
 
         fun markRestartTriggered() {
             restartTriggered = true
@@ -466,6 +492,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             stillReference = null
             stillSinceMs = 0L
             stillCaptures = 0
+            venueStaticReference = null
+            venueStaticSinceMs = 0L
+            venueStaticCaptures = 0
         }
     }
 
@@ -681,6 +710,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
         /** Queue-state key persisting the once-per-race-turn stall restart marker across process deaths. */
         internal const val STALL_RESTART_STATE_KEY = "stallRestartBudget"
+
+        /** Max changed cells out of the 32x18 grid allowed for a static venue-camera hang on 210 s budget expiry. */
+        internal const val VENUE_CAMERA_MAX_CHANGED_CELLS: Int = 4
 
         /** Same 24-hour freshness window as saved queue state. */
         internal const val STALL_RESTART_MAX_AGE_MS: Long = 24 * 60 * 60 * 1000L
@@ -3083,7 +3115,22 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         do {
             // Scale the budget per attempt: a retried first-time race may replay live again.
             val budgetMs = maxRaceDurationMs * (1 + retriesThisRace)
-            if (System.currentTimeMillis() - raceStartMs > budgetMs) {
+            val budgetNowMs = System.currentTimeMillis()
+            if (budgetNowMs - raceStartMs > budgetMs) {
+                if (stallTracker.shouldRestartOnBudgetExpiry(budgetNowMs)) {
+                    val idleSeconds = (budgetNowMs - stallTracker.lastControlMs) / 1000L
+                    MessageLog.w(
+                        TAG,
+                        "[RACE] Race exceeded the ${budgetMs / 1000}s budget on a static venue-camera scene " +
+                            "(${idleSeconds}s with no race controls after ${stallTracker.skipPresses} Skip tap(s)). Triggering direct closing restart.",
+                    )
+                    stallTracker.markRestartTriggered()
+                    val restartTurnObserved = exactObservedTurnForStallBudget(campaign.date.dayObserved, campaign.date.lastUpdateDayExact, campaign.date.day)
+                    val stallRecord = stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, restartTurnObserved, budgetNowMs)
+                    runCatching { StartModule.setQueueStateValue(game.myContext, STALL_RESTART_STATE_KEY, encodeStallRestartRecord(stallRecord)) }
+                    game.reopenGame(attempt = 2)
+                    return false
+                }
                 MessageLog.w(TAG, "[WARN] runRaceWithRetries:: Race exceeded the ${budgetMs / 1000}s budget without reaching results. Exiting race retry loop...")
                 return false
             }

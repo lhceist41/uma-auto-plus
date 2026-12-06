@@ -57,6 +57,29 @@ internal fun framesStill(
         a.indices.all { a[it] == FROZEN_GRID_MASKED || b[it] == FROZEN_GRID_MASKED || abs(a[it] - b[it]) <= HOME_CELL_DELTA }
 
 /**
+ * Like [framesStill], but tolerates up to [maxChangedCells] unmasked cells exceeding [HOME_CELL_DELTA].
+ * Used only after the 210 s race budget expires to recognise a static venue-camera hang (1-2 cells
+ * shimmering around y = 1333 while the grandstand and track stay static) without matching an
+ * actively playing or panning race.
+ */
+internal fun framesMostlyStatic(
+    a: IntArray,
+    b: IntArray,
+    maxChangedCells: Int,
+): Boolean {
+    if (a.size != b.size || maxChangedCells < 0) return false
+    var changed = 0
+    for (i in a.indices) {
+        if (a[i] == FROZEN_GRID_MASKED || b[i] == FROZEN_GRID_MASKED) continue
+        if (abs(a[i] - b[i]) > HOME_CELL_DELTA) {
+            changed++
+            if (changed > maxChangedCells) return false
+        }
+    }
+    return true
+}
+
+/**
  * Whether the game stopped drawing. A live screen can hold still (an event's choice screen did for 4 s), so stillness counts
  * only while the bot kept sending taps that would change a live screen.
  */

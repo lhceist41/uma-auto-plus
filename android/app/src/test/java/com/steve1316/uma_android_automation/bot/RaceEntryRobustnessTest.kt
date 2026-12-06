@@ -412,6 +412,54 @@ class RaceEntryRobustnessTest {
         }
 
         @Test
+        fun `210s budget expiry restarts directly on a static venue-camera scene, respects budget, and never restarts a playing race`() {
+            val base = IntArray(576) { 100 }
+            val shimmerA = base.copyOf().also { it[400] = 160; it[401] = 165 } // 2 cells shimmering around y ~ 1333
+            val shimmerB = base.copyOf().also { it[400] = 100; it[401] = 155 }
+            val playingA = base.copyOf().also { for (i in 0 until 40) it[i * 10] = 200 }
+            val playingB = base.copyOf().also { for (i in 0 until 40) it[i * 10 + 1] = 210 }
+
+            assertFalse(framesStill(base, shimmerA), "strict 30s stillness rejects 2-cell shimmer")
+            assertTrue(framesMostlyStatic(base, shimmerA, Racing.VENUE_CAMERA_MAX_CHANGED_CELLS))
+            assertFalse(framesMostlyStatic(base, playingA, Racing.VENUE_CAMERA_MAX_CHANGED_CELLS))
+
+            // 1. Static venue camera (1-2 shimmering cells) does NOT trigger early 30s restart,
+            //    but DOES trigger direct restart once the 210s budget runs out.
+            val venueTracker = Racing.SkipLockedRaceStallTracker()
+            venueTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            venueTracker.onSkipLockedDetected(nowMs = 1_000L)
+            venueTracker.onSkipPressed(nowMs = 2_000L)
+            venueTracker.recordNoControlFrame(base, nowMs = 195_000L)
+            venueTracker.recordNoControlFrame(shimmerA, nowMs = 200_000L)
+            venueTracker.recordNoControlFrame(shimmerB, nowMs = 205_000L)
+            venueTracker.recordNoControlFrame(shimmerA, nowMs = 211_000L)
+            assertFalse(venueTracker.shouldRestartNow(211_000L), "shimmering venue camera must stay off the 30s strict restart")
+            assertTrue(venueTracker.shouldRestartOnBudgetExpiry(211_000L), "210s budget expiry on static venue camera must go straight to restart")
+
+            // 2. Once the restart budget is spent for this race turn, budget expiry must NOT restart again.
+            venueTracker.markRestartTriggered()
+            assertFalse(venueTracker.shouldRestartOnBudgetExpiry(212_000L), "spent restart budget must not allow a second restart")
+
+            // 3. A race that is still playing / animating across the frame must NEVER restart on budget expiry.
+            val playingTracker = Racing.SkipLockedRaceStallTracker()
+            playingTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            playingTracker.onSkipLockedDetected(nowMs = 1_000L)
+            playingTracker.onSkipPressed(nowMs = 2_000L)
+            playingTracker.recordNoControlFrame(base, nowMs = 195_000L)
+            playingTracker.recordNoControlFrame(playingA, nowMs = 200_000L)
+            playingTracker.recordNoControlFrame(playingB, nowMs = 205_000L)
+            playingTracker.recordNoControlFrame(base, nowMs = 211_000L)
+            assertFalse(playingTracker.shouldRestartOnBudgetExpiry(211_000L), "actively playing race must never trigger venue-camera budget restart")
+
+            // 4. Wiring in runRaceWithRetries: 210s budget branch checks shouldRestartOnBudgetExpiry,
+            //    records the stall-restart turn budget, and calls game.reopenGame(attempt = 2).
+            val budgetBranch = racing.substringAfter("if (budgetNowMs - raceStartMs > budgetMs) {").substringBefore("if (campaign.tryHandleAllDialogs())")
+            assertTrue(budgetBranch.contains("if (stallTracker.shouldRestartOnBudgetExpiry(budgetNowMs))"))
+            assertTrue(budgetBranch.contains("stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, restartTurnObserved, budgetNowMs)"))
+            assertTrue(budgetBranch.contains("game.reopenGame(attempt = 2)"))
+        }
+
+        @Test
         fun `letterboxed post-race scene taps picture centre and triggers stall restart after a finished Skip sequence while normal results are unaffected`() {
             // Synthetic 1080x1920 letterboxed scene: black bars top/bottom, lit figures in middle.
             val letterboxSampler =
