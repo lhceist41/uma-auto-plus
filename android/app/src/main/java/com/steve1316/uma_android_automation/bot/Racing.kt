@@ -1605,10 +1605,13 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         /** The race name a lookup resolved; a lookup that stayed ambiguous names every candidate, and an empty one names none. */
         internal fun plainRaceNames(matches: List<RaceData>): String? = matches.map { it.name }.distinct().joinToString(" or ").ifEmpty { null }
 
+        @JvmOverloads
         internal fun plainGoalRaceReason(turn: Int, scenario: String? = null): String = "it is the mandatory career goal race on ${GameDate(turn, scenario)}"
 
+        @JvmOverloads
         internal fun plainAgendaReason(turn: Int, scenario: String? = null): String = "it is a scheduled race (from your in-game race agenda or a career goal) on ${GameDate(turn, scenario)}"
 
+        @JvmOverloads
         internal fun plainPlannedReason(turn: Int, scenario: String? = null): String = "your racing plan lists it for ${GameDate(turn, scenario)}"
 
         internal fun plainSmartReason(score: String, candidates: Int): String = "smart racing scored it highest of $candidates candidate(s), with a score of $score"

@@ -85,6 +85,7 @@ class GameDate {
      * @param day The turn number to convert.
      * @param scenario Optional active scenario name for scenario-specific Finale labels in [toString].
      */
+    @JvmOverloads
     constructor(day: Int, scenario: String? = null) {
         // Calculate the components based on the turn number.
         val tmpDate = fromDay(day, scenario)
@@ -131,6 +132,7 @@ class GameDate {
          * @param scenario Optional active scenario name for scenario-specific Finale labels in [toString].
          * @return The [GameDate] object generated from the day number.
          */
+        @JvmOverloads
         fun fromDay(day: Int, scenario: String? = null): GameDate {
             // Clamp minimum day to 1 (Junior Year Early Jan).
             if (day < 1) {
