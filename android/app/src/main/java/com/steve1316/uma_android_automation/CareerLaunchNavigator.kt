@@ -6427,6 +6427,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         }
         friendSlotFillAttempts++
         borrowPickerOpenedThisLaunch = true
+        supportDeckPostBorrowVerified = false
         MessageLog.i(TAG, "[NAV] Friend slot is empty. Opening the Borrow Card picker (attempt $friendSlotFillAttempts)...")
         IconFriendSlotEmpty.click(iu, sourceBitmap = bitmap)
         waitSafe(2.0)
@@ -6529,9 +6530,11 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             )
         }
         borrowDuplicateReplacements++
-        // The badge row read before the refused Start Career described the replaced borrow; the next tap reads it again.
+        // The badge row and post-borrow deck verification from before the refused Start Career
+        // belonged to the replaced borrow; clear both so the next pass re-verifies the deck slot.
         deckTypeCountsAttempted = false
         deckTypeCountsAtStart = null
+        supportDeckPostBorrowVerified = false
         val refused = lastBorrowPickEntry?.let { borrowEntryCharacter(it) }
         refused?.let { borrowExcludedCharacters.add(it) }
         lastBorrowPickEntry = null

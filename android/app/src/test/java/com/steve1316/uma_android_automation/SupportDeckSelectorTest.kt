@@ -257,6 +257,24 @@ class SupportDeckSelectorTest {
         }
 
         @Test
+        fun `borrow picker round-trips reset post-borrow deck verification so Start Career cannot trust a stale deck read`() {
+            val replaceBody = nav.substringAfter("private fun performBorrowReplacement(").substringBefore("\n    /**")
+            val replaceReset = replaceBody.indexOf("supportDeckPostBorrowVerified = false")
+            val replaceOpen = replaceBody.indexOf("borrow_slot_reopen")
+            assertTrue(
+                replaceReset in 0 until replaceOpen,
+                "performBorrowReplacement must reset supportDeckPostBorrowVerified before reopening the Borrow Card picker",
+            )
+            val fillBody = nav.substringAfter("private fun fillEmptyFriendSlot(").substringBefore("private fun performBorrowReplacement(")
+            val fillReset = fillBody.indexOf("supportDeckPostBorrowVerified = false")
+            val fillOpen = fillBody.indexOf("IconFriendSlotEmpty.click(")
+            assertTrue(
+                fillReset in 0 until fillOpen,
+                "fillEmptyFriendSlot must reset supportDeckPostBorrowVerified before opening the Borrow Card picker",
+            )
+        }
+
+        @Test
         fun `the deck gate does not depend on reuseLastLaunchSetup to run`() {
             // The gate keys on the required deck, not the reuse flag, so reuse cannot bypass it.
             val handler = deckHandler()
