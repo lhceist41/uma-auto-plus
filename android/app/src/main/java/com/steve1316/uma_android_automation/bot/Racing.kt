@@ -1007,6 +1007,10 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
         internal val stallRestartTurnBudget = StallRestartTurnBudget()
 
+        /** True only when the game itself is in front (neither our own UI nor another foreground app). */
+        internal fun gameInFrontForStallRestart(ownUiInFront: Boolean, otherAppInFront: Boolean): Boolean =
+            !ownUiInFront && !otherAppInFront
+
         /** Clears both in-memory and persisted stall-restart budget when a career launches or completes. */
         internal fun resetStallRestartBudget(context: android.content.Context) {
             stallRestartTurnBudget.reset()
@@ -3524,17 +3528,21 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         return false
                     }
                     val nowMs = System.currentTimeMillis()
+                    val ownUiInFront = OwnUiForeground.resumed
                     val letterboxed =
-                        isLetterboxedRaceScene(SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }, bitmap.width, bitmap.height)
-                    if (letterboxed) {
-                        stallTracker.onPostRaceSignal()
+                        !ownUiInFront &&
+                            isLetterboxedRaceScene(SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }, bitmap.width, bitmap.height)
+                    if (!ownUiInFront) {
+                        if (letterboxed) {
+                            stallTracker.onPostRaceSignal()
+                        }
+                        if (ButtonNextRaceEnd.check(game.imageUtils, sourceBitmap = bitmap) ||
+                            LabelFirstPlace.check(game.imageUtils, sourceBitmap = bitmap)
+                        ) {
+                            stallTracker.onResultsScreenSeen()
+                        }
                     }
-                    if (ButtonNextRaceEnd.check(game.imageUtils, sourceBitmap = bitmap) ||
-                        LabelFirstPlace.check(game.imageUtils, sourceBitmap = bitmap)
-                    ) {
-                        stallTracker.onResultsScreenSeen()
-                    }
-                    if (stallTracker.isEligibleForStallProbe() && !stallTracker.restartTriggered) {
+                    if (!ownUiInFront && stallTracker.isEligibleForStallProbe() && !stallTracker.restartTriggered) {
                         stallTracker.recordNoControlFrame(game.frozenFrameGridOf(bitmap), nowMs)
                         if (stallTracker.shouldProbePhoto(nowMs)) {
                             val stripY = (bitmap.height * 0.85).toInt()
@@ -3551,7 +3559,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                                 stallTracker.onPhotoVisible()
                             }
                         }
-                        if (stallTracker.shouldRestartNow(nowMs)) {
+                        if (stallTracker.shouldRestartNow(nowMs) && gameInFrontForStallRestart(ownUiInFront = false, otherAppInFront = game.otherAppInFront())) {
                             val idleSeconds = (nowMs - stallTracker.lastControlMs) / 1000L
                             MessageLog.w(
                                 TAG,
@@ -3565,7 +3573,10 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                             game.reopenGame(attempt = 2)
                             return false
                         }
-                        if (nowMs - raceStartMs > budgetMs && stallTracker.shouldRestartOnBudgetExpiry(nowMs)) {
+                        if (nowMs - raceStartMs > budgetMs &&
+                            stallTracker.shouldRestartOnBudgetExpiry(nowMs) &&
+                            gameInFrontForStallRestart(ownUiInFront = false, otherAppInFront = game.otherAppInFront())
+                        ) {
                             val idleSeconds = (nowMs - stallTracker.lastControlMs) / 1000L
                             MessageLog.w(
                                 TAG,

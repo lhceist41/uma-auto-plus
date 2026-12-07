@@ -626,17 +626,24 @@ class RaceEntryRobustnessTest {
             val dialogsIdx = loop.indexOf("if (campaign.tryHandleAllDialogs(")
             val captureIdx = loop.indexOf("var bitmap: Bitmap = game.imageUtils.getSourceBitmap()")
             val nextIdx = loop.indexOf("ButtonNext.check(game.imageUtils, sourceBitmap = bitmap)")
+            val ownUiGuardIdx = loop.indexOf("if (!ownUiInFront && stallTracker.isEligibleForStallProbe() && !stallTracker.restartTriggered) {")
             val recordIdx = loop.indexOf("stallTracker.recordNoControlFrame(game.frozenFrameGridOf(bitmap), nowMs)")
-            val earlyRestartIdx = loop.indexOf("if (stallTracker.shouldRestartNow(nowMs)) {")
-            val expiryRestartIdx = loop.indexOf("if (nowMs - raceStartMs > budgetMs && stallTracker.shouldRestartOnBudgetExpiry(nowMs)) {")
+            val earlyRestartIdx = loop.indexOf("if (stallTracker.shouldRestartNow(nowMs) && gameInFrontForStallRestart(")
+            val expiryRestartIdx = loop.indexOf("if (nowMs - raceStartMs > budgetMs &&\n                            stallTracker.shouldRestartOnBudgetExpiry(nowMs) &&\n                            gameInFrontForStallRestart(")
             assertTrue(
                 dialogsIdx in 0 until captureIdx &&
                     captureIdx < nextIdx &&
-                    nextIdx < recordIdx &&
+                    nextIdx < ownUiGuardIdx &&
+                    ownUiGuardIdx < recordIdx &&
                     recordIdx < earlyRestartIdx &&
                     earlyRestartIdx < expiryRestartIdx,
-                "expiry restart must run only after dialogs, fresh capture, ButtonNext, and recordNoControlFrame",
+                "expiry restart must run only after dialogs, fresh capture, ButtonNext, own-UI guard, and recordNoControlFrame",
             )
+            assertTrue(Racing.gameInFrontForStallRestart(ownUiInFront = false, otherAppInFront = false))
+            assertFalse(Racing.gameInFrontForStallRestart(ownUiInFront = true, otherAppInFront = false), "own UI in front must block stall restart")
+            assertFalse(Racing.gameInFrontForStallRestart(ownUiInFront = false, otherAppInFront = true), "another foreground app must block stall restart")
+            assertTrue(loop.contains("val ownUiInFront = OwnUiForeground.resumed"), "stall capture must skip while own UI is in front")
+            assertTrue(loop.contains("otherAppInFront = game.otherAppInFront()"), "both stall restart branches must check foreground game package before reopen")
 
             val earlyBlock = loop.substring(earlyRestartIdx, expiryRestartIdx)
             assertTrue(earlyBlock.contains("stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, restartTurnObserved, nowMs)"))
