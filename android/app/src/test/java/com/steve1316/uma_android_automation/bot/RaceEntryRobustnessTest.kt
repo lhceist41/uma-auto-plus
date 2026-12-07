@@ -630,7 +630,7 @@ class RaceEntryRobustnessTest {
             val nextIdx = loop.indexOf("ButtonNext.check(game.imageUtils, sourceBitmap = bitmap)")
             val ownUiGuardIdx = loop.indexOf("if (!ownUiInFront && stallTracker.isEligibleForStallProbe() && !stallTracker.restartTriggered) {")
             val recordIdx = loop.indexOf("stallTracker.recordNoControlFrame(game.frozenFrameGridOf(bitmap), nowMs)")
-            val earlyRestartIdx = loop.indexOf("if (stallTracker.shouldRestartNow(nowMs) && gameInFrontForStallRestart(")
+            val earlyRestartIdx = loop.indexOf("if (stallTracker.shouldRestartNow(nowMs) &&\n                            gameInFrontForStallRestart(")
             val expiryRestartIdx = loop.indexOf("if (nowMs - raceStartMs > budgetMs &&\n                            stallTracker.shouldRestartOnBudgetExpiry(nowMs) &&\n                            gameInFrontForStallRestart(")
             assertTrue(
                 dialogsIdx in 0 until captureIdx &&
@@ -645,7 +645,10 @@ class RaceEntryRobustnessTest {
             assertFalse(Racing.gameInFrontForStallRestart(ownUiInFront = true, otherAppInFront = false), "own UI in front must block stall restart")
             assertFalse(Racing.gameInFrontForStallRestart(ownUiInFront = false, otherAppInFront = true), "another foreground app must block stall restart")
             assertTrue(loop.contains("val ownUiInFront = OwnUiForeground.resumed"), "stall capture must skip while own UI is in front")
-            assertTrue(loop.contains("otherAppInFront = game.otherAppInFront()"), "both stall restart branches must check foreground game package before reopen")
+            assertTrue(
+                loop.contains("gameInFrontForStallRestart(ownUiInFront = OwnUiForeground.resumed, otherAppInFront = game.otherAppInFront())"),
+                "both stall restart branches must re-check own UI and foreground game package right before reopen",
+            )
 
             val earlyBlock = loop.substring(earlyRestartIdx, expiryRestartIdx)
             assertTrue(earlyBlock.contains("stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, restartTurnObserved, nowMs)"))

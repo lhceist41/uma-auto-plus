@@ -3588,7 +3588,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                                 stallTracker.onPhotoVisible()
                             }
                         }
-                        if (stallTracker.shouldRestartNow(nowMs) && gameInFrontForStallRestart(ownUiInFront = false, otherAppInFront = game.otherAppInFront())) {
+                        if (stallTracker.shouldRestartNow(nowMs) &&
+                            gameInFrontForStallRestart(ownUiInFront = OwnUiForeground.resumed, otherAppInFront = game.otherAppInFront())
+                        ) {
                             val idleSeconds = (nowMs - stallTracker.lastControlMs) / 1000L
                             MessageLog.w(
                                 TAG,
@@ -3604,7 +3606,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         }
                         if (nowMs - raceStartMs > budgetMs &&
                             stallTracker.shouldRestartOnBudgetExpiry(nowMs) &&
-                            gameInFrontForStallRestart(ownUiInFront = false, otherAppInFront = game.otherAppInFront())
+                            gameInFrontForStallRestart(ownUiInFront = OwnUiForeground.resumed, otherAppInFront = game.otherAppInFront())
                         ) {
                             val idleSeconds = (nowMs - stallTracker.lastControlMs) / 1000L
                             MessageLog.w(
