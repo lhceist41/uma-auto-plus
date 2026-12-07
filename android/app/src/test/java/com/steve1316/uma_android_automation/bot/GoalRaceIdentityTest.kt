@@ -115,7 +115,15 @@ class GoalRaceIdentityTest {
             assertTrue(Racing.alarmClockPurchaseAllowed("Always", null, lostGoalRace = false))
             assertFalse(Racing.alarmClockPurchaseAllowed("G1Only", null, lostGoalRace = false))
             assertFalse(Racing.alarmClockPurchaseAllowed("unknown", RaceGrade.G1, lostGoalRace = false))
-            assertTrue(source("$botDir/DialogHandler.kt").contains("val shouldSpend = Racing.alarmClockPurchaseAllowed(policy, grade, lostGoalRace)"))
+            for (policy in listOf("Always", "GoalRaces", "G1Only", "G1AndFinale", "Never")) {
+                assertFalse(
+                    Racing.alarmClockPurchaseAllowed(policy, RaceGrade.G1, lostGoalRace = true, disableRaceRetries = true),
+                    "disableRaceRetries must refuse Carat Alarm Clock purchase under policy $policy",
+                )
+            }
+            val dialogHandler = source("$botDir/DialogHandler.kt")
+            assertTrue(dialogHandler.contains("val disableRaceRetries = SettingsHelper.getBooleanSetting(\"racing\", \"disableRaceRetries\", false)"))
+            assertTrue(dialogHandler.contains("val shouldSpend = Racing.alarmClockPurchaseAllowed(policy, grade, lostGoalRace, disableRaceRetries)"))
         }
     }
 

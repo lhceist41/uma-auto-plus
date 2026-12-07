@@ -1858,13 +1858,18 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             policy: String,
             grade: RaceGrade?,
             lostGoalRace: Boolean,
+            disableRaceRetries: Boolean = false,
         ): Boolean =
-            when (policy) {
-                "GoalRaces" -> lostGoalRace
-                "G1Only" -> grade == RaceGrade.G1
-                "G1AndFinale" -> grade == RaceGrade.G1 || grade == RaceGrade.FINALE
-                "Always" -> true
-                else -> false
+            if (disableRaceRetries) {
+                false
+            } else {
+                when (policy) {
+                    "GoalRaces" -> lostGoalRace
+                    "G1Only" -> grade == RaceGrade.G1
+                    "G1AndFinale" -> grade == RaceGrade.G1 || grade == RaceGrade.FINALE
+                    "Always" -> true
+                    else -> false
+                }
             }
 
         /** A lost goal race ends the career, so it may use the rest of the career's retry budget; any other race keeps the per-race cap. */

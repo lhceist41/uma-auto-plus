@@ -352,15 +352,19 @@ open class DialogHandler(val game: Game) {
                 //   - "Always"       -> always spend.
                 // Falls back to "Never" for unknown policies or if race grade is somehow unavailable
                 // (e.g., misc tasks where this dialog shouldn't fire anyway).
+                val disableRaceRetries = SettingsHelper.getBooleanSetting("racing", "disableRaceRetries", false)
                 val policy = SettingsHelper.getStringSetting("racing", "alarmClockPolicy", "Never")
                 val grade = (game.task as? Campaign)?.getLastRaceGrade()
                 val lostGoalRace = (game.task as? Campaign)?.isRetryingLostGoalRace() ?: false
-                val shouldSpend = Racing.alarmClockPurchaseAllowed(policy, grade, lostGoalRace)
+                val shouldSpend = Racing.alarmClockPurchaseAllowed(policy, grade, lostGoalRace, disableRaceRetries)
                 if (shouldSpend) {
                     MessageLog.i(TAG, "[DIALOG] Out of free Alarm Clocks. Spending 10 carats to retry (policy='$policy', grade=$grade, lostGoalRace=$lostGoalRace).")
                     dialog.ok(game.imageUtils)
                 } else {
-                    MessageLog.i(TAG, "[DIALOG] Out of free Alarm Clocks. Skipping carats spend (policy='$policy', grade=$grade, lostGoalRace=$lostGoalRace). Continuing without retry.")
+                    MessageLog.i(
+                        TAG,
+                        "[DIALOG] Out of free Alarm Clocks. Skipping carats spend (disableRaceRetries=$disableRaceRetries, policy='$policy', grade=$grade, lostGoalRace=$lostGoalRace). Continuing without retry.",
+                    )
                     // Flag this race's retry as exhausted, or the loop cancel popup -> retry screen -> tap retry -> popup
                     // reopens never exits. Routed through a public Campaign method since racing is `protected`.
                     (game.task as? Campaign)?.markAlarmClockPolicySkipped()
