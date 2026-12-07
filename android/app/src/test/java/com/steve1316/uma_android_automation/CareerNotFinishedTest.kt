@@ -121,14 +121,17 @@ class CareerNotFinishedTest {
         }
 
         @Test
-        fun `ACTIVE_TRAINING_MENU after a finished career or in finalizeToHome mode stops with CAREER_NOT_FINISHED instead of Success`() {
+        fun `ACTIVE_TRAINING_MENU stops with CAREER_NOT_FINISHED after a career and refuses misc finalizeToHome without CAREER_NOT_FINISHED`() {
             val branch = navigator.substring(navigator.indexOf("LaunchScreenState.ACTIVE_TRAINING_MENU ->"), navigator.indexOf("LaunchScreenState.CONTINUE_CAREER_DIALOG -> handleContinueCareerDialog()"))
             val check = branch.indexOf("if (careerStillInSlotAfterFinish(followsFinishedCareer, newCareerLaunched) { true }) {")
             val finalizeGuard = branch.indexOf("} else if (finalizeToHomeMode) {")
             val success = branch.indexOf("TransitionResult.Success")
             assertTrue(check in 0 until finalizeGuard, "ACTIVE_TRAINING_MENU must check careerStillInSlotAfterFinish before finalizeToHomeMode")
             assertTrue(finalizeGuard in 0 until success, "ACTIVE_TRAINING_MENU must refuse finalizeToHomeMode before TransitionResult.Success")
-            assertEquals(2, Regex("careerNotFinished\\(").findAll(branch.substring(0, success)).count(), "both finished-career and finalize-to-Home guards must stop with CAREER_NOT_FINISHED")
+            assertEquals(1, Regex("careerNotFinished\\(").findAll(branch.substring(check, finalizeGuard)).count(), "finished career path must stop with CAREER_NOT_FINISHED")
+            val miscGuard = branch.substring(finalizeGuard, success)
+            assertFalse(miscGuard.contains("careerNotFinished("), "misc finalizeToHome must not report CAREER_NOT_FINISHED")
+            assertTrue(miscGuard.contains("reasonKey = STUCK_ON_SCREEN"), "misc finalizeToHome on an active career must fail as STUCK_ON_SCREEN")
         }
 
         @Test

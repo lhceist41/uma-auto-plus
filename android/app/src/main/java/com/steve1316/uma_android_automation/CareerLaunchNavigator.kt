@@ -2676,7 +2676,13 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                 if (careerStillInSlotAfterFinish(followsFinishedCareer, newCareerLaunched) { true }) {
                     careerNotFinished("ACTIVE_TRAINING_MENU -> (the career is still in progress)")
                 } else if (finalizeToHomeMode) {
-                    careerNotFinished("ACTIVE_TRAINING_MENU -> HOME_SCREEN (finalize-to-Home saw an active career)")
+                    TransitionResult.Failed(
+                        reason = "Finalize-to-Home saw an active career screen instead of Home.",
+                        transition = "ACTIVE_TRAINING_MENU -> HOME_SCREEN (finalize-to-Home saw an active career)",
+                        isRecoverable = true,
+                        recommendedAction = "Return to the Home screen before running Daily Races or Team Trials.",
+                        reasonKey = STUCK_ON_SCREEN,
+                    )
                 } else {
                     MessageLog.i(TAG, "[NAV] Reached active training menu. Navigation complete!")
                     TransitionResult.Success

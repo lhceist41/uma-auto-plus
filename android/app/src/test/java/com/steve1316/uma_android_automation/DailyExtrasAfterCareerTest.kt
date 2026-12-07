@@ -85,6 +85,23 @@ class DailyExtrasAfterCareerTest {
         // would resume run totalRuns again (startFromRun == totalRuns, priorCompletedRuns == totalRuns - 1).
         val stalePlan = StartModule.resumePlanFor(StartModule.PHASE_CAREER, currentRun = 3, savedCompletedRuns = 2)
         assertEquals(3, stalePlan.startFromRun, "stale PHASE_CAREER(3) on disk would otherwise re-enter finished run 3 after a kill")
+
+        // Misc modes (Daily Races, Team Trials) skip career-end finalize and career-end credit marking
+        // so a final misc run in a queue can never trigger CAREER_NOT_FINISHED or clear a prior career's credit.
+        for (scenario in listOf("URA Finale", "Unity Cup", "Trackblazer", "Grand Concert", "Grandmasters")) {
+            assertTrue(StartModule.runsCareerFinalizeForScenario(scenario), scenario)
+        }
+        for (scenario in listOf("Daily Races", "Team Trials")) {
+            assertFalse(StartModule.runsCareerFinalizeForScenario(scenario), scenario)
+        }
+        val miscFinalizeIdx = start.indexOf("if (postCareerAction == PostCareerAction.FINALIZE_TO_HOME && !runsCareerFinalizeForScenario(runScenario)) {")
+        val careerFinalizeIdx = start.indexOf("} else if (postCareerAction == PostCareerAction.FINALIZE_TO_HOME) {")
+        assertTrue(
+            miscFinalizeIdx in 0 until careerFinalizeIdx,
+            "FINALIZE_TO_HOME must skip career-end navigation for misc modes and clear queue state instead",
+        )
+        val completeCase = start.substringAfter("TaskResultCode.TASK_RESULT_COMPLETE -> {").substringBefore("TaskResultCode.TASK_RESULT_SKIPPED_BY_QUEUE -> {")
+        assertTrue(completeCase.contains("if (runsCareerFinalizeForScenario(runScenario))"), "misc modes must not overwrite persisted career-end credit")
     }
 
     @Test

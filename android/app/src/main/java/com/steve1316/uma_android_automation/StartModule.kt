@@ -571,6 +571,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         /** After a career's end flow reached Home the Rewards and Club step runs; Daily Races and Team Trials ran it in their own task. */
         fun runsDailyExtrasAfterFinalize(scenario: String): Boolean = scenario != "Daily Races" && scenario != "Team Trials"
 
+        /** True for real career scenarios whose completion needs career-end credit and finalize-to-Home navigation; false for misc tasks. */
+        fun runsCareerFinalizeForScenario(scenario: String): Boolean = scenario != "Daily Races" && scenario != "Team Trials"
+
         /**
          * Runs already completed before this process started, given the persisted queue state's
          * [phase] and the [currentRun] it recorded. Feeds the resumed queue's completedRuns count
@@ -3734,7 +3737,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         // breakpointed run is in the ledger's run records with its own result.
                         TaskResultCode.TASK_RESULT_COMPLETE -> {
                             completedRuns++
-                            markPersistedCareerEndCredited(context, i, lastCareerEndTrainee, lastCareerEndScenario)
+                            if (runsCareerFinalizeForScenario(runScenario)) {
+                                markPersistedCareerEndCredited(context, i, lastCareerEndTrainee, lastCareerEndScenario)
+                            }
                         }
                         TaskResultCode.TASK_RESULT_SKIPPED_BY_QUEUE -> {
                             MessageLog.i(TAG, "[QUEUE] Run $i was skipped; it is not counted as a finished career.")
@@ -3858,7 +3863,12 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             botRunning = BotService.isRunning,
                         )
 
-                    if (postCareerAction == PostCareerAction.FINALIZE_TO_HOME) {
+                    if (postCareerAction == PostCareerAction.FINALIZE_TO_HOME && !runsCareerFinalizeForScenario(runScenario)) {
+                        // Daily Races and Team Trials do not play a career or own the career slot;
+                        // never run career-end finalization (which could see a player's career and
+                        // trigger CAREER_NOT_FINISHED) or revoke an unrelated career's credit.
+                        if (enableRunQueue) clearQueueState(context)
+                    } else if (postCareerAction == PostCareerAction.FINALIZE_TO_HOME) {
                         MessageLog.i(TAG, "[QUEUE] Career complete. Finishing the career-end flow through to the home screen...")
                         val finalizeResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true)
                         attachCareerEndSparks(ledger, i, runCareerEndSeq)
