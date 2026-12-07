@@ -205,6 +205,13 @@ class UnityCup(game: Game) : Campaign(game) {
      *
      * @return True if the race sequence was completed, false otherwise.
      */
+    private fun resetOpponentSelection() {
+        selectedOpponentIndex = 0
+        bOverrideOpponentSelection = false
+        bestPredictionScore = -1
+        bestPredictionIndex = 0
+    }
+
     private fun handleRaceEventsUnityCup(): Boolean {
         MessageLog.i(TAG, "[UNITY_CUP] Starting process for handling the Unity Cup racing process.")
 
@@ -236,6 +243,18 @@ class UnityCup(game: Game) : Campaign(game) {
         var startTime = System.currentTimeMillis()
 
         while (true) {
+            // Check the 2-minute cap before dialog and button branches so a lingering control
+            // (e.g. See All Race Results with a failing Watch Main Race click) or repeated dialog
+            // can never pin this loop indefinitely.
+            if (System.currentTimeMillis() - startTime > executionTimeThresholdMs) {
+                MessageLog.w(TAG, "[WARN] handleRaceEventsUnityCup:: Race event took too long to complete. Aborting...")
+                // Clear selection state: recovery taps can reach the selection screen without the Race-button
+                // reset, and a leftover bOverrideOpponentSelection would insta-OK the next showdown's first
+                // opponent.
+                resetOpponentSelection()
+                return false
+            }
+
             val sourceBitmap: Bitmap = game.imageUtils.getSourceBitmap()
             when {
                 handleDialogs() is DialogHandlerResult.Handled -> {}
@@ -243,10 +262,7 @@ class UnityCup(game: Game) : Campaign(game) {
                 // Go to opponent selection screen.
                 ButtonUnityCupRace.click(game.imageUtils, sourceBitmap = sourceBitmap) -> {
                     racing.logPlainRace("the Unity Cup showdown", null, 0, "the Unity Cup scenario schedules this team showdown")
-                    selectedOpponentIndex = 0
-                    bOverrideOpponentSelection = false
-                    bestPredictionScore = -1
-                    bestPredictionIndex = 0
+                    resetOpponentSelection()
                     game.waitForLoading()
                 }
 
@@ -288,9 +304,16 @@ class UnityCup(game: Game) : Campaign(game) {
                             if (ButtonUnityCupWatchMainRace.click(game.imageUtils, sourceBitmap = sourceBitmap)) {
                                 MessageLog.i(TAG, "[INFO] Clicked Watch Main Race button.")
                                 game.waitForLoading()
-                                racing.runRaceWithRetries()
+                                if (!racing.runRaceWithRetries()) {
+                                    MessageLog.w(TAG, "[WARN] handleRaceEventsUnityCup:: Main race did not complete cleanly. Exiting Unity Cup race loop...")
+                                    resetOpponentSelection()
+                                    return false
+                                }
+                                // Main race ran under its own 210 s budget; give post-race results cleanup a fresh window.
+                                startTime = System.currentTimeMillis()
                             } else {
                                 MessageLog.w(TAG, "[WARN] handleRaceEventsUnityCup:: Failed to click the Watch Main Race button.")
+                                game.wait(0.5, skipWaitingForLoading = true)
                             }
                         }
 
@@ -301,12 +324,14 @@ class UnityCup(game: Game) : Campaign(game) {
                                 game.waitForLoading()
                             } else {
                                 MessageLog.w(TAG, "[WARN] handleRaceEventsUnityCup:: Failed to click the See All Race Results button.")
+                                game.wait(0.5, skipWaitingForLoading = true)
                             }
                         }
 
                         // Shouldn't ever fail this since we already detected it once.
                         null -> {
                             MessageLog.e(TAG, "[ERROR] handleRaceEventsUnityCup:: Detected See All Race Results button, but then failed to check its disabled state.")
+                            game.wait(0.5, skipWaitingForLoading = true)
                         }
                     }
                 }
@@ -324,19 +349,6 @@ class UnityCup(game: Game) : Campaign(game) {
                 ButtonNextRaceEnd.click(game.imageUtils, sourceBitmap = sourceBitmap) -> {
                     // Clicking this button triggers connection to server.
                     game.waitForLoading()
-                }
-
-                // Exit from function if it runs too long.
-                System.currentTimeMillis() - startTime > executionTimeThresholdMs -> {
-                    MessageLog.w(TAG, "[WARN] handleRaceEventsUnityCup:: Race event took too long to complete. Aborting...")
-                    // Clear selection state: recovery taps can reach the selection screen without the Race-button
-                    // reset, and a leftover bOverrideOpponentSelection would insta-OK the next showdown's first
-                    // opponent.
-                    selectedOpponentIndex = 0
-                    bOverrideOpponentSelection = false
-                    bestPredictionScore = -1
-                    bestPredictionIndex = 0
-                    return false
                 }
 
                 // Tap on the screen to skip past any intermediate screens. Time held for our own screen stays off the cap.
