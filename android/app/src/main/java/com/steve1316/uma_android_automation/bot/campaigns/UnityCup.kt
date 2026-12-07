@@ -139,12 +139,13 @@ class UnityCup(game: Game) : Campaign(game) {
         if (ButtonUnityCupRace.check(game.imageUtils)) {
             // Handle the Unity Cup race.
             MessageLog.i(TAG, "[UNITY_CUP] Will start the process for Unity Cup race handling.")
-            // Record a non-catalog entered-race fact only when the showdown actually completed (the inner function
-            // returns false on abort/timeout).
-            if (handleRaceEventsUnityCup()) {
+            // Record a non-catalog entered-race fact and report completion only when the showdown
+            // actually finished; abort/timeout propagates false so Campaign does not advance the turn.
+            val completed = handleRaceEventsUnityCup()
+            if (completed) {
                 recordEnteredRace(EnteredRace(date.day, EnteredRaceResolution.NON_CATALOG, EnteredRacePath.UNITY_CUP_SHOWDOWN))
             }
-            return true
+            return completed
         }
 
         // Fall back to the regular race handling logic.
@@ -240,13 +241,18 @@ class UnityCup(game: Game) : Campaign(game) {
         // timed out 0.1s before the Next button finished sliding in. 120s leaves margin and the stall watchdog still
         // backstops a true hang.
         val executionTimeThresholdMs = 120000 // 2 minutes.
+        val maxTotalExecutionTimeMs = 600000L // 10 minutes cumulative cap across the whole showdown.
         var startTime = System.currentTimeMillis()
+        var totalStartTime = startTime
+        var mainRaceWindowRefreshed = false
 
         while (true) {
-            // Check the 2-minute cap before dialog and button branches so a lingering control
-            // (e.g. See All Race Results with a failing Watch Main Race click) or repeated dialog
-            // can never pin this loop indefinitely.
-            if (System.currentTimeMillis() - startTime > executionTimeThresholdMs) {
+            // Check both the 2-minute step cap and the cumulative showdown cap before dialog and
+            // button branches so a lingering control or repeated Watch -> Next -> Watch cycle can
+            // never pin this loop indefinitely.
+            if (System.currentTimeMillis() - startTime > executionTimeThresholdMs ||
+                System.currentTimeMillis() - totalStartTime > maxTotalExecutionTimeMs
+            ) {
                 MessageLog.w(TAG, "[WARN] handleRaceEventsUnityCup:: Race event took too long to complete. Aborting...")
                 // Clear selection state: recovery taps can reach the selection screen without the Race-button
                 // reset, and a leftover bOverrideOpponentSelection would insta-OK the next showdown's first
@@ -309,8 +315,11 @@ class UnityCup(game: Game) : Campaign(game) {
                                     resetOpponentSelection()
                                     return false
                                 }
-                                // Main race ran under its own 210 s budget; give post-race results cleanup a fresh window.
-                                startTime = System.currentTimeMillis()
+                                if (!mainRaceWindowRefreshed) {
+                                    // Main race ran under its own 210 s budget; give post-race results cleanup one fresh window.
+                                    startTime = System.currentTimeMillis()
+                                    mainRaceWindowRefreshed = true
+                                }
                             } else {
                                 MessageLog.w(TAG, "[WARN] handleRaceEventsUnityCup:: Failed to click the Watch Main Race button.")
                                 game.wait(0.5, skipWaitingForLoading = true)
@@ -355,6 +364,7 @@ class UnityCup(game: Game) : Campaign(game) {
                 else -> {
                     val heldMs = game.heldMsForOwnUi()
                     if (heldMs != null) startTime += heldMs else game.tap(350.0, 750.0, taps = 3)
+                    if (heldMs != null) totalStartTime += heldMs
                 }
             }
         }
