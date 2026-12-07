@@ -2,6 +2,7 @@ package com.steve1316.uma_android_automation.bot
 
 import com.steve1316.uma_android_automation.utils.FixturePng
 import com.steve1316.uma_android_automation.utils.SparkPixelSampler
+import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -412,7 +413,7 @@ class RaceEntryRobustnessTest {
         }
 
         @Test
-        fun `210s budget expiry restarts directly on a static venue-camera scene, respects budget, and never restarts a playing race`() {
+        fun `210s budget expiry polls fresh static venue frames, guards finished races, and pins restart persistence`() {
             val base = IntArray(576) { 100 }
             val shimmerA = base.copyOf().also { it[400] = 160; it[401] = 165 } // 2 cells shimmering around y ~ 1333
             val shimmerB = base.copyOf().also { it[400] = 100; it[401] = 155 }
@@ -423,24 +424,39 @@ class RaceEntryRobustnessTest {
             assertTrue(framesMostlyStatic(base, shimmerA, Racing.VENUE_CAMERA_MAX_CHANGED_CELLS))
             assertFalse(framesMostlyStatic(base, playingA, Racing.VENUE_CAMERA_MAX_CHANGED_CELLS))
 
-            // 1. Static venue camera (1-2 shimmering cells) does NOT trigger early 30s restart,
-            //    but DOES trigger direct restart once the 210s budget runs out.
+            // 1. Static venue camera (1-2 shimmering cells) stays off the 30s strict restart,
+            //    extends the poll deadline by VENUE_EXPIRY_POLL_WINDOW_MS, and triggers after 210s.
             val venueTracker = Racing.SkipLockedRaceStallTracker()
             venueTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
             venueTracker.onSkipLockedDetected(nowMs = 1_000L)
             venueTracker.onSkipPressed(nowMs = 2_000L)
+            assertEquals(210_000L + Racing.VENUE_EXPIRY_POLL_WINDOW_MS, venueTracker.raceBudgetDeadlineMs(210_000L))
             venueTracker.recordNoControlFrame(base, nowMs = 195_000L)
             venueTracker.recordNoControlFrame(shimmerA, nowMs = 200_000L)
             venueTracker.recordNoControlFrame(shimmerB, nowMs = 205_000L)
             venueTracker.recordNoControlFrame(shimmerA, nowMs = 211_000L)
             assertFalse(venueTracker.shouldRestartNow(211_000L), "shimmering venue camera must stay off the 30s strict restart")
-            assertTrue(venueTracker.shouldRestartOnBudgetExpiry(211_000L), "210s budget expiry on static venue camera must go straight to restart")
+            assertTrue(venueTracker.shouldRestartOnBudgetExpiry(211_000L), "static venue camera after 210s must go straight to restart")
 
-            // 2. Once the restart budget is spent for this race turn, budget expiry must NOT restart again.
+            // 2. Once the restart budget is spent for this race, budget expiry must NOT restart again or extend the deadline.
             venueTracker.markRestartTriggered()
             assertFalse(venueTracker.shouldRestartOnBudgetExpiry(212_000L), "spent restart budget must not allow a second restart")
+            assertEquals(210_000L, venueTracker.raceBudgetDeadlineMs(210_000L), "ineligible tracker must keep the 210s hard deadline")
 
-            // 3. A race that is still playing / animating across the frame must NEVER restart on budget expiry.
+            // 3. A fresh moving frame at expiry resets the cached venue-static streak immediately so a race that
+            //    resumed moving right before expiry is never restarted on stale stillness.
+            val resumedMoving = Racing.SkipLockedRaceStallTracker()
+            resumedMoving.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            resumedMoving.onSkipLockedDetected(nowMs = 1_000L)
+            resumedMoving.onSkipPressed(nowMs = 2_000L)
+            resumedMoving.recordNoControlFrame(base, nowMs = 195_000L)
+            resumedMoving.recordNoControlFrame(shimmerA, nowMs = 200_000L)
+            resumedMoving.recordNoControlFrame(shimmerB, nowMs = 205_000L)
+            assertTrue(resumedMoving.shouldRestartOnBudgetExpiry(209_000L))
+            resumedMoving.recordNoControlFrame(playingA, nowMs = 211_000L)
+            assertFalse(resumedMoving.shouldRestartOnBudgetExpiry(211_000L), "fresh moving frame at expiry must cancel venue-camera restart")
+
+            // 4. A race that is still playing / animating across the frame must NEVER restart on budget expiry.
             val playingTracker = Racing.SkipLockedRaceStallTracker()
             playingTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
             playingTracker.onSkipLockedDetected(nowMs = 1_000L)
@@ -451,12 +467,153 @@ class RaceEntryRobustnessTest {
             playingTracker.recordNoControlFrame(base, nowMs = 211_000L)
             assertFalse(playingTracker.shouldRestartOnBudgetExpiry(211_000L), "actively playing race must never trigger venue-camera budget restart")
 
-            // 4. Wiring in runRaceWithRetries: 210s budget branch checks shouldRestartOnBudgetExpiry,
-            //    records the stall-restart turn budget, and calls game.reopenGame(attempt = 2).
-            val budgetBranch = racing.substringAfter("if (budgetNowMs - raceStartMs > budgetMs) {").substringBefore("if (campaign.tryHandleAllDialogs())")
-            assertTrue(budgetBranch.contains("if (stallTracker.shouldRestartOnBudgetExpiry(budgetNowMs))"))
-            assertTrue(budgetBranch.contains("stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, restartTurnObserved, budgetNowMs)"))
-            assertTrue(budgetBranch.contains("game.reopenGame(attempt = 2)"))
+            // 5. Recent race control (within 30s) must block budget-expiry restart even when frames are static for >= 8s.
+            val recentControl = Racing.SkipLockedRaceStallTracker()
+            recentControl.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            recentControl.onSkipLockedDetected(nowMs = 1_000L)
+            recentControl.onSkipPressed(nowMs = 2_000L)
+            recentControl.onControlActivity(nowMs = 200_000L)
+            recentControl.recordNoControlFrame(base, nowMs = 201_000L)
+            recentControl.recordNoControlFrame(shimmerA, nowMs = 206_000L)
+            recentControl.recordNoControlFrame(shimmerB, nowMs = 211_000L)
+            assertTrue(recentControl.isVenueCameraStatic(211_000L))
+            assertFalse(recentControl.shouldRestartOnBudgetExpiry(211_000L), "control at 200s must keep budget-expiry restart blocked until 30s idle")
+            assertTrue(recentControl.shouldRestartOnBudgetExpiry(230_000L), "once 30s pass with static frames after the control, restart becomes eligible")
+
+            // 6. Race control activity must reset the venue-static streak so an earlier static run cannot fire on a single post-control frame.
+            val resetByControl = Racing.SkipLockedRaceStallTracker()
+            resetByControl.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            resetByControl.onSkipLockedDetected(nowMs = 1_000L)
+            resetByControl.onSkipPressed(nowMs = 2_000L)
+            resetByControl.recordNoControlFrame(base, nowMs = 150_000L)
+            resetByControl.recordNoControlFrame(shimmerA, nowMs = 155_000L)
+            resetByControl.recordNoControlFrame(shimmerB, nowMs = 160_000L)
+            assertTrue(resetByControl.isVenueCameraStatic(160_000L))
+            resetByControl.onControlActivity(nowMs = 170_000L)
+            resetByControl.recordNoControlFrame(base, nowMs = 205_000L)
+            assertFalse(resetByControl.shouldRestartOnBudgetExpiry(211_000L), "single frame after control reset must not fire")
+            resetByControl.recordNoControlFrame(shimmerA, nowMs = 210_000L)
+            assertFalse(resetByControl.shouldRestartOnBudgetExpiry(211_000L), "two frames after control reset must not fire")
+            resetByControl.recordNoControlFrame(shimmerB, nowMs = 214_000L)
+            assertTrue(resetByControl.shouldRestartOnBudgetExpiry(214_000L), "fresh 3-capture 8s static run after control fires cleanly")
+
+            // 7. Non-frame-rule race-finished / finale-ending signals make the 210s venue-camera branch ineligible
+            //    without weakening the strict 30s pixel-still cutscene detector.
+            val secondSkip = Racing.SkipLockedRaceStallTracker()
+            secondSkip.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            secondSkip.onSkipLockedDetected(nowMs = 1_000L)
+            secondSkip.onSkipPressed(nowMs = 2_000L)
+            secondSkip.onSkipPressed(nowMs = 120_000L)
+            secondSkip.recordNoControlFrame(base, nowMs = 195_000L)
+            secondSkip.recordNoControlFrame(base, nowMs = 200_000L)
+            secondSkip.recordNoControlFrame(base, nowMs = 211_000L)
+            assertFalse(secondSkip.isEligibleForVenueExpiryRestart(), "post-race second Skip must disable venue-camera expiry restart")
+            assertFalse(secondSkip.shouldRestartOnBudgetExpiry(211_000L))
+            assertEquals(210_000L, secondSkip.raceBudgetDeadlineMs(210_000L))
+            assertTrue(secondSkip.shouldRestartNow(211_000L), "strict 30s pixel-still detector still covers frozen post-Skip cutscenes")
+
+            val postRaceEnding = Racing.SkipLockedRaceStallTracker()
+            postRaceEnding.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            postRaceEnding.onSkipLockedDetected(nowMs = 1_000L)
+            postRaceEnding.onSkipPressed(nowMs = 2_000L)
+            postRaceEnding.onPostRaceSignal()
+            postRaceEnding.recordNoControlFrame(base, nowMs = 195_000L)
+            postRaceEnding.recordNoControlFrame(shimmerA, nowMs = 200_000L)
+            postRaceEnding.recordNoControlFrame(shimmerB, nowMs = 211_000L)
+            assertFalse(postRaceEnding.isEligibleForVenueExpiryRestart(), "post-race / finale-ending signal must disable venue-camera expiry restart")
+            assertFalse(postRaceEnding.shouldRestartOnBudgetExpiry(211_000L))
+            assertEquals(210_000L, postRaceEnding.raceBudgetDeadlineMs(210_000L))
+
+            val unlockedRace = Racing.SkipLockedRaceStallTracker()
+            unlockedRace.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            unlockedRace.onSkipPressed(nowMs = 2_000L)
+            unlockedRace.onSkipPressed(nowMs = 4_000L)
+            unlockedRace.recordNoControlFrame(base, nowMs = 195_000L)
+            unlockedRace.recordNoControlFrame(shimmerA, nowMs = 200_000L)
+            unlockedRace.recordNoControlFrame(shimmerB, nowMs = 211_000L)
+            assertFalse(unlockedRace.shouldRestartOnBudgetExpiry(211_000L), "unlocked View Results race must never use venue-camera expiry restart")
+
+            // 8. Real 60-frame Grandmasters Turn 78 venue-camera hang burst: fixed-reference polling across the
+            //    bounded 60s post-expiry window hits 100% of expiry points with 60s remaining (vs ~30% single-check),
+            //    and never trips the strict 30s pixel-still rule.
+            val burstJson =
+                JSONObject(
+                    requireNotNull(javaClass.getResourceAsStream("/fixtures/racestall/gm_venue_hang_grids.json")) {
+                        "missing gm_venue_hang_grids.json"
+                    }.bufferedReader().readText(),
+                )
+            val stepMs = burstJson.getLong("stepMs")
+            val frameArr = burstJson.getJSONArray("frames")
+            val realHangGrids =
+                List(frameArr.length()) { idx ->
+                    val g = frameArr.getJSONObject(idx).getJSONArray("grid")
+                    IntArray(g.length()) { g.getInt(it) }
+                }
+            assertEquals(60, realHangGrids.size)
+            val burstTracker = Racing.SkipLockedRaceStallTracker()
+            burstTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            burstTracker.onSkipLockedDetected(nowMs = 1_000L)
+            burstTracker.onSkipPressed(nowMs = 2_000L)
+            val burstStartMs = 180_000L
+            val expiryHits = BooleanArray(realHangGrids.size)
+            for (i in realHangGrids.indices) {
+                val nowMs = burstStartMs + i * stepMs
+                burstTracker.recordNoControlFrame(realHangGrids[i], nowMs)
+                assertFalse(burstTracker.shouldRestartNow(nowMs), "drifting clouds on real hang frame ${i + 1} must stay off strict 30s restart")
+                expiryHits[i] = burstTracker.shouldRestartOnBudgetExpiry(nowMs)
+            }
+            val pollFrames = (Racing.VENUE_EXPIRY_POLL_WINDOW_MS / stepMs).toInt()
+            var pollStarts = 0
+            var pollFired = 0
+            for (expiryIdx in realHangGrids.indices) {
+                if (expiryIdx + pollFrames >= realHangGrids.size) continue
+                pollStarts++
+                if ((expiryIdx..expiryIdx + pollFrames).any { expiryHits[it] }) {
+                    pollFired++
+                }
+            }
+            assertTrue(pollStarts >= 15, "burst must cover at least 15 full 60s expiry windows")
+            assertEquals(pollStarts, pollFired, "60s post-expiry poll must fire on 100% of full-window expiry points on the real hang burst")
+
+            // 9. Wiring in runRaceWithRetries:
+            //    - Top-of-loop deadline exits cleanly without restarting on a cached frame.
+            //    - Fresh capture, dialogs, race controls, ButtonNext, post-race signals, and recordNoControlFrame
+            //      all execute BEFORE shouldRestartOnBudgetExpiry.
+            //    - Both the 30s restart branch and the 210s expiry branch persist STALL_RESTART_STATE_KEY and call reopenGame(attempt = 2).
+            val loop = methodBody("fun runRaceWithRetries(", "private fun tapRaceDayButton(")
+            val topDeadline = loop.substringAfter("val expiryDeadlineMs = stallTracker.raceBudgetDeadlineMs(budgetMs)").substringBefore("if (campaign.tryHandleAllDialogs())")
+            assertFalse(topDeadline.contains("shouldRestartOnBudgetExpiry"), "top-of-loop budget check must not restart on cached stillness before dialogs/capture")
+            assertFalse(topDeadline.contains("reopenGame("), "top-of-loop budget check must exit cleanly, never restart on stale state")
+
+            val dialogsIdx = loop.indexOf("if (campaign.tryHandleAllDialogs())")
+            val captureIdx = loop.indexOf("var bitmap: Bitmap = game.imageUtils.getSourceBitmap()")
+            val nextIdx = loop.indexOf("ButtonNext.check(game.imageUtils, sourceBitmap = bitmap)")
+            val recordIdx = loop.indexOf("stallTracker.recordNoControlFrame(game.frozenFrameGridOf(bitmap), nowMs)")
+            val earlyRestartIdx = loop.indexOf("if (stallTracker.shouldRestartNow(nowMs)) {")
+            val expiryRestartIdx = loop.indexOf("if (nowMs - raceStartMs > budgetMs && stallTracker.shouldRestartOnBudgetExpiry(nowMs)) {")
+            assertTrue(
+                dialogsIdx in 0 until captureIdx &&
+                    captureIdx < nextIdx &&
+                    nextIdx < recordIdx &&
+                    recordIdx < earlyRestartIdx &&
+                    earlyRestartIdx < expiryRestartIdx,
+                "expiry restart must run only after dialogs, fresh capture, ButtonNext, and recordNoControlFrame",
+            )
+
+            val earlyBlock = loop.substring(earlyRestartIdx, expiryRestartIdx)
+            assertTrue(earlyBlock.contains("stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, restartTurnObserved, nowMs)"))
+            assertTrue(earlyBlock.contains("StartModule.setQueueStateValue(game.myContext, STALL_RESTART_STATE_KEY, encodeStallRestartRecord(stallRecord))"))
+            assertTrue(earlyBlock.contains("game.reopenGame(attempt = 2)"))
+
+            val expiryBlock = loop.substring(expiryRestartIdx, loop.indexOf("val beforeHoldMs = System.currentTimeMillis()", expiryRestartIdx))
+            assertTrue(expiryBlock.contains("stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, restartTurnObserved, nowMs)"))
+            assertTrue(expiryBlock.contains("StartModule.setQueueStateValue(game.myContext, STALL_RESTART_STATE_KEY, encodeStallRestartRecord(stallRecord))"))
+            assertTrue(expiryBlock.contains("game.reopenGame(attempt = 2)"))
+
+            assertTrue(loop.contains("ButtonNextRaceEnd.check(game.imageUtils, sourceBitmap = bitmap)"))
+            assertTrue(loop.contains("LabelFirstPlace.check(game.imageUtils, sourceBitmap = bitmap)"))
+            assertTrue(loop.contains("stallTracker.onPostRaceSignal()"))
+            assertTrue(loop.contains("raceStartMs += heldMs"), "own-UI hold must also pause the 210s race budget clock")
         }
 
         @Test
