@@ -76,6 +76,7 @@ class Grandmasters(game: Game) : Campaign(game) {
                 persistedRaw = rawPersisted,
                 currentTrainee = currentTrainee,
                 nowMs = System.currentTimeMillis(),
+                inMemoryAtMs = pendingSpecialRaceAtMs,
             )
         inSpecialRace = restoredInSpecial
         restoredSpecialRaceRetries = if (restoredInSpecial) restoredRetries else 0
@@ -84,6 +85,9 @@ class Grandmasters(game: Game) : Campaign(game) {
         if (restoredInSpecial && restoredSpecialRaceRetries > 0) {
             racing.retriesThisRace = maxOf(racing.retriesThisRace, restoredSpecialRaceRetries)
             racing.resetForSpecialRace(preserveRetries = true)
+        }
+        if (restoredInSpecial) {
+            racing.attemptState.hasActiveRaceContext = true
         }
         // Never wipe pendingSpecialRace on a cold-start probe Game(careerInFlight = false,
         // careerLaunched = false) built by CareerLaunchNavigator.ensureInitialised() before the
@@ -125,6 +129,7 @@ class Grandmasters(game: Game) : Campaign(game) {
                 persistedRaw = rawPersisted,
                 currentTrainee = currentTrainee,
                 nowMs = System.currentTimeMillis(),
+                inMemoryAtMs = pendingSpecialRaceAtMs,
             )
         if (restoredInSpecial) {
             inSpecialRace = true
@@ -133,20 +138,23 @@ class Grandmasters(game: Game) : Campaign(game) {
                 racing.retriesThisRace = maxOf(racing.retriesThisRace, restoredRetries)
                 racing.resetForSpecialRace(preserveRetries = true)
             }
+            racing.attemptState.hasActiveRaceContext = true
         }
     }
 
     private fun setPendingSpecialRace(active: Boolean, retriesUsed: Int = if (active) maxOf(restoredSpecialRaceRetries, racing.retriesThisRace) else 0) {
         val clampedRetries = if (active) retriesUsed.coerceAtLeast(0) else 0
         val traineeToken = if (active) currentSpecialRaceTraineeToken() else ""
+        val nowMs = System.currentTimeMillis()
         pendingSpecialRace = active
         pendingSpecialRaceRetries = clampedRetries
         pendingSpecialRaceTrainee = traineeToken
+        pendingSpecialRaceAtMs = if (active) nowMs else 0L
         if (!active) restoredSpecialRaceRetries = 0
         StartModule.setQueueStateValue(
             game.myContext,
             SPECIAL_RACE_PENDING_KEY,
-            encodePendingSpecialRace(active, System.currentTimeMillis(), clampedRetries, traineeToken),
+            encodePendingSpecialRace(active, nowMs, clampedRetries, traineeToken),
         )
     }
 
@@ -418,9 +426,17 @@ class Grandmasters(game: Game) : Campaign(game) {
         runSpecialRacePreChecks()
         // Clear stale grade, fans, goal-race, and retry-declined flags from the prior race so a lost
         // GR/WBC/SWBC never inherits G1/goal status and buys an Alarm Clock with Carats against policy.
-        racing.resetForSpecialRace()
+        // Preserve a restored special-race retry count if re-entering an already-retried special race.
+        val preserveRetries = inSpecialRace && restoredSpecialRaceRetries > 0
+        if (preserveRetries) {
+            racing.retriesThisRace = maxOf(racing.retriesThisRace, restoredSpecialRaceRetries)
+        } else {
+            restoredSpecialRaceRetries = 0
+        }
+        racing.resetForSpecialRace(preserveRetries = preserveRetries)
         inSpecialRace = true
         setPendingSpecialRace(true)
+        racing.beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = false, grade = null)
         var entered = false
         var completed = false
         try {
@@ -490,7 +506,7 @@ class Grandmasters(game: Game) : Campaign(game) {
      * spends an Alarm Clock without permission or aborts the career on Cancel.
      */
     override fun handleScenarioTryAgain(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult? {
-        val nonFatalRace = inSpecialRace || date.bIsFinaleSeason
+        val nonFatalRace = inSpecialRace || date.bIsFinaleSeason || racing.bRunningFinaleRace
         val freeRetryShown = IconOneFreePerDayTooltip.check(game.imageUtils)
         val action =
             decideGrandmastersTryAgain(
@@ -534,6 +550,7 @@ class Grandmasters(game: Game) : Campaign(game) {
                 getRetriesThisRace = { racing.retriesThisRace },
                 setRetriesThisRace = {
                     racing.retriesThisRace = it
+                    racing.persistActiveRaceAttemptProgress()
                     if (inSpecialRace) {
                         setPendingSpecialRace(true, retriesUsed = it)
                         racing.resetForSpecialRace(preserveRetries = true)
@@ -572,6 +589,10 @@ class Grandmasters(game: Game) : Campaign(game) {
         @Volatile
         internal var pendingSpecialRaceTrainee: String = ""
 
+        /** Timestamp paired with [pendingSpecialRace] so an in-memory marker obeys the same 24h expiry window. */
+        @Volatile
+        internal var pendingSpecialRaceAtMs: Long = 0L
+
         /** Queue-state key persisting [pendingSpecialRace] across process deaths. */
         internal const val SPECIAL_RACE_PENDING_KEY = "gmPendingSpecialRace"
 
@@ -586,6 +607,7 @@ class Grandmasters(game: Game) : Campaign(game) {
             pendingSpecialRace = false
             pendingSpecialRaceRetries = 0
             pendingSpecialRaceTrainee = ""
+            pendingSpecialRaceAtMs = 0L
             StartModule.setQueueStateValue(context, SPECIAL_RACE_PENDING_KEY, encodePendingSpecialRace(false, System.currentTimeMillis(), 0, ""))
         }
     }
@@ -700,10 +722,12 @@ internal fun applySpecialRaceStateOnInit(
     currentTrainee: String,
     nowMs: Long,
     inMemoryTrainee: String = "",
+    inMemoryAtMs: Long = 0L,
 ): Triple<Boolean, Boolean, Int> {
     val normCurrent = normalizeSpecialRaceTraineeToken(currentTrainee)
     val normInMemory = normalizeSpecialRaceTraineeToken(inMemoryTrainee)
-    val inMemoryMatches = inMemoryPending && (normInMemory.isEmpty() || normCurrent.isEmpty() || normInMemory == normCurrent)
+    val inMemoryFresh = inMemoryAtMs == 0L || nowMs - inMemoryAtMs in 0..Grandmasters.SPECIAL_RACE_PENDING_MAX_AGE_MS
+    val inMemoryMatches = inMemoryPending && inMemoryFresh && (normInMemory.isEmpty() || normCurrent.isEmpty() || normInMemory == normCurrent)
     val persisted = parsePendingSpecialRaceState(persistedRaw, nowMs, normCurrent)
     val effectivePending = inMemoryMatches || persisted.active
     val effectiveRetries =

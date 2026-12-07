@@ -7,6 +7,7 @@ import com.steve1316.uma_android_automation.utils.StatusBoard
 import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
@@ -207,7 +208,151 @@ class GoalRaceIdentityTest {
             val cleared = mandatory.indexOf("} finally {\n                bRunningGoalRace = false")
             assertTrue(set in 0 until race && race < cleared, "the flag spans the race and its results")
             val tryAgain = body(source("$botDir/Campaign.kt"), "private fun handleTryAgainDialog(", "open fun onAfterTurnStartUpdates()")
-            assertTrue(tryAgain.contains("if (Racing.declinedRetryFailsGoal(racing.bRunningGoalRace, date.bIsFinaleSeason)) markCareerForceEnded(\"MANDATORY_RACE_LOST\")"))
+            assertTrue(tryAgain.contains("if (Racing.declinedRetryFailsGoal(racing.bRunningGoalRace, date.bIsFinaleSeason || racing.bRunningFinaleRace)) markCareerForceEnded(\"MANDATORY_RACE_LOST\")"))
+        }
+
+        @Test
+        fun `resumed active race attempt preserves per-race retries and identity while uncovered Try Again fails closed`() {
+            val t0 = 5_000_000L
+
+            // 1. Uncovered Try Again (fresh Racing on a handed-off Try Again with no active race context
+            //    and not inside a mandatory goal race) must fail closed with Cancel and zero spend.
+            assertTrue(Racing.shouldFailClosedOnUncoveredTryAgain(hasActiveRaceContext = false, runningGoalRace = false))
+            assertFalse(Racing.shouldFailClosedOnUncoveredTryAgain(hasActiveRaceContext = true, runningGoalRace = false))
+            assertFalse(Racing.shouldFailClosedOnUncoveredTryAgain(hasActiveRaceContext = false, runningGoalRace = true))
+
+            // 2. Persisted ordinary race with 1 retry already used round-trips cleanly and blocks a 2nd retry
+            //    across restart (both on Try Again and on paddock resume via preserveRetriesOnNextStandaloneRun).
+            val ordinaryRec =
+                Racing.Companion.ActiveRaceAttemptRecord(
+                    scenario = "URA Finale",
+                    trainee = Racing.raceAttemptTraineeToken(appliedPresetTrainee = "[Starlight Beat] Oguri Cap"),
+                    turn = 36,
+                    retriesThisRace = 1,
+                    alarmClockSkipped = false,
+                    runningGoalRace = false,
+                    finaleSeason = false,
+                    raceGrade = RaceGrade.G2,
+                    atMs = t0,
+                )
+            val encodedOrdinary = Racing.encodeActiveRaceAttemptRecord(ordinaryRec)
+            val restoredOrdinary =
+                Racing.matchingActiveRaceAttemptRecord(
+                    inMemory = null,
+                    persistedRaw = encodedOrdinary,
+                    scenario = "URA Finale",
+                    currentTrainee = "Oguri Cap",
+                    nowMs = t0 + 60_000L,
+                )
+            assertEquals(1, restoredOrdinary?.retriesThisRace)
+            assertEquals(RaceGrade.G2, restoredOrdinary?.raceGrade)
+            assertFalse(restoredOrdinary?.runningGoalRace ?: true)
+            assertFalse(
+                Racing.retryAllowed(
+                    lostGoalRace = restoredOrdinary!!.runningGoalRace,
+                    retriesThisRace = restoredOrdinary.retriesThisRace,
+                    budgetLeft = 3,
+                    maxRetriesPerRace = 1,
+                ),
+                "restored ordinary race that already used its 1 retry must not allow another retry or spend",
+            )
+
+            // 3. Persisted alarmClockSkipped survives restart and merges conservatively with in-memory state.
+            val skippedRec = ordinaryRec.copy(retriesThisRace = 0, alarmClockSkipped = true)
+            val merged =
+                Racing.matchingActiveRaceAttemptRecord(
+                    inMemory = ordinaryRec,
+                    persistedRaw = Racing.encodeActiveRaceAttemptRecord(skippedRec),
+                    scenario = "URA Finale",
+                    currentTrainee = "Oguri Cap",
+                    nowMs = t0 + 120_000L,
+                )
+            assertEquals(1, merged?.retriesThisRace)
+            assertTrue(merged?.alarmClockSkipped == true)
+
+            // 4. Persisted lost goal race preserves goal identity and G1 grade for GoalRaces/G1Only policies.
+            val goalRec =
+                Racing.Companion.ActiveRaceAttemptRecord(
+                    scenario = "Grand Concert",
+                    trainee = "rice shower",
+                    turn = 55,
+                    retriesThisRace = 0,
+                    alarmClockSkipped = false,
+                    runningGoalRace = true,
+                    finaleSeason = false,
+                    raceGrade = RaceGrade.G1,
+                    atMs = t0,
+                )
+            val restoredGoal =
+                Racing.matchingActiveRaceAttemptRecord(
+                    inMemory = null,
+                    persistedRaw = Racing.encodeActiveRaceAttemptRecord(goalRec),
+                    scenario = "Grand Concert",
+                    currentTrainee = "[Vampire Makeover!] Rice Shower",
+                    nowMs = t0 + 30_000L,
+                )
+            assertTrue(restoredGoal?.runningGoalRace == true)
+            assertEquals(RaceGrade.G1, restoredGoal?.raceGrade)
+            assertTrue(Racing.alarmClockPurchaseAllowed("GoalRaces", restoredGoal?.raceGrade, lostGoalRace = restoredGoal?.runningGoalRace == true))
+
+            // 5. Scenario mismatch, trainee mismatch, and >24h staleness (both disk and in-memory) all reject to null.
+            assertNull(
+                Racing.matchingActiveRaceAttemptRecord(
+                    inMemory = null,
+                    persistedRaw = encodedOrdinary,
+                    scenario = "Trackblazer",
+                    currentTrainee = "Oguri Cap",
+                    nowMs = t0 + 10_000L,
+                ),
+            )
+            assertNull(
+                Racing.matchingActiveRaceAttemptRecord(
+                    inMemory = null,
+                    persistedRaw = encodedOrdinary,
+                    scenario = "URA Finale",
+                    currentTrainee = "Vodka",
+                    nowMs = t0 + 10_000L,
+                ),
+            )
+            assertNull(
+                Racing.matchingActiveRaceAttemptRecord(
+                    inMemory = ordinaryRec,
+                    persistedRaw = encodedOrdinary,
+                    scenario = "URA Finale",
+                    currentTrainee = "Oguri Cap",
+                    nowMs = t0 + Racing.ACTIVE_RACE_ATTEMPT_MAX_AGE_MS + 1L,
+                ),
+            )
+
+            // 6. Wiring pins across Campaign, Racing, and Game:
+            //    - handleTryAgainDialog fails closed when uncovered.
+            //    - shouldRetryRace and markAlarmClockPolicySkipped persist progress before tapping retry.
+            //    - Game.start restores active race attempts before task.start() on resumed careers and resets on fresh launches.
+            //    - Main screen, career completion, and finalizeRaceResults clear the active race record.
+            val campaignSrc = source("$botDir/Campaign.kt")
+            val tryAgainBody = body(campaignSrc, "private fun handleTryAgainDialog(", "private fun handleStandardTryAgainDialog(")
+            assertTrue(tryAgainBody.contains("Racing.shouldFailClosedOnUncoveredTryAgain(racing.hasActiveRaceContext, racing.bRunningGoalRace)"))
+            assertTrue(tryAgainBody.contains("dialog.close(game.imageUtils)"))
+
+            val retryBody = body(campaignSrc, "open fun shouldRetryRace(", "private fun handleConsecutiveRaceWarning(")
+            val persistIdx = retryBody.indexOf("racing.persistActiveRaceAttemptProgress()")
+            val tapIdx = retryBody.indexOf("ButtonTryAgain.click(game.imageUtils)")
+            assertTrue(persistIdx in 0 until tapIdx, "shouldRetryRace must persist retry progress before tapping Try Again")
+
+            val skippedBody = body(campaignSrc, "fun markAlarmClockPolicySkipped()", "open fun updateDate(")
+            assertTrue(skippedBody.contains("racing.persistActiveRaceAttemptProgress()"))
+
+            val gameSrc = source("$botDir/Game.kt")
+            val preTaskStart = gameSrc.substringAfter("RunConfigSnapshot.armFromSettings(").substringBefore("val taskResult: TaskResult = task.start(")
+            assertTrue(preTaskStart.contains("(task as? Campaign)?.restoreActiveRaceAttemptForResumedCareer()"))
+            val launchReset = gameSrc.substringAfter("if (navResult.careerLaunched) {").substringBefore("if (navResult.scenarioPicked")
+            assertTrue(launchReset.contains("Racing.resetActiveRaceAttempt(myContext)"))
+            assertTrue(launchReset.contains("(task as? Campaign)?.resetActiveRaceAttemptForFreshCareer()"))
+
+            val racingSrc = source("$botDir/Racing.kt")
+            val finalizeBody = body(racingSrc, "fun finalizeRaceResults(", "private fun lookupRaceInDatabase(")
+            assertTrue(finalizeBody.contains("clearActiveRaceAttempt()"))
+            assertTrue(campaignSrc.contains("runCatching { racing.clearActiveRaceAttempt() }"))
         }
 
         @Test

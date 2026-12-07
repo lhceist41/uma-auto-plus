@@ -596,12 +596,15 @@ class GrandmastersTurnLoopTest {
                     maxRetriesPerRace = 1,
                 ),
             )
-            // Pin that Grandmasters.runSpecialRace actually calls racing.resetForSpecialRace() before tapping Race.
+            // Pin that Grandmasters.runSpecialRace resets Racing state (preserving restored retries when re-entering)
+            // before tapping Race and begins a persisted active race attempt.
             val gmFile = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt")
             val runSpecial = gmFile.readText().substringAfter("private fun runSpecialRace(").substringBefore("override fun handleScenarioTryAgain(")
-            val resetIdx = runSpecial.indexOf("racing.resetForSpecialRace()")
+            val resetIdx = runSpecial.indexOf("racing.resetForSpecialRace(preserveRetries = preserveRetries)")
             val tapIdx = runSpecial.indexOf("tapMapped(GrandmastersGeometry.SPECIAL_RACE_BUTTON_X")
             assertTrue(resetIdx in 0 until tapIdx, "runSpecialRace must reset Racing state before tapping the special race button")
+            assertTrue(runSpecial.contains("val preserveRetries = inSpecialRace && restoredSpecialRaceRetries > 0"))
+            assertTrue(runSpecial.contains("racing.beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = false, grade = null)"))
         }
 
         @Test
@@ -1294,6 +1297,69 @@ class GrandmastersTurnLoopTest {
                 preTaskStart.contains("if (!careerLaunched) {\n                (task as? Grandmasters)?.restorePendingSpecialRaceForResumedCareer()\n            }"),
                 "Game.start must restore pending special-race state before task.start() when entering a resumed non-launched career (including queue-disabled single runs)",
             )
+
+            // 7. Cold restart directly on the Grandmasters finale Try Again dialog (before any main-screen
+            //    date read, so date.dayObserved == false and date.bIsFinaleSeason == false) restores
+            //    bRunningFinaleRace = true from ActiveRaceAttemptRecord, keeping the loss non-fatal
+            //    under disableRaceRetries = true (CANCEL_AND_CONTINUE, no MANDATORY_RACE_LOST / throw)
+            //    and capping retries at maxRetriesPerRace when retriesThisRace == 1.
+            val finaleRec =
+                Racing.Companion.ActiveRaceAttemptRecord(
+                    scenario = "Grandmasters",
+                    trainee = "seiun sky",
+                    turn = 78,
+                    retriesThisRace = 0,
+                    alarmClockSkipped = false,
+                    runningGoalRace = true,
+                    finaleSeason = true,
+                    raceGrade = RaceGrade.FINALE,
+                    atMs = t0,
+                )
+            val restoredFinale =
+                Racing.matchingActiveRaceAttemptRecord(
+                    inMemory = null,
+                    persistedRaw = Racing.encodeActiveRaceAttemptRecord(finaleRec),
+                    scenario = "Grandmasters",
+                    currentTrainee = "Seiun Sky",
+                    nowMs = t0 + 45_000L,
+                )
+            assertTrue(restoredFinale?.finaleSeason == true)
+            assertEquals(RaceGrade.FINALE, restoredFinale?.raceGrade)
+            assertEquals(
+                GrandmastersTryAgainAction.CANCEL_AND_CONTINUE,
+                decideGrandmastersTryAgain(
+                    isNonFatalScenarioRace = restoredFinale!!.finaleSeason,
+                    disableRaceRetries = true,
+                    enableFreeRaceRetry = false,
+                    freeRetryShown = false,
+                    alarmClockPolicySkipped = restoredFinale.alarmClockSkipped,
+                    retriesThisRace = restoredFinale.retriesThisRace,
+                    raceRetriesRemaining = 3,
+                    maxRetriesPerRace = 1,
+                ),
+                "restarted Grandmasters finale with disableRaceRetries=true must cancel cleanly as non-fatal instead of force-ending",
+            )
+            val tryAgainHook = gmSrc.substringAfter("override fun handleScenarioTryAgain(").substringBefore("companion object {")
+            assertTrue(
+                tryAgainHook.contains("val nonFatalRace = inSpecialRace || date.bIsFinaleSeason || racing.bRunningFinaleRace"),
+                "Grandmasters Try Again hook must recognize restored finale races before the first date read",
+            )
+
+            // 8. In-memory special-race marker obeys the same 24h expiry window as the persisted marker.
+            val (expiredMemFlag, _, expiredMemRetries) =
+                applySpecialRaceStateOnInit(
+                    careerInFlight = true,
+                    careerLaunched = false,
+                    inMemoryPending = true,
+                    inMemoryRetries = 1,
+                    inMemoryTrainee = "seiun sky",
+                    persistedRaw = "",
+                    currentTrainee = "Seiun Sky",
+                    nowMs = t0 + Grandmasters.SPECIAL_RACE_PENDING_MAX_AGE_MS + 1L,
+                    inMemoryAtMs = t0,
+                )
+            assertFalse(expiredMemFlag, "expired >24h in-memory special-race marker must not restore")
+            assertEquals(0, expiredMemRetries)
         }
 
         private fun bestBottomHalfNcc(screen: FixturePng, template: FixturePng): Double {

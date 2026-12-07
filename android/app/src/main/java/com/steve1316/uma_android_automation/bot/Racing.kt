@@ -292,7 +292,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         var bAlarmClockPolicySkippedThisRace: Boolean = false,
         var retriesThisRace: Int = 0,
         var bRunningGoalRace: Boolean = false,
+        var bRunningFinaleRace: Boolean = false,
         var bRetryingLostGoalRace: Boolean = false,
+        var hasActiveRaceContext: Boolean = false,
         var pendingRaceLine: String? = null,
     )
 
@@ -332,6 +334,20 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         get() = attemptState.bRunningGoalRace
         set(value) {
             attemptState.bRunningGoalRace = value
+        }
+
+    /** True while a finale race runs or was restored from a persisted active race record. */
+    var bRunningFinaleRace: Boolean
+        get() = attemptState.bRunningFinaleRace
+        set(value) {
+            attemptState.bRunningFinaleRace = value
+        }
+
+    /** True when the current race attempt was entered by this run or restored from a matching persisted record. */
+    var hasActiveRaceContext: Boolean
+        get() = attemptState.hasActiveRaceContext
+        set(value) {
+            attemptState.hasActiveRaceContext = value
         }
 
     var bRetryingLostGoalRace: Boolean
@@ -562,6 +578,78 @@ class Racing(private val game: Game, private val campaign: Campaign) {
     fun resetForSpecialRace(preserveRetries: Boolean = false) {
         resetStateForSpecialRace(attemptState, preserveRetries = preserveRetries)
         preserveRetriesOnNextStandaloneRun = preserveRetries
+    }
+
+    private fun currentRaceAttemptTraineeToken(): String =
+        raceAttemptTraineeToken(
+            appliedPresetTrainee = SettingsHelper.getStringSetting("general", "appliedPresetTrainee"),
+            currentProfileName = SettingsHelper.getStringSetting("misc", "currentProfileName"),
+            ocrTraineeName = campaign.trainee.name,
+        )
+
+    /** Records an entered race attempt in memory and SQLite so a restart preserves per-race retries and race identity. */
+    internal fun beginActiveRaceAttempt(
+        runningGoalRace: Boolean,
+        finaleSeason: Boolean,
+        grade: RaceGrade? = lastRaceGrade,
+    ) {
+        attemptState.hasActiveRaceContext = true
+        attemptState.bRunningFinaleRace = finaleSeason
+        val record =
+            ActiveRaceAttemptRecord(
+                scenario = game.scenario,
+                trainee = currentRaceAttemptTraineeToken(),
+                turn = exactObservedTurnForStallBudget(campaign.date.dayObserved, campaign.date.lastUpdateDayExact, campaign.date.day),
+                retriesThisRace = retriesThisRace.coerceAtLeast(0),
+                alarmClockSkipped = bAlarmClockPolicySkippedThisRace,
+                runningGoalRace = runningGoalRace,
+                finaleSeason = finaleSeason,
+                raceGrade = grade,
+                atMs = System.currentTimeMillis(),
+            )
+        runCatching { persistActiveRaceAttempt(game.myContext, record) }
+    }
+
+    /** Persists updated retry or declined-purchase progress for the active race before tapping retry or closing. */
+    internal fun persistActiveRaceAttemptProgress() {
+        val existing = activeRaceAttemptInMemory
+        val nowMs = System.currentTimeMillis()
+        val record =
+            ActiveRaceAttemptRecord(
+                scenario = game.scenario,
+                trainee = currentRaceAttemptTraineeToken().ifEmpty { existing?.trainee.orEmpty() },
+                turn =
+                    exactObservedTurnForStallBudget(campaign.date.dayObserved, campaign.date.lastUpdateDayExact, campaign.date.day)
+                        ?: existing?.turn,
+                retriesThisRace = retriesThisRace.coerceAtLeast(0),
+                alarmClockSkipped = bAlarmClockPolicySkippedThisRace,
+                runningGoalRace = bRunningGoalRace || (existing?.runningGoalRace == true),
+                finaleSeason = bRunningFinaleRace || campaign.date.bIsFinaleSeason || (existing?.finaleSeason == true),
+                raceGrade = lastRaceGrade ?: existing?.raceGrade,
+                atMs = nowMs,
+            )
+        attemptState.hasActiveRaceContext = true
+        runCatching { persistActiveRaceAttempt(game.myContext, record) }
+    }
+
+    /** Applies a matching persisted race attempt on resume (covering both open Try Again and paddock resumes). */
+    internal fun applyRestoredActiveRaceAttempt(record: ActiveRaceAttemptRecord) {
+        attemptState.retriesThisRace = maxOf(attemptState.retriesThisRace, record.retriesThisRace.coerceAtLeast(0))
+        attemptState.bAlarmClockPolicySkippedThisRace = attemptState.bAlarmClockPolicySkippedThisRace || record.alarmClockSkipped
+        attemptState.bRunningGoalRace = attemptState.bRunningGoalRace || record.runningGoalRace
+        attemptState.bRunningFinaleRace = attemptState.bRunningFinaleRace || record.finaleSeason
+        if (attemptState.lastRaceGrade == null && record.raceGrade != null) {
+            attemptState.lastRaceGrade = record.raceGrade
+        }
+        attemptState.hasActiveRaceContext = true
+        preserveRetriesOnNextStandaloneRun = true
+    }
+
+    /** Clears active race attempt state once results finish, a main screen is reached, or a fresh career launches. */
+    internal fun clearActiveRaceAttempt() {
+        attemptState.hasActiveRaceContext = false
+        attemptState.bRunningFinaleRace = false
+        runCatching { resetActiveRaceAttempt(game.myContext) }
     }
 
     /** The fan count the goal text named at the last eligibility check, for the reason line; null when it named none. */
@@ -932,14 +1020,166 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             }
         }
 
+        internal const val ACTIVE_RACE_ATTEMPT_STATE_KEY: String = "activeRaceAttempt"
+        internal const val ACTIVE_RACE_ATTEMPT_MAX_AGE_MS: Long = 24 * 60 * 60 * 1000L
+
+        internal data class ActiveRaceAttemptRecord(
+            val scenario: String,
+            val trainee: String,
+            val turn: Int?,
+            val retriesThisRace: Int,
+            val alarmClockSkipped: Boolean,
+            val runningGoalRace: Boolean,
+            val finaleSeason: Boolean,
+            val raceGrade: RaceGrade?,
+            val atMs: Long,
+        )
+
+        @Volatile
+        internal var activeRaceAttemptInMemory: ActiveRaceAttemptRecord? = null
+
+        internal fun normalizeRaceAttemptTraineeToken(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return ""
+            return deOutfitTraineeName(trimmed)
+                .trim()
+                .lowercase(java.util.Locale.ROOT)
+                .replace(Regex("\\s+"), " ")
+        }
+
+        internal fun raceAttemptTraineeToken(
+            appliedPresetTrainee: String = "",
+            currentProfileName: String = "",
+            ocrTraineeName: String = "",
+        ): String {
+            val raw =
+                appliedPresetTrainee
+                    .ifBlank { currentProfileName }
+                    .ifBlank { ocrTraineeName }
+                    .trim()
+            if (raw.isEmpty()) return ""
+            return normalizeRaceAttemptTraineeToken(raw)
+        }
+
+        internal fun encodeActiveRaceAttemptRecord(record: ActiveRaceAttemptRecord): String =
+            org.json.JSONObject()
+                .put("scenario", record.scenario)
+                .put("trainee", record.trainee)
+                .put("turn", record.turn ?: org.json.JSONObject.NULL)
+                .put("retriesThisRace", record.retriesThisRace.coerceAtLeast(0))
+                .put("alarmClockSkipped", record.alarmClockSkipped)
+                .put("runningGoalRace", record.runningGoalRace)
+                .put("finaleSeason", record.finaleSeason)
+                .put("raceGrade", record.raceGrade?.name ?: org.json.JSONObject.NULL)
+                .put("atMs", record.atMs)
+                .toString()
+
+        internal fun parseActiveRaceAttemptRecord(raw: String?, nowMs: Long): ActiveRaceAttemptRecord? {
+            if (raw.isNullOrBlank()) return null
+            return try {
+                val json = org.json.JSONObject(raw)
+                val atMs = json.getLong("atMs")
+                if (nowMs - atMs !in 0..ACTIVE_RACE_ATTEMPT_MAX_AGE_MS) return null
+                val turn = if (json.has("turn") && !json.isNull("turn")) json.getInt("turn") else null
+                val gradeRaw = if (json.has("raceGrade") && !json.isNull("raceGrade")) json.getString("raceGrade") else null
+                val raceGrade = gradeRaw?.let { name -> RaceGrade.entries.firstOrNull { it.name == name } }
+                ActiveRaceAttemptRecord(
+                    scenario = json.getString("scenario"),
+                    trainee = normalizeRaceAttemptTraineeToken(json.optString("trainee", "")),
+                    turn = turn,
+                    retriesThisRace = json.optInt("retriesThisRace", 0).coerceAtLeast(0),
+                    alarmClockSkipped = json.optBoolean("alarmClockSkipped", false),
+                    runningGoalRace = json.optBoolean("runningGoalRace", false),
+                    finaleSeason = json.optBoolean("finaleSeason", false),
+                    raceGrade = raceGrade,
+                    atMs = atMs,
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        /**
+         * Returns the active race-attempt record matching [scenario] and [currentTrainee] within
+         * [ACTIVE_RACE_ATTEMPT_MAX_AGE_MS], merging in-memory and persisted state conservatively so
+         * retry counts and skipped-purchase flags never decrease across a restart.
+         */
+        internal fun matchingActiveRaceAttemptRecord(
+            inMemory: ActiveRaceAttemptRecord?,
+            persistedRaw: String?,
+            scenario: String,
+            currentTrainee: String,
+            nowMs: Long,
+        ): ActiveRaceAttemptRecord? {
+            val normCurrent = normalizeRaceAttemptTraineeToken(currentTrainee)
+            fun matches(rec: ActiveRaceAttemptRecord?): ActiveRaceAttemptRecord? {
+                if (rec == null) return null
+                if (rec.scenario != scenario) return null
+                if (nowMs - rec.atMs !in 0..ACTIVE_RACE_ATTEMPT_MAX_AGE_MS) return null
+                val normSaved = normalizeRaceAttemptTraineeToken(rec.trainee)
+                if (normSaved.isNotEmpty() && normCurrent.isNotEmpty() && normSaved != normCurrent) return null
+                return rec
+            }
+            val mem = matches(inMemory)
+            val disk = matches(parseActiveRaceAttemptRecord(persistedRaw, nowMs))
+            return when {
+                mem == null -> disk
+                disk == null -> mem
+                else ->
+                    ActiveRaceAttemptRecord(
+                        scenario = scenario,
+                        trainee = disk.trainee.ifEmpty { mem.trainee },
+                        turn = disk.turn ?: mem.turn,
+                        retriesThisRace = maxOf(mem.retriesThisRace, disk.retriesThisRace),
+                        alarmClockSkipped = mem.alarmClockSkipped || disk.alarmClockSkipped,
+                        runningGoalRace = mem.runningGoalRace || disk.runningGoalRace,
+                        finaleSeason = mem.finaleSeason || disk.finaleSeason,
+                        raceGrade = disk.raceGrade ?: mem.raceGrade,
+                        atMs = maxOf(mem.atMs, disk.atMs),
+                    )
+            }
+        }
+
+        /**
+         * True when a Try Again dialog appears without an in-process race entry or matching
+         * persisted race-attempt record: fail closed with Cancel so a restart onto an unknown
+         * Try Again dialog never spends Alarm Clocks or Carats or falsely force-ends the career.
+         */
+        internal fun shouldFailClosedOnUncoveredTryAgain(
+            hasActiveRaceContext: Boolean,
+            runningGoalRace: Boolean,
+        ): Boolean = !hasActiveRaceContext && !runningGoalRace
+
+        internal fun persistActiveRaceAttempt(context: android.content.Context, record: ActiveRaceAttemptRecord) {
+            activeRaceAttemptInMemory = record
+            StartModule.setQueueStateValue(context, ACTIVE_RACE_ATTEMPT_STATE_KEY, encodeActiveRaceAttemptRecord(record))
+        }
+
+        internal fun resetActiveRaceAttempt(context: android.content.Context) {
+            activeRaceAttemptInMemory = null
+            StartModule.setQueueStateValue(context, ACTIVE_RACE_ATTEMPT_STATE_KEY, "")
+        }
+
+        internal fun restoreActiveRaceAttempt(
+            context: android.content.Context,
+            scenario: String,
+            currentTrainee: String,
+            nowMs: Long = System.currentTimeMillis(),
+        ): ActiveRaceAttemptRecord? {
+            val raw = StartModule.queueStateValue(context, ACTIVE_RACE_ATTEMPT_STATE_KEY)
+            return matchingActiveRaceAttemptRecord(activeRaceAttemptInMemory, raw, scenario, currentTrainee, nowMs)
+        }
+
         internal fun resetStateForSpecialRace(state: RaceAttemptState, preserveRetries: Boolean = false) {
             state.lastRaceGrade = null
             state.lastRaceFans = 0
             state.bAlarmClockPolicySkippedThisRace = false
             if (!preserveRetries) {
                 state.retriesThisRace = 0
+                state.hasActiveRaceContext = false
             }
             state.bRunningGoalRace = false
+            state.bRunningFinaleRace = false
             state.bRetryingLostGoalRace = false
             state.pendingRaceLine = null
         }
@@ -3396,6 +3636,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                     MessageLog.i(TAG, "[RACE] Clicked on Next (race end) button.")
                     // Clicking this button triggers connection to server.
                     game.waitForLoading()
+                    clearActiveRaceAttempt()
                     return true
                 }
 
@@ -4434,6 +4675,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         game.waitForLoading()
 
         // Skip the race if possible, otherwise run it manually.
+        beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = campaign.date.bIsFinaleSeason)
         val raceCompleted = runRaceWithRetries()
         val resultsFinalized = finalizeRaceResults(isExtra = true)
         val succeeded = raceCompleted && resultsFinalized
@@ -4567,11 +4809,13 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
         // Skip the race if possible, otherwise run it manually. Mandatory races retry toward 1st.
         bRunningGoalRace = true
+        beginActiveRaceAttempt(runningGoalRace = true, finaleSeason = campaign.date.bIsFinaleSeason)
         val (raceCompleted, resultsFinalized) =
             try {
                 runRaceWithRetries() to finalizeRaceResults()
             } finally {
                 bRunningGoalRace = false
+                bRunningFinaleRace = false
             }
         val succeeded = raceCompleted && resultsFinalized
 
@@ -4838,6 +5082,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         logPlainRace(null, lastRaceGrade ?: RaceGrade.MAIDEN, lastRaceFans, PLAIN_MAIDEN_REASON)
 
         // Skip the race if possible, otherwise run it manually.
+        beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = false, grade = lastRaceGrade ?: RaceGrade.MAIDEN)
         val raceCompleted = runRaceWithRetries()
         val resultsFinalized = finalizeRaceResults(isExtra = true)
         val succeeded = raceCompleted && resultsFinalized
@@ -5036,6 +5281,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         game.wait(2.0)
 
         // Skip the race if possible, otherwise run it manually.
+        beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = campaign.date.bIsFinaleSeason)
         val raceCompleted = runRaceWithRetries()
         val resultsFinalized = finalizeRaceResults(isExtra = true)
         val succeeded = raceCompleted && resultsFinalized
