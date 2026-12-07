@@ -788,10 +788,11 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             if (dayObserved && lastUpdateDayExact) day else null
 
         /**
-         * Once-per-race-turn budget for skip-locked stall restarts. Survives Try Again,
+         * Once-per-race-attempt budget for skip-locked stall restarts. Survives
          * [Campaign.reloadTraineeConfig] Racing rebuilds, same-run queue retries, and process death
-         * (via `queueState.stallRestartBudget`), and resets when a new career is launched or finished
-         * so the next single run or queue run in the same process gets its own budget.
+         * (via `queueState.stallRestartBudget`). Clears when a race reaches its results screen
+         * (`ButtonNext`, so a Try Again replay gets one bounded stall restart), when the career turn
+         * advances, or when a new career is launched or finished.
          */
         internal class StallRestartTurnBudget {
             internal enum class TurnAdvanceAction {

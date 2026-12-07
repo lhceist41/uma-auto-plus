@@ -302,13 +302,16 @@ class RaceEntryRobustnessTest {
             assertTrue(loop.contains("isLetterboxedRaceScene("))
             assertTrue(loop.contains("raceFallbackTapPoint(isLetterboxed = true"))
             // Per-turn stall-restart budget is wired to companion StallRestartTurnBudget with persistence,
-            // cleared on newly launched / completed careers and turn advances, and never cleared on ButtonNext.
+            // cleared on newly launched / completed careers, turn advances, and race results (ButtonNext).
             assertTrue(loop.contains("stallRestartTurnBudget.hasRestartedThisTurn("))
             assertTrue(loop.contains("persistedRaw = persistedStallRaw"))
             assertTrue(loop.contains("val stallRecord = stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, restartTurnObserved, nowMs)"))
             assertTrue(loop.contains("StartModule.setQueueStateValue(game.myContext, STALL_RESTART_STATE_KEY, encodeStallRestartRecord(stallRecord))"))
             val nextBranch = loop.substringAfter("ButtonNext.check(game.imageUtils, sourceBitmap = bitmap) -> {").substringBefore("return true")
-            assertFalse(nextBranch.contains("stallRestartTurnBudget"), "ButtonNext must not clear the once-per-race-turn stall-restart cap")
+            assertTrue(
+                nextBranch.contains("clearStallRestartBudgetAfterCompletedRace(game.myContext, currentQueueRun, game.scenario, currentTurnObserved)"),
+                "ButtonNext must clear the stall-restart budget once a race reaches its results screen",
+            )
 
             val campaignSrc = sourceFile("bot/Campaign.kt").readText().replace("\r\n", "\n")
             val campaignInit = campaignSrc.substringAfter("init {").substringBefore("/**")
@@ -323,8 +326,8 @@ class RaceEntryRobustnessTest {
             assertNull(Racing.exactObservedTurnForStallBudget(dayObserved = true, lastUpdateDayExact = false, day = 73))
             assertNull(Racing.exactObservedTurnForStallBudget(dayObserved = false, lastUpdateDayExact = true, day = 73))
 
-            // Companion budget enforces once per race turn across Try Again, Racing rebuilds, same-run retries,
-            // and process death, while resetting cleanly for the next launched single run or queue run.
+            // Companion budget enforces once per race attempt across Racing rebuilds, same-run retries,
+            // and process death, while clearing on race results, turn advances, or a newly launched career.
             val t0 = 1_000_000L
             val budget = Racing.Companion.StallRestartTurnBudget()
             assertFalse(budget.hasRestartedThisTurn(queueRun = 2, scenario = "Grandmasters", turnObserved = 48, nowMs = t0))
