@@ -206,13 +206,6 @@ class UnityCup(game: Game) : Campaign(game) {
      *
      * @return True if the race sequence was completed, false otherwise.
      */
-    private fun resetOpponentSelection() {
-        selectedOpponentIndex = 0
-        bOverrideOpponentSelection = false
-        bestPredictionScore = -1
-        bestPredictionIndex = 0
-    }
-
     private fun handleRaceEventsUnityCup(): Boolean {
         MessageLog.i(TAG, "[UNITY_CUP] Starting process for handling the Unity Cup racing process.")
 
@@ -368,5 +361,12 @@ class UnityCup(game: Game) : Campaign(game) {
                 }
             }
         }
+    }
+
+    private fun resetOpponentSelection() {
+        selectedOpponentIndex = 0
+        bOverrideOpponentSelection = false
+        bestPredictionScore = -1
+        bestPredictionIndex = 0
     }
 }

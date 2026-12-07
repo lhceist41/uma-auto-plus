@@ -584,7 +584,9 @@ class RaceEntryRobustnessTest {
             val frameArr = burstJson.getJSONArray("frames")
             val realHangGrids =
                 List(frameArr.length()) { idx ->
-                    val g = frameArr.getJSONObject(idx).getJSONArray("grid")
+                    val entry = frameArr.getJSONObject(idx)
+                    assertEquals("f%02d".format(idx + 1), entry.getString("name"), "hang fixture frames must use plain frame numbers")
+                    val g = entry.getJSONArray("grid")
                     IntArray(g.length()) { g.getInt(it) }
                 }
             assertEquals(60, realHangGrids.size)
@@ -715,6 +717,10 @@ class RaceEntryRobustnessTest {
                     assertFalse(
                         fixedStepTracker.shouldRestartOnBudgetExpiry(nowMs),
                         "fixed-step budget-expiry restart fired during finale ending (start=${names[startIdx]}, frame=${names[i]})",
+                    )
+                    assertFalse(
+                        fixedStepTracker.shouldRestartNow(nowMs),
+                        "fixed-step strict stall restart fired during finale ending (start=${names[startIdx]}, frame=${names[i]})",
                     )
                 }
             }
