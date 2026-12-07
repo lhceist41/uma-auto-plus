@@ -617,6 +617,63 @@ class RaceEntryRobustnessTest {
         }
 
         @Test
+        fun `real Grandmasters finale ending never triggers budget-expiry or strict stall restart from any starting frame`() {
+            val finaleJson =
+                JSONObject(
+                    requireNotNull(javaClass.getResourceAsStream("/fixtures/racestall/gm_finale_ending_grids.json")) {
+                        "missing gm_finale_ending_grids.json"
+                    }.bufferedReader().readText(),
+                )
+            val frameArr = finaleJson.getJSONArray("frames")
+            val names = Array(frameArr.length()) { frameArr.getJSONObject(it).getString("name") }
+            val offsetsMs = LongArray(frameArr.length()) { frameArr.getJSONObject(it).getLong("offsetMs") }
+            val grids =
+                List(frameArr.length()) { idx ->
+                    val g = frameArr.getJSONObject(idx).getJSONArray("grid")
+                    IntArray(g.length()) { g.getInt(it) }
+                }
+            assertEquals(32, grids.size)
+            assertTrue(grids.all { it.size == HOME_GRID_W * HOME_GRID_H })
+
+            // Replay from every frame in the ending sequence as if the 210s budget had just expired
+            // with the branch still eligible (no prior post-race signal): both the budget-expiry rule
+            // and the strict 30s rule must stay false through the whole ending at real timestamps
+            // and even when stretched to a uniform 1.45s step.
+            for (startIdx in grids.indices) {
+                val realTsTracker = Racing.SkipLockedRaceStallTracker()
+                realTsTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+                realTsTracker.onSkipLockedDetected(nowMs = 1_000L)
+                realTsTracker.onSkipPressed(nowMs = 2_000L)
+                val baseOffset = offsetsMs[startIdx]
+                for (i in startIdx until grids.size) {
+                    val nowMs = 210_000L + (offsetsMs[i] - baseOffset)
+                    realTsTracker.recordNoControlFrame(grids[i], nowMs)
+                    assertFalse(
+                        realTsTracker.shouldRestartOnBudgetExpiry(nowMs),
+                        "budget-expiry restart fired during finale ending (start=${names[startIdx]}, frame=${names[i]})",
+                    )
+                    assertFalse(
+                        realTsTracker.shouldRestartNow(nowMs),
+                        "strict stall restart fired during finale ending (start=${names[startIdx]}, frame=${names[i]})",
+                    )
+                }
+
+                val fixedStepTracker = Racing.SkipLockedRaceStallTracker()
+                fixedStepTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+                fixedStepTracker.onSkipLockedDetected(nowMs = 1_000L)
+                fixedStepTracker.onSkipPressed(nowMs = 2_000L)
+                for (i in startIdx until grids.size) {
+                    val nowMs = 210_000L + (i - startIdx) * 1_450L
+                    fixedStepTracker.recordNoControlFrame(grids[i], nowMs)
+                    assertFalse(
+                        fixedStepTracker.shouldRestartOnBudgetExpiry(nowMs),
+                        "fixed-step budget-expiry restart fired during finale ending (start=${names[startIdx]}, frame=${names[i]})",
+                    )
+                }
+            }
+        }
+
+        @Test
         fun `letterboxed post-race scene taps picture centre and triggers stall restart after a finished Skip sequence while normal results are unaffected`() {
             // Synthetic 1080x1920 letterboxed scene: black bars top/bottom, lit figures in middle.
             val letterboxSampler =
