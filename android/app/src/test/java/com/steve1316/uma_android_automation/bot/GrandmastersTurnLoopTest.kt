@@ -1,6 +1,8 @@
 package com.steve1316.uma_android_automation.bot
 
+import com.steve1316.uma_android_automation.CareerLaunchNavigator
 import com.steve1316.uma_android_automation.bot.campaigns.Grandmasters
+import com.steve1316.uma_android_automation.components.ButtonTryAgain
 import com.steve1316.uma_android_automation.bot.campaigns.PostAbsorbTreeCloseOutcome
 import com.steve1316.uma_android_automation.bot.campaigns.SpecialRaceEntryGuard
 import com.steve1316.uma_android_automation.bot.campaigns.applySpecialRaceStateOnInit
@@ -1238,6 +1240,109 @@ class GrandmastersTurnLoopTest {
             val initFn = gmSrc.substringAfter("init {").substringBefore("private fun setPendingSpecialRace")
             assertTrue(writeFn.contains("specialRaceTraineeToken("), "write side must use specialRaceTraineeToken")
             assertTrue(initFn.contains("specialRaceTraineeToken("), "init side must use specialRaceTraineeToken")
+
+            // 5. Cold-launched career (careerInFlight = true, careerLaunched = true) must never restore inSpecialRace,
+            //    and Game.start() must clear live Grandmasters instance fields when navigation launches a fresh career.
+            val (coldLaunchedFlag, coldLaunchedPending, coldLaunchedRetries) =
+                applySpecialRaceStateOnInit(
+                    careerInFlight = true,
+                    careerLaunched = true,
+                    inMemoryPending = true,
+                    inMemoryRetries = 1,
+                    inMemoryTrainee = outfitWriteToken,
+                    persistedRaw = outfitPersisted,
+                    currentTrainee = outfitInitToken,
+                    nowMs = t0 + 30_000L,
+                )
+            assertFalse(coldLaunchedFlag, "a freshly launched career must never inherit inSpecialRace even when careerInFlight is true")
+            assertFalse(coldLaunchedPending)
+            assertEquals(0, coldLaunchedRetries)
+
+            // 6. Startup on an open Try Again dialog (single-run or queue) must classify as ACTIVE_TRAINING_MENU
+            //    via ButtonTryAgain so navigation hands off to Grandmasters instead of failing UNKNOWN, and
+            //    Game.start() must restore pending special-race state on resumed non-launched runs (enableRunQueue = false).
+            val tryAgainFixture = loadFixture("grandmasters", "try_again_gm_dialog")
+            val tryAgainTemplate =
+                findSourceFile("android/app/src/main/assets/images/${ButtonTryAgain.template.path}.png")
+                    .inputStream()
+                    .use { FixturePng.read(it) }
+            val matchScore = bestBottomHalfNcc(tryAgainFixture, tryAgainTemplate)
+            assertTrue(matchScore >= 0.85, "expected ButtonTryAgain match on try_again_gm_dialog.png, got $matchScore")
+            val nonTryAgainFixture = loadFixture("grandmasters", "main_turn_predebut")
+            val negScore = bestBottomHalfNcc(nonTryAgainFixture, tryAgainTemplate)
+            assertTrue(negScore < 0.7, "ButtonTryAgain must not false-match main_turn_predebut.png, got $negScore")
+            assertTrue(
+                CareerLaunchNavigator.isPositiveCareerSignalState(CareerLaunchNavigator.LaunchScreenState.ACTIVE_TRAINING_MENU),
+                "ACTIVE_TRAINING_MENU from open Try Again counts as a positive career signal",
+            )
+
+            val navSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/CareerLaunchNavigator.kt").readText().replace("\r\n", "\n")
+            val activeMenuDetect = navSrc.substringAfter("ButtonTraining.check(iu, sourceBitmap = bitmap) ||").substringBefore("return LaunchScreenState.ACTIVE_TRAINING_MENU")
+            assertTrue(
+                activeMenuDetect.contains("ButtonTryAgain.check(iu, sourceBitmap = bitmap)"),
+                "CareerLaunchNavigator must classify an open Try Again dialog as ACTIVE_TRAINING_MENU so startup hands it to Campaign/Grandmasters",
+            )
+
+            val gameSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Game.kt").readText().replace("\r\n", "\n")
+            val launchResetBlock = gameSrc.substringAfter("if (navResult.careerLaunched) {").substringBefore("if (navResult.scenarioPicked")
+            assertTrue(
+                launchResetBlock.contains("(task as? Grandmasters)?.resetSpecialRaceStateForFreshCareer()"),
+                "Game.start must clear live Grandmasters special-race instance fields when navigation launches a fresh career",
+            )
+            val preTaskStart = gameSrc.substringAfter("RunConfigSnapshot.armFromSettings(").substringBefore("val taskResult: TaskResult = task.start(")
+            assertTrue(
+                preTaskStart.contains("if (!careerLaunched) {\n                (task as? Grandmasters)?.restorePendingSpecialRaceForResumedCareer()\n            }"),
+                "Game.start must restore pending special-race state before task.start() when entering a resumed non-launched career (including queue-disabled single runs)",
+            )
+        }
+
+        private fun bestBottomHalfNcc(screen: FixturePng, template: FixturePng): Double {
+            fun luma(img: FixturePng): DoubleArray {
+                val out = DoubleArray(img.width * img.height)
+                for (y in 0 until img.height) {
+                    for (x in 0 until img.width) {
+                        val c = img.getRGB(x, y)
+                        out[y * img.width + x] = (((c ushr 16) and 0xFF) * 299 + ((c ushr 8) and 0xFF) * 587 + (c and 0xFF) * 114) / 1000.0
+                    }
+                }
+                return out
+            }
+            val t = luma(template)
+            val tw = template.width
+            val th = template.height
+            var tMean = 0.0
+            for (v in t) tMean += v
+            tMean /= t.size
+            var tDenom = 0.0
+            val tZero = DoubleArray(t.size) { i -> (t[i] - tMean).also { tDenom += it * it } }
+            val s = luma(screen)
+            val sw = screen.width
+            val yStart = screen.height / 2
+            var best = -1.0
+            for (y in yStart..(screen.height - th) step 4) {
+                for (x in 0..(sw - tw) step 4) {
+                    var sum = 0.0
+                    for (ty in 0 until th) {
+                        val row = (y + ty) * sw + x
+                        for (tx in 0 until tw) sum += s[row + tx]
+                    }
+                    val sMean = sum / t.size
+                    var num = 0.0
+                    var sDenom = 0.0
+                    for (ty in 0 until th) {
+                        val sRow = (y + ty) * sw + x
+                        val tRow = ty * tw
+                        for (tx in 0 until tw) {
+                            val d = s[sRow + tx] - sMean
+                            num += d * tZero[tRow + tx]
+                            sDenom += d * d
+                        }
+                    }
+                    val score = if (sDenom > 0.0 && tDenom > 0.0) num / kotlin.math.sqrt(sDenom * tDenom) else 0.0
+                    if (score > best) best = score
+                }
+            }
+            return best
         }
 
         @Test

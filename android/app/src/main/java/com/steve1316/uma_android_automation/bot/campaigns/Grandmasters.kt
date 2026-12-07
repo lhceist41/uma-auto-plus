@@ -94,6 +94,48 @@ class Grandmasters(game: Game) : Campaign(game) {
         }
     }
 
+    /** Clears live instance special-race state when [Game.start] launches a fresh career after init. */
+    internal fun resetSpecialRaceStateForFreshCareer() {
+        inSpecialRace = false
+        restoredSpecialRaceRetries = 0
+        racing.resetForSpecialRace(preserveRetries = false)
+    }
+
+    /**
+     * Restores persisted or in-memory special-race state when [Game.start] enters a resumed career
+     * without launching a new one (covers queue-disabled single-run restarts where `careerInFlight`
+     * started false in `init` because the queue cold-start probe did not run).
+     */
+    internal fun restorePendingSpecialRaceForResumedCareer() {
+        if (inSpecialRace || game.careerLaunched) return
+        val rawPersisted = StartModule.queueStateValue(game.myContext, SPECIAL_RACE_PENDING_KEY)
+        val currentTrainee =
+            specialRaceTraineeToken(
+                appliedPresetTrainee = SettingsHelper.getStringSetting("general", "appliedPresetTrainee"),
+                currentProfileName = SettingsHelper.getStringSetting("misc", "currentProfileName"),
+                ocrTraineeName = trainee.name,
+            )
+        val (restoredInSpecial, _, restoredRetries) =
+            applySpecialRaceStateOnInit(
+                careerInFlight = true,
+                careerLaunched = false,
+                inMemoryPending = pendingSpecialRace,
+                inMemoryRetries = pendingSpecialRaceRetries,
+                inMemoryTrainee = pendingSpecialRaceTrainee,
+                persistedRaw = rawPersisted,
+                currentTrainee = currentTrainee,
+                nowMs = System.currentTimeMillis(),
+            )
+        if (restoredInSpecial) {
+            inSpecialRace = true
+            restoredSpecialRaceRetries = restoredRetries
+            if (restoredRetries > 0) {
+                racing.retriesThisRace = maxOf(racing.retriesThisRace, restoredRetries)
+                racing.resetForSpecialRace(preserveRetries = true)
+            }
+        }
+    }
+
     private fun setPendingSpecialRace(active: Boolean, retriesUsed: Int = if (active) maxOf(restoredSpecialRaceRetries, racing.retriesThisRace) else 0) {
         val clampedRetries = if (active) retriesUsed.coerceAtLeast(0) else 0
         val traineeToken = if (active) currentSpecialRaceTraineeToken() else ""
@@ -670,7 +712,7 @@ internal fun applySpecialRaceStateOnInit(
         } else {
             0
         }
-    val restoredInSpecial = restoreSpecialRaceFlagOnInit(careerInFlight, effectivePending)
+    val restoredInSpecial = restoreSpecialRaceFlagOnInit(careerInFlight && !careerLaunched, effectivePending)
     val pendingAfterInit = if (careerLaunched) false else effectivePending
     val retriesAfterInit = if (careerLaunched) 0 else effectiveRetries
     return Triple(restoredInSpecial, pendingAfterInit, retriesAfterInit)

@@ -1350,6 +1350,7 @@ class Game(
                     runCatching { StartModule.setQueueStateValue(myContext, CAREER_PROGRESS_SETTING, "") }
                     runCatching { Racing.resetStallRestartBudget(myContext) }
                     runCatching { Grandmasters.clearPendingSpecialRace(myContext) }
+                    (task as? Grandmasters)?.resetSpecialRaceStateForFreshCareer()
                 }
                 if (navResult.scenarioPicked && pickedScenarioMatchesRun(navResult.pickedScenario, scenario)) careerScenarioPicked = true
                 MessageLog.i(TAG, "[INFO] Auto-navigation complete. Bot is now on the training menu.")
@@ -1391,6 +1392,9 @@ class Game(
             // Capture the launch-critical config identity (the React Start barrier verified this settingsRevision) so mid-career drift is visible.
             val runConfig = RunConfigSnapshot.armFromSettings(System.currentTimeMillis())
             MessageLog.i(TAG, "[CONFIG_DRIFT] [KOTLIN] loaded_run_config ${RunConfigSnapshot.describe(runConfig)}")
+            if (!careerLaunched) {
+                (task as? Grandmasters)?.restorePendingSpecialRaceForResumedCareer()
+            }
         }
 
         // Per-run safety timeout (default 180 min, matching the TS side); single runs use it too.
