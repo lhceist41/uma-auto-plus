@@ -8,6 +8,7 @@ import com.steve1316.uma_android_automation.StartModule
 import com.steve1316.uma_android_automation.bot.DialogHandler
 import com.steve1316.uma_android_automation.bot.DialogHandlerResult
 import com.steve1316.uma_android_automation.bot.Game
+import com.steve1316.uma_android_automation.components.DialogInterface
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -135,7 +136,10 @@ abstract class Task(game: Game) : DialogHandler(game) {
      * @return True if at least one dialog was successfully handled, false otherwise.
      * @throws IllegalStateException If an unhandled dialog is detected.
      */
-    fun tryHandleAllDialogs(timeoutMs: Int = 15000): Boolean {
+    fun tryHandleAllDialogs(
+        timeoutMs: Int = 15000,
+        onHandled: ((DialogInterface) -> Unit)? = null,
+    ): Boolean {
         var bWasDialogHandled = false
         var dialogResult: DialogHandlerResult = DialogHandlerResult.NoDialogDetected
         val startTime = System.currentTimeMillis()
@@ -145,6 +149,7 @@ abstract class Task(game: Game) : DialogHandler(game) {
             if (dialogResult !is DialogHandlerResult.Handled) {
                 break
             }
+            onHandled?.invoke(dialogResult.dialog)
             bWasDialogHandled = true
         }
 

@@ -402,6 +402,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             private set
         var postRaceSignalSeen: Boolean = false
             private set
+        var resultsScreenSeen: Boolean = false
+            private set
         var restartTriggered: Boolean = false
             private set
         private var stillReference: IntArray? = null
@@ -417,6 +419,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             lastControlMs = nowMs
             photoSeenSinceLastControl = false
             postRaceSignalSeen = false
+            resultsScreenSeen = false
             restartTriggered = restartAlreadyUsedForRace
             resetStill()
         }
@@ -461,12 +464,22 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         }
 
         /**
-         * Latches non-frame-rule evidence that the race has already moved past live track playback
-         * (e.g. results UI, 1st-place laurel, post-race Rival popup, or a letterboxed ending cutscene),
-         * making the 210 s venue-camera expiry restart ineligible for the rest of this race.
+         * Latches non-frame-rule evidence that the race has moved past live track playback into a
+         * letterboxed cutscene, making the 210 s venue-camera expiry restart ineligible while still
+         * keeping strict 30 s pixel-still recovery armed for frozen dark cutscenes.
          */
         fun onPostRaceSignal() {
             postRaceSignalSeen = true
+        }
+
+        /**
+         * Latches positive post-race results UI (1st-place laurel, race-end Next, Trackblazer Rival
+         * popup, or TROPHY WON! dialog), disabling BOTH the 210 s venue-camera expiry restart and
+         * the strict 30 s stall restart so a recognized finished race is never reopened.
+         */
+        fun onResultsScreenSeen() {
+            postRaceSignalSeen = true
+            resultsScreenSeen = true
         }
 
         /**
@@ -514,6 +527,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
         fun shouldRestartNow(nowMs: Long): Boolean =
             isEligibleForStallProbe() &&
+                !resultsScreenSeen &&
                 !restartTriggered &&
                 nowMs - lastControlMs >= stallThresholdMs &&
                 isSceneStill(nowMs)
@@ -3403,7 +3417,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 return false
             }
 
-            if (campaign.tryHandleAllDialogs()) {
+            if (campaign.tryHandleAllDialogs(onHandled = { if (it.name == "trophy_won") stallTracker.onResultsScreenSeen() })) {
                 stallTracker.onControlActivity(System.currentTimeMillis())
                 continue
             }
@@ -3486,7 +3500,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                     MessageLog.i(TAG, "[TRACKBLAZER] Closed post-race Rival popup.")
                     campaign.onRaceWin()
                     game.wait(1.0)
-                    stallTracker.onPostRaceSignal()
+                    stallTracker.onResultsScreenSeen()
                     stallTracker.onControlActivity(System.currentTimeMillis())
                 }
 
@@ -3505,11 +3519,13 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                     val nowMs = System.currentTimeMillis()
                     val letterboxed =
                         isLetterboxedRaceScene(SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }, bitmap.width, bitmap.height)
-                    if (letterboxed ||
-                        ButtonNextRaceEnd.check(game.imageUtils, sourceBitmap = bitmap) ||
+                    if (letterboxed) {
+                        stallTracker.onPostRaceSignal()
+                    }
+                    if (ButtonNextRaceEnd.check(game.imageUtils, sourceBitmap = bitmap) ||
                         LabelFirstPlace.check(game.imageUtils, sourceBitmap = bitmap)
                     ) {
-                        stallTracker.onPostRaceSignal()
+                        stallTracker.onResultsScreenSeen()
                     }
                     if (stallTracker.isEligibleForStallProbe() && !stallTracker.restartTriggered) {
                         stallTracker.recordNoControlFrame(game.frozenFrameGridOf(bitmap), nowMs)

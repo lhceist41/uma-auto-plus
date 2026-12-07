@@ -527,6 +527,22 @@ class RaceEntryRobustnessTest {
             assertFalse(postRaceEnding.shouldRestartOnBudgetExpiry(211_000L))
             assertEquals(210_000L, postRaceEnding.raceBudgetDeadlineMs(210_000L))
 
+            // Recognized post-race results UI (ButtonNextRaceEnd, LabelFirstPlace, Trackblazer Rival popup,
+            // or TROPHY WON! dialog) must block BOTH the 210s expiry restart AND the strict 30s stall restart,
+            // even after 2+ Skips and 30s+ of identical frames.
+            val resultsTracker = Racing.SkipLockedRaceStallTracker()
+            resultsTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            resultsTracker.onSkipLockedDetected(nowMs = 1_000L)
+            resultsTracker.onSkipPressed(nowMs = 2_000L)
+            resultsTracker.onSkipPressed(nowMs = 4_000L)
+            resultsTracker.onResultsScreenSeen()
+            resultsTracker.recordNoControlFrame(base, nowMs = 15_000L)
+            resultsTracker.recordNoControlFrame(base, nowMs = 25_000L)
+            resultsTracker.recordNoControlFrame(base, nowMs = 40_000L)
+            assertTrue(resultsTracker.isSceneStill(40_000L))
+            assertFalse(resultsTracker.shouldRestartNow(40_000L), "strict 30s restart must never fire after recognized results UI")
+            assertFalse(resultsTracker.shouldRestartOnBudgetExpiry(215_000L), "budget-expiry restart must never fire after recognized results UI")
+
             val unlockedRace = Racing.SkipLockedRaceStallTracker()
             unlockedRace.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
             unlockedRace.onSkipPressed(nowMs = 2_000L)
@@ -584,11 +600,11 @@ class RaceEntryRobustnessTest {
             //      all execute BEFORE shouldRestartOnBudgetExpiry.
             //    - Both the 30s restart branch and the 210s expiry branch persist STALL_RESTART_STATE_KEY and call reopenGame(attempt = 2).
             val loop = methodBody("fun runRaceWithRetries(", "private fun tapRaceDayButton(")
-            val topDeadline = loop.substringAfter("val expiryDeadlineMs = stallTracker.raceBudgetDeadlineMs(budgetMs)").substringBefore("if (campaign.tryHandleAllDialogs())")
+            val topDeadline = loop.substringAfter("val expiryDeadlineMs = stallTracker.raceBudgetDeadlineMs(budgetMs)").substringBefore("if (campaign.tryHandleAllDialogs(")
             assertFalse(topDeadline.contains("shouldRestartOnBudgetExpiry"), "top-of-loop budget check must not restart on cached stillness before dialogs/capture")
             assertFalse(topDeadline.contains("reopenGame("), "top-of-loop budget check must exit cleanly, never restart on stale state")
 
-            val dialogsIdx = loop.indexOf("if (campaign.tryHandleAllDialogs())")
+            val dialogsIdx = loop.indexOf("if (campaign.tryHandleAllDialogs(")
             val captureIdx = loop.indexOf("var bitmap: Bitmap = game.imageUtils.getSourceBitmap()")
             val nextIdx = loop.indexOf("ButtonNext.check(game.imageUtils, sourceBitmap = bitmap)")
             val recordIdx = loop.indexOf("stallTracker.recordNoControlFrame(game.frozenFrameGridOf(bitmap), nowMs)")
@@ -613,8 +629,10 @@ class RaceEntryRobustnessTest {
             assertTrue(expiryBlock.contains("StartModule.setQueueStateValue(game.myContext, STALL_RESTART_STATE_KEY, encodeStallRestartRecord(stallRecord))"))
             assertTrue(expiryBlock.contains("game.reopenGame(attempt = 2)"))
 
+            assertTrue(loop.contains("if (it.name == \"trophy_won\") stallTracker.onResultsScreenSeen()"), "TROPHY WON! dialog must latch resultsScreenSeen")
             assertTrue(loop.contains("ButtonNextRaceEnd.check(game.imageUtils, sourceBitmap = bitmap)"))
             assertTrue(loop.contains("LabelFirstPlace.check(game.imageUtils, sourceBitmap = bitmap)"))
+            assertTrue(loop.contains("stallTracker.onResultsScreenSeen()"))
             assertTrue(loop.contains("stallTracker.onPostRaceSignal()"))
             assertTrue(loop.contains("raceStartMs += heldMs"), "own-UI hold must also pause the 210s race budget clock")
         }
@@ -811,11 +829,16 @@ class RaceEntryRobustnessTest {
             realStuckTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
             realStuckTracker.onSkipLockedDetected(nowMs = 1_000L)
             realStuckTracker.onSkipPressed(nowMs = 5_000L)
+            // Mirror runtime: letterboxed frames call onPostRaceSignal() before recording stillness.
+            realStuckTracker.onPostRaceSignal()
             realStuckTracker.recordNoControlFrame(realGrids[0], nowMs = 15_000L)
+            realStuckTracker.onPostRaceSignal()
             realStuckTracker.recordNoControlFrame(realGrids[1], nowMs = 25_000L)
+            realStuckTracker.onPostRaceSignal()
             realStuckTracker.recordNoControlFrame(realGrids[1], nowMs = 35_000L)
             assertTrue(realStuckTracker.isSceneStill(nowMs = 35_000L), "real stuck frame pair must satisfy stillness check")
-            assertTrue(realStuckTracker.shouldRestartNow(nowMs = 35_000L), "real stuck frame pair must trigger stall restart at 30s")
+            assertTrue(realStuckTracker.shouldRestartNow(nowMs = 35_000L), "real stuck dark letterboxed cutscene must still trigger strict 30s stall restart")
+            assertFalse(realStuckTracker.shouldRestartOnBudgetExpiry(nowMs = 215_000L), "letterboxed cutscene stays off the 210s venue-camera expiry branch")
         }
     }
 
