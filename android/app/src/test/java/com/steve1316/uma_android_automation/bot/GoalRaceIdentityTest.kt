@@ -353,6 +353,39 @@ class GoalRaceIdentityTest {
             val finalizeBody = body(racingSrc, "fun finalizeRaceResults(", "private fun lookupRaceInDatabase(")
             assertTrue(finalizeBody.contains("clearActiveRaceAttempt()"))
             assertTrue(campaignSrc.contains("runCatching { racing.clearActiveRaceAttempt() }"))
+
+            // 7. Restored goal-race flags never leak after clearActiveRaceAttemptState (main screen or race finish),
+            //    and same-process reopen restores active race state in handleStandaloneRace and handleTryAgainDialog.
+            val restoredState = Racing.RaceAttemptState()
+            Racing.applyRestoredActiveRaceAttemptToState(restoredState, goalRec.copy(retriesThisRace = 1, alarmClockSkipped = true, finaleSeason = true))
+            assertTrue(restoredState.hasActiveRaceContext)
+            assertTrue(restoredState.bRunningGoalRace)
+            assertTrue(restoredState.bRunningFinaleRace)
+            assertTrue(restoredState.bAlarmClockPolicySkippedThisRace)
+            assertEquals(1, restoredState.retriesThisRace)
+            assertEquals(RaceGrade.G1, restoredState.lastRaceGrade)
+
+            Racing.clearActiveRaceAttemptState(restoredState)
+            assertFalse(restoredState.hasActiveRaceContext, "clearActiveRaceAttemptState must clear active race context")
+            assertFalse(restoredState.bRunningGoalRace, "clearActiveRaceAttemptState must clear bRunningGoalRace so later extra races cannot inherit goal status")
+            assertFalse(restoredState.bRunningFinaleRace, "clearActiveRaceAttemptState must clear bRunningFinaleRace")
+            assertFalse(restoredState.bRetryingLostGoalRace, "clearActiveRaceAttemptState must clear bRetryingLostGoalRace")
+            assertFalse(restoredState.bAlarmClockPolicySkippedThisRace, "clearActiveRaceAttemptState must clear bAlarmClockPolicySkippedThisRace")
+            assertEquals(0, restoredState.retriesThisRace, "clearActiveRaceAttemptState must reset retriesThisRace")
+            assertEquals(RaceGrade.G1, restoredState.lastRaceGrade, "lastRaceGrade stays intact for finalizeRaceResults completion logging")
+            assertTrue(
+                Racing.shouldFailClosedOnUncoveredTryAgain(restoredState.hasActiveRaceContext, restoredState.bRunningGoalRace),
+                "after clearing a restored goal race, an uncovered Try Again must fail closed again",
+            )
+
+            val clearBody = body(racingSrc, "internal fun clearActiveRaceAttempt()", "private var goalFanTargetRead:")
+            assertTrue(clearBody.contains("clearActiveRaceAttemptState(attemptState)"))
+            assertTrue(clearBody.contains("preserveRetriesOnNextStandaloneRun = false"))
+            val beginBody = body(racingSrc, "internal fun beginActiveRaceAttempt(", "internal fun persistActiveRaceAttemptProgress()")
+            assertTrue(beginBody.contains("attemptState.bRunningGoalRace = runningGoalRace"))
+            val standaloneBody = body(racingSrc, "fun handleStandaloneRace(): Boolean {", "private fun handleSelectedRace(): Boolean {")
+            assertTrue(standaloneBody.contains("restoreActiveRaceAttemptIfPresent(preserveOnNextStandalone = true)"))
+            assertTrue(tryAgainBody.contains("racing.restoreActiveRaceAttemptIfPresent(preserveOnNextStandalone = false)"))
         }
 
         @Test

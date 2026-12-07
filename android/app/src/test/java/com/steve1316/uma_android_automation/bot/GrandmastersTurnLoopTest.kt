@@ -603,7 +603,7 @@ class GrandmastersTurnLoopTest {
             val resetIdx = runSpecial.indexOf("racing.resetForSpecialRace(preserveRetries = preserveRetries)")
             val tapIdx = runSpecial.indexOf("tapMapped(GrandmastersGeometry.SPECIAL_RACE_BUTTON_X")
             assertTrue(resetIdx in 0 until tapIdx, "runSpecialRace must reset Racing state before tapping the special race button")
-            assertTrue(runSpecial.contains("val preserveRetries = inSpecialRace && restoredSpecialRaceRetries > 0"))
+            assertTrue(runSpecial.contains("val preserveRetries = inSpecialRace && (restoredSpecialRaceRetries > 0 || racing.retriesThisRace > 0 || racing.bAlarmClockPolicySkippedThisRace)"))
             assertTrue(runSpecial.contains("racing.beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = false, grade = null)"))
         }
 
@@ -1423,13 +1423,14 @@ class GrandmastersTurnLoopTest {
                     bRetryingLostGoalRace = true,
                     pendingRaceLine = "stale",
                 )
-            // Resumed special race clears stale grade/fans/goal flags while keeping retriesThisRace.
+            // Resumed special race clears stale grade/fans/goal flags while keeping retriesThisRace
+            // and bAlarmClockPolicySkippedThisRace so a declined purchase does not re-open on restart.
             Racing.resetStateForSpecialRace(state, preserveRetries = true)
             assertEquals(1, state.retriesThisRace, "resumed special race must keep retriesThisRace so maxRetriesPerRace is not exceeded")
             assertNull(state.lastRaceGrade)
             assertEquals(0, state.lastRaceFans)
             assertFalse(state.bRunningGoalRace)
-            assertFalse(state.bAlarmClockPolicySkippedThisRace)
+            assertTrue(state.bAlarmClockPolicySkippedThisRace, "resumed special race must preserve alarmClockSkipped across paddock resume")
 
             // With maxRetriesPerRace = 1 and retriesThisRace preserved at 1, Try Again must decline.
             val decision =
@@ -1445,9 +1446,10 @@ class GrandmastersTurnLoopTest {
                 )
             assertEquals(GrandmastersTryAgainAction.CANCEL_AND_CONTINUE, decision)
 
-            // Fresh special race resets retriesThisRace to 0.
+            // Fresh special race resets retriesThisRace and alarmClockSkipped.
             Racing.resetStateForSpecialRace(state, preserveRetries = false)
             assertEquals(0, state.retriesThisRace)
+            assertFalse(state.bAlarmClockPolicySkippedThisRace)
 
             // Wiring: Grandmasters.handleStandaloneRace passes preserveRetries = true and runRaceWithRetries honors it.
             val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText().replace("\r\n", "\n")

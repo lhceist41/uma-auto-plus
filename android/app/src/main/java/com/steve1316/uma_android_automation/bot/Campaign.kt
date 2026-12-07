@@ -787,13 +787,7 @@ abstract class Campaign(game: Game) : Task(game) {
 
     /** Clears live and persisted active race-attempt state when [Game.start] launches a fresh career after init. */
     internal fun resetActiveRaceAttemptForFreshCareer() {
-        racing.attemptState.bRunningGoalRace = false
-        racing.attemptState.bRunningFinaleRace = false
-        racing.attemptState.bRetryingLostGoalRace = false
-        racing.attemptState.bAlarmClockPolicySkippedThisRace = false
-        racing.attemptState.retriesThisRace = 0
-        racing.attemptState.hasActiveRaceContext = false
-        runCatching { Racing.resetActiveRaceAttempt(game.myContext) }
+        racing.clearActiveRaceAttempt()
     }
 
     /**
@@ -2031,8 +2025,9 @@ abstract class Campaign(game: Game) : Task(game) {
     /** Scenario hook for custom Try Again behavior (e.g., non-fatal scenario races). Return null to use shared handling. */
     open fun handleScenarioTryAgain(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult? = null
 
-    private fun handleTryAgainDialog(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult =
-        dispatchTryAgainWithScenarioHook(handleScenarioTryAgain(dialog, args)) {
+    private fun handleTryAgainDialog(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult {
+        racing.restoreActiveRaceAttemptIfPresent(preserveOnNextStandalone = false)
+        return dispatchTryAgainWithScenarioHook(handleScenarioTryAgain(dialog, args)) {
             if (Racing.shouldFailClosedOnUncoveredTryAgain(racing.hasActiveRaceContext, racing.bRunningGoalRace)) {
                 MessageLog.i(
                     TAG,
@@ -2045,6 +2040,7 @@ abstract class Campaign(game: Game) : Task(game) {
                 handleStandardTryAgainDialog(dialog, args)
             }
         }
+    }
 
     private fun handleStandardTryAgainDialog(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult {
         // All branches need a slight delay to allow the dialog to close since the runRaceWithRetries() loop handles dialogs at the start of each iteration.

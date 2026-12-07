@@ -615,6 +615,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         grade: RaceGrade? = lastRaceGrade,
     ) {
         attemptState.hasActiveRaceContext = true
+        attemptState.bRunningGoalRace = runningGoalRace
         attemptState.bRunningFinaleRace = finaleSeason
         val record =
             ActiveRaceAttemptRecord(
@@ -654,22 +655,27 @@ class Racing(private val game: Game, private val campaign: Campaign) {
     }
 
     /** Applies a matching persisted race attempt on resume (covering both open Try Again and paddock resumes). */
-    internal fun applyRestoredActiveRaceAttempt(record: ActiveRaceAttemptRecord) {
-        attemptState.retriesThisRace = maxOf(attemptState.retriesThisRace, record.retriesThisRace.coerceAtLeast(0))
-        attemptState.bAlarmClockPolicySkippedThisRace = attemptState.bAlarmClockPolicySkippedThisRace || record.alarmClockSkipped
-        attemptState.bRunningGoalRace = attemptState.bRunningGoalRace || record.runningGoalRace
-        attemptState.bRunningFinaleRace = attemptState.bRunningFinaleRace || record.finaleSeason
-        if (attemptState.lastRaceGrade == null && record.raceGrade != null) {
-            attemptState.lastRaceGrade = record.raceGrade
+    internal fun applyRestoredActiveRaceAttempt(
+        record: ActiveRaceAttemptRecord,
+        preserveOnNextStandalone: Boolean = true,
+    ) {
+        applyRestoredActiveRaceAttemptToState(attemptState, record)
+        if (preserveOnNextStandalone) {
+            preserveRetriesOnNextStandaloneRun = true
         }
-        attemptState.hasActiveRaceContext = true
-        preserveRetriesOnNextStandaloneRun = true
+    }
+
+    /** Re-applies any matching persisted or in-memory race attempt (covers same-process reopen onto paddock or Try Again). */
+    internal fun restoreActiveRaceAttemptIfPresent(preserveOnNextStandalone: Boolean = true): ActiveRaceAttemptRecord? {
+        val restored = runCatching { restoreActiveRaceAttempt(game.myContext, game.scenario, currentRaceAttemptTraineeToken()) }.getOrNull() ?: return null
+        applyRestoredActiveRaceAttempt(restored, preserveOnNextStandalone = preserveOnNextStandalone)
+        return restored
     }
 
     /** Clears active race attempt state once results finish, a main screen is reached, or a fresh career launches. */
     internal fun clearActiveRaceAttempt() {
-        attemptState.hasActiveRaceContext = false
-        attemptState.bRunningFinaleRace = false
+        clearActiveRaceAttemptState(attemptState)
+        preserveRetriesOnNextStandaloneRun = false
         runCatching { resetActiveRaceAttempt(game.myContext) }
     }
 
@@ -1195,11 +1201,34 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             return matchingActiveRaceAttemptRecord(activeRaceAttemptInMemory, raw, scenario, currentTrainee, nowMs)
         }
 
+        internal fun applyRestoredActiveRaceAttemptToState(
+            state: RaceAttemptState,
+            record: ActiveRaceAttemptRecord,
+        ) {
+            state.retriesThisRace = maxOf(state.retriesThisRace, record.retriesThisRace.coerceAtLeast(0))
+            state.bAlarmClockPolicySkippedThisRace = state.bAlarmClockPolicySkippedThisRace || record.alarmClockSkipped
+            state.bRunningGoalRace = state.bRunningGoalRace || record.runningGoalRace
+            state.bRunningFinaleRace = state.bRunningFinaleRace || record.finaleSeason
+            if (state.lastRaceGrade == null && record.raceGrade != null) {
+                state.lastRaceGrade = record.raceGrade
+            }
+            state.hasActiveRaceContext = true
+        }
+
+        internal fun clearActiveRaceAttemptState(state: RaceAttemptState) {
+            state.hasActiveRaceContext = false
+            state.bRunningGoalRace = false
+            state.bRunningFinaleRace = false
+            state.bRetryingLostGoalRace = false
+            state.bAlarmClockPolicySkippedThisRace = false
+            state.retriesThisRace = 0
+        }
+
         internal fun resetStateForSpecialRace(state: RaceAttemptState, preserveRetries: Boolean = false) {
             state.lastRaceGrade = null
             state.lastRaceFans = 0
-            state.bAlarmClockPolicySkippedThisRace = false
             if (!preserveRetries) {
+                state.bAlarmClockPolicySkippedThisRace = false
                 state.retriesThisRace = 0
                 state.hasActiveRaceContext = false
             }
@@ -4581,6 +4610,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             bAlarmClockPolicySkippedThisRace = false
             retriesThisRace = 0
             bRetryingLostGoalRace = false
+            bRunningGoalRace = false
+            bRunningFinaleRace = false
+            preserveRetriesOnNextStandaloneRun = false
             pendingRaceLine = null
         }
         MessageLog.v(TAG, "\n********************")
@@ -4669,6 +4701,11 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         MessageLog.v(TAG, "\n********************")
         MessageLog.v(TAG, "[RACE] Starting Standalone Racing process...")
         logPlainRace(null, null, 0, PLAIN_OPEN_RACE_REASON)
+
+        // Restore any matching active race attempt before entering the loop so a same-process
+        // stall restart keeps per-race retries and goal/finale identity, while an unknown manual
+        // paddock handoff leaves hasActiveRaceContext false and still fails closed on Try Again.
+        restoreActiveRaceAttemptIfPresent(preserveOnNextStandalone = true)
 
         // Skip the race if possible, otherwise run it manually.
         val raceCompleted = runRaceWithRetries()

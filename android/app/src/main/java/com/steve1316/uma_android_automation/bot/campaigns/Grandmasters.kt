@@ -426,8 +426,8 @@ class Grandmasters(game: Game) : Campaign(game) {
         runSpecialRacePreChecks()
         // Clear stale grade, fans, goal-race, and retry-declined flags from the prior race so a lost
         // GR/WBC/SWBC never inherits G1/goal status and buys an Alarm Clock with Carats against policy.
-        // Preserve a restored special-race retry count if re-entering an already-retried special race.
-        val preserveRetries = inSpecialRace && restoredSpecialRaceRetries > 0
+        // Preserve restored special-race retries or a declined-purchase flag if re-entering an already-started special race.
+        val preserveRetries = inSpecialRace && (restoredSpecialRaceRetries > 0 || racing.retriesThisRace > 0 || racing.bAlarmClockPolicySkippedThisRace)
         if (preserveRetries) {
             racing.retriesThisRace = maxOf(racing.retriesThisRace, restoredSpecialRaceRetries)
         } else {
