@@ -59,9 +59,9 @@ class DailyExtrasAfterCareerTest {
         val finalize = start.indexOf("if (postCareerAction == PostCareerAction.FINALIZE_TO_HOME) {")
         val branch = block(start, finalize, 20)
         assertTrue(branch.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true)"))
-        val success = branch.indexOf("if (finalizeResult.success) {")
+        val success = branch.indexOf("if (finalFinalizeReachedHome(finalizeResult.success, finalizeResult.lastDetectedState)) {")
         val failure = branch.indexOf("} else if (enableRunQueue && finalizeResult.reasonKey == \"CAREER_NOT_FINISHED\")")
-        val clearCall = branch.indexOf("if (shouldClearQueueStateAfterFinalFinalize(enableRunQueue, finalizeResult.success)) clearQueueState(context)")
+        val clearCall = branch.indexOf("if (shouldClearQueueStateAfterFinalFinalize(enableRunQueue, finalizeResult.success, finalizeResult.lastDetectedState)) clearQueueState(context)")
         val call = branch.indexOf("runDailyExtrasAfterCareer()")
         assertTrue(branch.indexOf("the game is parked on the home screen") in success until call)
         assertTrue(clearCall in success until call, "final-run finalize success must clear queue state before runDailyExtrasAfterCareer() closes the kill window")
@@ -70,11 +70,16 @@ class DailyExtrasAfterCareerTest {
     }
 
     @Test
-    fun `final-run finalize success clears saved queue state before daily extras so a kill there cannot resume a finished queue`() {
-        assertTrue(StartModule.shouldClearQueueStateAfterFinalFinalize(enableRunQueue = true, finalizeSucceeded = true))
-        assertFalse(StartModule.shouldClearQueueStateAfterFinalFinalize(enableRunQueue = true, finalizeSucceeded = false))
-        assertFalse(StartModule.shouldClearQueueStateAfterFinalFinalize(enableRunQueue = false, finalizeSucceeded = true))
-        assertFalse(StartModule.shouldClearQueueStateAfterFinalFinalize(enableRunQueue = false, finalizeSucceeded = false))
+    fun `final-run finalize success clears saved queue state only when parked on HOME_SCREEN`() {
+        assertTrue(StartModule.finalFinalizeReachedHome(finalizeSucceeded = true, lastDetectedState = "HOME_SCREEN"))
+        assertFalse(StartModule.finalFinalizeReachedHome(finalizeSucceeded = true, lastDetectedState = "ACTIVE_TRAINING_MENU"))
+        assertFalse(StartModule.finalFinalizeReachedHome(finalizeSucceeded = false, lastDetectedState = "HOME_SCREEN"))
+
+        assertTrue(StartModule.shouldClearQueueStateAfterFinalFinalize(enableRunQueue = true, finalizeSucceeded = true, lastDetectedState = "HOME_SCREEN"))
+        assertFalse(StartModule.shouldClearQueueStateAfterFinalFinalize(enableRunQueue = true, finalizeSucceeded = true, lastDetectedState = "ACTIVE_TRAINING_MENU"))
+        assertFalse(StartModule.shouldClearQueueStateAfterFinalFinalize(enableRunQueue = true, finalizeSucceeded = false, lastDetectedState = "HOME_SCREEN"))
+        assertFalse(StartModule.shouldClearQueueStateAfterFinalFinalize(enableRunQueue = false, finalizeSucceeded = true, lastDetectedState = "HOME_SCREEN"))
+        assertFalse(StartModule.shouldClearQueueStateAfterFinalFinalize(enableRunQueue = false, finalizeSucceeded = false, lastDetectedState = "HOME_SCREEN"))
 
         // Without clearing on finalize success, PHASE_CAREER(totalRuns) left on disk during runDailyExtrasAfterCareer()
         // would resume run totalRuns again (startFromRun == totalRuns, priorCompletedRuns == totalRuns - 1).

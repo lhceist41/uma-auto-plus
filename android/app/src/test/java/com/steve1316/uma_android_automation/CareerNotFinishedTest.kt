@@ -74,7 +74,7 @@ class CareerNotFinishedTest {
         fun `the checks read this flag, set only at the launch latch and reset per navigation`() {
             val navigator = source("$main/CareerLaunchNavigator.kt")
             assertFalse(navigator.contains("careerStillInSlotAfterFinish(followsFinishedCareer, careerLaunchInitiated)"), "the latch alone fires on the relaunch intro")
-            assertEquals(2, Regex(Regex.escape("careerStillInSlotAfterFinish(followsFinishedCareer, newCareerLaunched)")).findAll(navigator).count())
+            assertEquals(3, Regex(Regex.escape("careerStillInSlotAfterFinish(followsFinishedCareer, newCareerLaunched)")).findAll(navigator).count())
             val latchHelper = navigator.indexOf("internal fun applyLaunchStateLatch(")
             assertTrue(latchHelper >= 0, "applyLaunchStateLatch helper exists")
             assertTrue(
@@ -118,6 +118,17 @@ class CareerNotFinishedTest {
                 ),
                 "finalize and the launch after a finished career; a misc task's slot is the player's",
             )
+        }
+
+        @Test
+        fun `ACTIVE_TRAINING_MENU after a finished career or in finalizeToHome mode stops with CAREER_NOT_FINISHED instead of Success`() {
+            val branch = navigator.substring(navigator.indexOf("LaunchScreenState.ACTIVE_TRAINING_MENU ->"), navigator.indexOf("LaunchScreenState.CONTINUE_CAREER_DIALOG -> handleContinueCareerDialog()"))
+            val check = branch.indexOf("if (careerStillInSlotAfterFinish(followsFinishedCareer, newCareerLaunched) { true }) {")
+            val finalizeGuard = branch.indexOf("} else if (finalizeToHomeMode) {")
+            val success = branch.indexOf("TransitionResult.Success")
+            assertTrue(check in 0 until finalizeGuard, "ACTIVE_TRAINING_MENU must check careerStillInSlotAfterFinish before finalizeToHomeMode")
+            assertTrue(finalizeGuard in 0 until success, "ACTIVE_TRAINING_MENU must refuse finalizeToHomeMode before TransitionResult.Success")
+            assertEquals(2, Regex("careerNotFinished\\(").findAll(branch.substring(0, success)).count(), "both finished-career and finalize-to-Home guards must stop with CAREER_NOT_FINISHED")
         }
 
         @Test

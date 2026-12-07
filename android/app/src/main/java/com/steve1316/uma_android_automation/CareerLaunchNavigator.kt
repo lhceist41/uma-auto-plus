@@ -2671,10 +2671,15 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
      */
     private fun handleState(state: LaunchScreenState, reuseLastLaunchSetup: Boolean, autoFillSupports: Boolean = false): TransitionResult {
         return when (state) {
-            LaunchScreenState.ACTIVE_TRAINING_MENU -> {
-                MessageLog.i(TAG, "[NAV] Reached active training menu. Navigation complete!")
-                TransitionResult.Success
-            }
+            LaunchScreenState.ACTIVE_TRAINING_MENU ->
+                if (careerStillInSlotAfterFinish(followsFinishedCareer, newCareerLaunched) { true }) {
+                    careerNotFinished("ACTIVE_TRAINING_MENU -> (the career is still in progress)")
+                } else if (finalizeToHomeMode) {
+                    careerNotFinished("ACTIVE_TRAINING_MENU -> HOME_SCREEN (finalize-to-Home saw an active career)")
+                } else {
+                    MessageLog.i(TAG, "[NAV] Reached active training menu. Navigation complete!")
+                    TransitionResult.Success
+                }
 
             LaunchScreenState.CONTINUE_CAREER_DIALOG -> handleContinueCareerDialog()
             LaunchScreenState.CAREER_SUMMARY -> handleCareerSummary()
