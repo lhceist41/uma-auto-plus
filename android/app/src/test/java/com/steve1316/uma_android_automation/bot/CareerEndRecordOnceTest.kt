@@ -194,8 +194,8 @@ class CareerEndRecordOnceTest {
             assertEquals(1, creditedRun1.creditedRun)
 
             // Resumed run 2 on career credited to run 1: duplicate fires regardless of saved phase
-            // or cold-start Continue Career / Resume (covers PHASE_LAUNCHING, W26-1, loop-top kill,
-            // mid-resolver Stop, and UNSPENT_SKILL_POINTS).
+            // or cold-start Continue Career / Resume (covers PHASE_LAUNCHING, stale-phase resume,
+            // loop-top kill, mid-resolver Stop, and UNSPENT_SKILL_POINTS).
             val creditedForRun2 = careerEndKeyAlreadyCredited(creditedRun1, currentRun = 2, resumedQueue = true)
             assertTrue(creditedForRun2, "career credited to run 1 must be flagged as already credited for run 2")
             assertTrue(

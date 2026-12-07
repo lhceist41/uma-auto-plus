@@ -13,19 +13,20 @@ import java.io.File
  * `creditedRun = 0` before the loop keeps that career credited even if run 1's resolver is killed
  * or stopped after saving `PHASE_CAREER(1)`.
  */
-class V412CrossSessionCreditTest {
+class CrossSessionCareerEndCreditTest {
     private val now = 1_800_000_000_000L
-    private val x = CareerEndKey("King_Halo", "URA Finale", fans = 180_000, atMs = now - 5 * 60 * 1000L)
+    private val finishedCareer = CareerEndKey("King_Halo", "URA Finale", fans = 180_000, atMs = now - 5 * 60 * 1000L)
 
-    // Queue A (3 runs) credited X to its run 3; its last-run finalize failed (not CAREER_NOT_FINISHED), so
-    // A ended with X still on its end screen and clearQueueState left the careerEndKey row untouched.
-    private val xCreditedByQueueARun3 = parseCareerEndKey(careerEndKeyValue(markCareerEndKeyCredited(x, creditedRun = 3)!!))
+    // Queue A (3 runs) credited the career to its run 3; its last-run finalize failed (not
+    // CAREER_NOT_FINISHED), so A ended with the career still on its end screen and clearQueueState
+    // left the careerEndKey row untouched.
+    private val creditedByPriorQueueRun3 = parseCareerEndKey(careerEndKeyValue(markCareerEndKeyCredited(finishedCareer, creditedRun = 3)!!))
 
     @Test
-    fun `R1 fresh queue B on X, killed in the resolver after the loop top saved CAREER(1), must still see X as credited`() {
+    fun `fresh queue killed after loop top saves career phase still treats prior credited career as credited`() {
         // Fresh non-resumed queue B rebases any credited key from a prior session to creditedRun = 0 before the loop.
         val keyAtFreshQueueBStart =
-            parseCareerEndKey(careerEndKeyValue(rebaseCreditedKeyForFreshSession(xCreditedByQueueARun3, resumedQueue = false)!!))
+            parseCareerEndKey(careerEndKeyValue(rebaseCreditedKeyForFreshSession(creditedByPriorQueueRun3, resumedQueue = false)!!))
         assertEquals(0, keyAtFreshQueueBStart?.creditedRun)
 
         // Start of fresh queue B: duplicate detected (non-resumed).
@@ -39,40 +40,40 @@ class V412CrossSessionCreditTest {
         val credited = careerEndKeyAlreadyCredited(keyAtFreshQueueBStart, currentRun = plan.startFromRun, resumedQueue = true)
         assertTrue(
             StartModule.isDuplicateCareerEndCredit(TaskResultCode.TASK_RESULT_COMPLETE, 0L, 1L, recorded, credited),
-            "resumed queue B credits queue A's X to its run 1: X counted twice, one career fewer played",
+            "resumed queue B must still treat queue A's credited career as already credited instead of counting it again",
         )
     }
 
     @Test
-    fun `R2 bot stop in the resolver keeps CAREER(1) for fresh queue B, so the next Start is the same resumed case`() {
+    fun `bot stop in duplicate resolver keeps career phase so next start still treats prior career as credited`() {
         val keyAtFreshQueueBStart =
-            parseCareerEndKey(careerEndKeyValue(rebaseCreditedKeyForFreshSession(xCreditedByQueueARun3, resumedQueue = false)!!))
+            parseCareerEndKey(careerEndKeyValue(rebaseCreditedKeyForFreshSession(creditedByPriorQueueRun3, resumedQueue = false)!!))
         val botStop = StartModule.duplicateCareerEndInterruptResult(stopRequested = true, skipRequested = false, botStopReason = "bot reason")!!
         assertEquals(TaskResultCode.TASK_RESULT_MANUALLY_STOPPED, botStop.code)
         assertFalse(StartModule.stopEndedRunLaunch(botStop, careerInFlight = false), "bot stop does not restore PHASE_LAUNCHING")
         assertTrue(StartModule.keepsResumeRecordAfterStop(queueStopRequested = true, botStopReason = "bot reason", lastCareerFinished = false, stopLeftCareer = true))
         val credited = careerEndKeyAlreadyCredited(keyAtFreshQueueBStart, currentRun = 1, resumedQueue = true)
-        assertTrue(credited, "same root as R1")
+        assertTrue(credited, "resumed run 1 must still treat the prior session's credited career as already credited")
     }
 
     @Test
-    fun `R3 control - same-queue kill between COMPLETE mark and PHASE_LAUNCHING still counts once`() {
-        val y = rebaseCreditedKeyForFreshSession(markCareerEndKeyCredited(x, creditedRun = 2), resumedQueue = true)
-        assertEquals(2, y?.creditedRun, "resumed queue must preserve its own creditedRun")
+    fun `same-queue kill between complete credit mark and launching phase still credits career once`() {
+        val sameQueueKey = rebaseCreditedKeyForFreshSession(markCareerEndKeyCredited(finishedCareer, creditedRun = 2), resumedQueue = true)
+        assertEquals(2, sameQueueKey?.creditedRun, "resumed queue must preserve its own creditedRun")
         val plan = StartModule.resumePlanFor(StartModule.PHASE_CAREER, 2, 1)
         assertEquals(1, plan.priorCompletedRuns)
-        assertFalse(careerEndKeyAlreadyCredited(y, currentRun = 2, resumedQueue = true))
+        assertFalse(careerEndKeyAlreadyCredited(sameQueueKey, currentRun = 2, resumedQueue = true))
     }
 
     @Test
-    fun `R4 control - player stop in the resolver of run 1 clears the record`() {
+    fun `player stop in duplicate resolver of run 1 clears the resume record`() {
         val playerStop = StartModule.duplicateCareerEndInterruptResult(stopRequested = true, skipRequested = false, botStopReason = null)!!
         assertTrue(playerStop is TaskResult.Error)
         assertTrue(StartModule.stopEndedRunLaunch(playerStop, careerInFlight = false))
     }
 
     @Test
-    fun `R5 old 4-field key parses uncredited and a garbage creditedRun fails closed`() {
+    fun `legacy 4-field key parses uncredited and malformed creditedRun fails closed`() {
         val legacy = parseCareerEndKey("""{"trainee":"King_Halo","scenario":"URA Finale","fans":180000,"atMs":$now}""")!!
         assertFalse(legacy.credited)
         val garbage = parseCareerEndKey("""{"trainee":"King_Halo","scenario":"URA Finale","fans":180000,"atMs":$now,"credited":true,"creditedRun":"x"}""")!!
@@ -81,19 +82,22 @@ class V412CrossSessionCreditTest {
 
     @Test
     fun `fresh session rebase leaves uncredited or revoked keys uncredited and is wired before the queue loop`() {
-        val revoked = clearCareerEndKeyCredit(xCreditedByQueueARun3)
+        val revoked = clearCareerEndKeyCredit(creditedByPriorQueueRun3)
         assertEquals(revoked, rebaseCreditedKeyForFreshSession(revoked, resumedQueue = false))
         assertFalse(careerEndKeyAlreadyCredited(revoked, currentRun = 1, resumedQueue = false))
         assertFalse(careerEndKeyAlreadyCredited(revoked, currentRun = 1, resumedQueue = true))
 
         val startModule = source("StartModule.kt")
+        val onStart = startModule.substringAfter("fun onStartEvent(event: StartEvent)")
+        val beforeLoop = onStart.substringBefore("for (i in startFromRun..totalRuns)")
         val rebaseCall =
             "if (enableRunQueue && !resumedQueue) {\n" +
                 "                    rebasePersistedCareerEndCreditForFreshSession(context, resumedQueue = false)\n" +
                 "                }"
-        val rebaseIdx = startModule.indexOf(rebaseCall)
-        val loopIdx = startModule.indexOf("for (i in startFromRun..totalRuns)")
-        assertTrue(rebaseIdx in 0 until loopIdx, "fresh non-resumed queue must rebase persisted credited key before the queue loop")
+        assertTrue(
+            beforeLoop.contains(rebaseCall),
+            "fresh non-resumed queue must call rebasePersistedCareerEndCreditForFreshSession before the queue loop",
+        )
     }
 
     @Test
@@ -128,16 +132,31 @@ class V412CrossSessionCreditTest {
         assertFalse(unpromotedCareer.credited)
 
         // A modern key whose credit was explicitly cleared ("credited": false) is NOT legacy and must never be promoted.
-        val modernRevoked = parseCareerEndKey(careerEndKeyValue(clearCareerEndKeyCredit(xCreditedByQueueARun3)!!))!!
+        val modernRevoked = parseCareerEndKey(careerEndKeyValue(clearCareerEndKeyCredit(creditedByPriorQueueRun3)!!))!!
         assertFalse(modernRevoked.legacyUnversioned)
         assertFalse(modernRevoked.credited)
         val afterMigrate = migrateLegacyCareerEndKeyForLaunchingResume(modernRevoked, savedPhaseWasLaunching = true, savedCurrentRun = 1)!!
         assertFalse(afterMigrate.credited, "explicitly revoked modern key must never be re-promoted")
 
         val startModule = source("StartModule.kt")
-        val migrateIdx = startModule.indexOf("migratePersistedLegacyCareerEndKeyForLaunchingResume(")
-        val loopIdx = startModule.indexOf("for (i in startFromRun..totalRuns)")
-        assertTrue(migrateIdx in 0 until loopIdx, "legacy PHASE_LAUNCHING upgrade migration must run before the queue loop")
+        val onStart = startModule.substringAfter("fun onStartEvent(event: StartEvent)")
+        val beforeLoop = onStart.substringBefore("for (i in startFromRun..totalRuns)")
+        assertTrue(
+            beforeLoop.contains("if (saved.phase == PHASE_LAUNCHING) resumedFromLaunchingRun = saved.currentRun"),
+            "resuming a PHASE_LAUNCHING record must capture resumedFromLaunchingRun before the loop",
+        )
+        val expectedCall =
+            "else if (enableRunQueue && resumedFromLaunchingRun != null) {\n" +
+                "                    migratePersistedLegacyCareerEndKeyForLaunchingResume(\n" +
+                "                        context,\n" +
+                "                        savedPhaseWasLaunching = true,\n" +
+                "                        savedCurrentRun = resumedFromLaunchingRun!!,\n" +
+                "                    )\n" +
+                "                }"
+        assertTrue(
+            beforeLoop.contains(expectedCall),
+            "resuming PHASE_LAUNCHING must call migratePersistedLegacyCareerEndKeyForLaunchingResume before the queue loop",
+        )
     }
 
     private fun source(relative: String): String {

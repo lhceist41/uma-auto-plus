@@ -501,7 +501,7 @@ class GameDateTest {
             assertEquals("Grandmasters", gmFallback.scenario)
             assertFalse(gmFallback.lastUpdateDayExact)
 
-            // Pin fromDateString's finale call site so dropping `, scenario` (mutant K4a) fails immediately.
+            // Pin fromDateString's finale call site so dropping scenario forwarding fails immediately.
             val gameDateSrc = source("android/app/src/main/java/com/steve1316/uma_android_automation/types/GameDate.kt")
             val fromDateStringBody = gameDateSrc.substringAfter("fun fromDateString(").substringBefore("internal fun parsePreDebutDate(")
             val finaleBranch = fromDateStringBody.substringAfter("if (isFinaleString(dayString, scenario)) {").substringBefore("return parseYearPhaseMonth(")
