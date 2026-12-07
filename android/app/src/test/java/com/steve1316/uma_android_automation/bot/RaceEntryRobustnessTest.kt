@@ -543,6 +543,25 @@ class RaceEntryRobustnessTest {
             assertFalse(resultsTracker.shouldRestartNow(40_000L), "strict 30s restart must never fire after recognized results UI")
             assertFalse(resultsTracker.shouldRestartOnBudgetExpiry(215_000L), "budget-expiry restart must never fire after recognized results UI")
 
+            // Once the loop has entered the 210s..270s poll extension, a late post-race signal (laurel,
+            // ButtonNextRaceEnd, letterbox, or 2nd Skip at 215s) disables the venue restart immediately
+            // while keeping the already-granted 270s deadline so the next iteration still reads ButtonNext.
+            val lateFinishTracker = Racing.SkipLockedRaceStallTracker()
+            lateFinishTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            lateFinishTracker.onSkipLockedDetected(nowMs = 1_000L)
+            lateFinishTracker.onSkipPressed(nowMs = 2_000L)
+            assertEquals(270_000L, lateFinishTracker.raceBudgetDeadlineMs(210_000L, elapsedMs = 215_000L))
+            lateFinishTracker.onResultsScreenSeen()
+            assertFalse(lateFinishTracker.isEligibleForVenueExpiryRestart())
+            assertEquals(
+                270_000L,
+                lateFinishTracker.raceBudgetDeadlineMs(210_000L, elapsedMs = 216_500L),
+                "deadline must not snap back to 210s after entering the poll extension",
+            )
+            assertEquals(420_000L, lateFinishTracker.raceBudgetDeadlineMs(420_000L, elapsedMs = 216_500L), "higher retry budget still scales up")
+            lateFinishTracker.onRaceStart(nowMs = 300_000L, restartAlreadyUsedForRace = false)
+            assertEquals(210_000L, lateFinishTracker.raceBudgetDeadlineMs(210_000L, elapsedMs = 5_000L), "new race resets latched poll deadline")
+
             val unlockedRace = Racing.SkipLockedRaceStallTracker()
             unlockedRace.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
             unlockedRace.onSkipPressed(nowMs = 2_000L)
@@ -600,7 +619,7 @@ class RaceEntryRobustnessTest {
             //      all execute BEFORE shouldRestartOnBudgetExpiry.
             //    - Both the 30s restart branch and the 210s expiry branch persist STALL_RESTART_STATE_KEY and call reopenGame(attempt = 2).
             val loop = methodBody("fun runRaceWithRetries(", "private fun tapRaceDayButton(")
-            val topDeadline = loop.substringAfter("val expiryDeadlineMs = stallTracker.raceBudgetDeadlineMs(budgetMs)").substringBefore("if (campaign.tryHandleAllDialogs(")
+            val topDeadline = loop.substringAfter("val expiryDeadlineMs = stallTracker.raceBudgetDeadlineMs(budgetMs, budgetNowMs - raceStartMs)").substringBefore("if (campaign.tryHandleAllDialogs(")
             assertFalse(topDeadline.contains("shouldRestartOnBudgetExpiry"), "top-of-loop budget check must not restart on cached stillness before dialogs/capture")
             assertFalse(topDeadline.contains("reopenGame("), "top-of-loop budget check must exit cleanly, never restart on stale state")
 

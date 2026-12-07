@@ -412,6 +412,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         private var venueStaticReference: IntArray? = null
         private var venueStaticSinceMs: Long = 0L
         private var venueStaticCaptures: Int = 0
+        private var grantedPollDeadlineMs: Long = 0L
 
         fun onRaceStart(nowMs: Long, restartAlreadyUsedForRace: Boolean) {
             skipLocked = false
@@ -421,6 +422,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             postRaceSignalSeen = false
             resultsScreenSeen = false
             restartTriggered = restartAlreadyUsedForRace
+            grantedPollDeadlineMs = 0L
             resetStill()
         }
 
@@ -492,12 +494,17 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
         /**
          * Hard exit deadline for [runRaceWithRetries]: extends [budgetMs] by [VENUE_EXPIRY_POLL_WINDOW_MS]
-         * only while the race stays eligible for a static venue-camera expiry restart so drifting clouds
-         * across a fixed reference frame can settle into a confirmed 8 s static window without weakening
-         * the frame rule.
+         * while the race is eligible for a static venue-camera expiry restart, and once [elapsedMs] enters
+         * that extension latches the granted deadline so a late post-race signal (laurel, Next, or second
+         * Skip at 215 s) never snaps the deadline backward and aborts before `ButtonNext` is read.
          */
-        fun raceBudgetDeadlineMs(budgetMs: Long): Long =
-            if (isEligibleForVenueExpiryRestart()) budgetMs + VENUE_EXPIRY_POLL_WINDOW_MS else budgetMs
+        fun raceBudgetDeadlineMs(budgetMs: Long, elapsedMs: Long = 0L): Long {
+            if (elapsedMs > budgetMs && isEligibleForVenueExpiryRestart()) {
+                grantedPollDeadlineMs = maxOf(grantedPollDeadlineMs, budgetMs + VENUE_EXPIRY_POLL_WINDOW_MS)
+            }
+            val current = if (isEligibleForVenueExpiryRestart()) budgetMs + VENUE_EXPIRY_POLL_WINDOW_MS else budgetMs
+            return maxOf(current, grantedPollDeadlineMs)
+        }
 
         fun recordNoControlFrame(grid: IntArray?, nowMs: Long) {
             if (grid == null) return
@@ -3410,8 +3417,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             // controls, and ButtonNext always run first below, and the post-expiry venue-camera
             // poll runs only after recording the fresh frame in the no-control branch.
             val budgetMs = maxRaceDurationMs * (1 + retriesThisRace)
-            val expiryDeadlineMs = stallTracker.raceBudgetDeadlineMs(budgetMs)
             val budgetNowMs = System.currentTimeMillis()
+            val expiryDeadlineMs = stallTracker.raceBudgetDeadlineMs(budgetMs, budgetNowMs - raceStartMs)
             if (budgetNowMs - raceStartMs > expiryDeadlineMs) {
                 MessageLog.w(TAG, "[WARN] runRaceWithRetries:: Race exceeded the ${expiryDeadlineMs / 1000}s budget without reaching results. Exiting race retry loop...")
                 return false
