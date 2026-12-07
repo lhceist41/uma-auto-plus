@@ -191,6 +191,35 @@ class CareerNotFinishedTest {
             val single = JSONObject().put("kind", "SINGLE_RUN_ENDED").put("queueEnabled", false).put("totalRuns", 1).put("finalizeStopKey", "CAREER_NOT_FINISHED")
             assertEquals("Career not finished", queueReportText(single).title)
         }
+
+        @Test
+        fun `single-run CAREER_NOT_FINISHED revokes completed count and credit and reports finishLost with careerInFlight`() {
+            val ledger =
+                SessionLedger("single-cnf", 1_000L, "9.9.9", 1).apply {
+                    queueEnabled = false
+                    totalRuns = 1
+                    completedRuns = 0
+                    addRun(RunRecord(1, 0L, 0L, "TASK_RESULT_COMPLETE", "Oguri_Cap", "URA Finale", "COMPLETED", 75))
+                    markFinishLost(1)
+                    finalizeStopKey = "CAREER_NOT_FINISHED"
+                }
+            val facts = ledger.facts(stopRequested = false, stopByBot = false, serviceRunning = true, queueStateActive = false)
+            assertTrue(facts.lastRunIncomplete, "a finishLost single run must set lastRunIncomplete so careerInFlight is true")
+            val verdict = classifySessionEnd(facts)
+            assertEquals(SessionEnd.SINGLE_RUN_ENDED, verdict.end)
+            assertTrue(verdict.careerInFlight, "single-run CAREER_NOT_FINISHED must report careerInFlight=true")
+            val reportJson = ledger.report(verdict, 2_000L).toJson()
+            assertEquals(0, reportJson.getInt("completedRuns"))
+            assertTrue(reportJson.getJSONArray("runs").getJSONObject(0).getBoolean("finishLost"))
+            assertEquals("Career not finished", queueReportText(reportJson).title)
+
+            val finalize = start.substring(start.indexOf("val finalizeResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true)"))
+            val singleBranch = finalize.substringAfter("} else if (enableRunQueue && finalizeResult.reasonKey == \"CAREER_NOT_FINISHED\") {").substringAfter("} else {")
+            assertTrue(singleBranch.contains("if (finalizeResult.reasonKey == \"CAREER_NOT_FINISHED\") {"))
+            assertTrue(singleBranch.contains("completedRuns = (completedRuns - 1).coerceAtLeast(0)"))
+            assertTrue(singleBranch.contains("clearPersistedCareerEndCredit(context)"))
+            assertTrue(singleBranch.contains("ledger.markFinishLost(i)"))
+        }
     }
 
     private val main = "android/app/src/main/java/com/steve1316/uma_android_automation"

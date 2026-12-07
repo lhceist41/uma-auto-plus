@@ -566,7 +566,7 @@ internal class SessionLedger(val sessionId: String, val startedAt: Long, val app
             stopByBot = stopByBot,
             serviceRunning = serviceRunning,
             queueStateActive = queueStateActive,
-            lastRunIncomplete = runs.lastOrNull()?.let { it.resultCode != "TASK_RESULT_COMPLETE" } ?: false,
+            lastRunIncomplete = runs.lastOrNull()?.let { it.resultCode != "TASK_RESULT_COMPLETE" || it.finishLost } ?: false,
         )
 
     @Synchronized

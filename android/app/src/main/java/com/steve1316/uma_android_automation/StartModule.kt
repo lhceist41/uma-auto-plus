@@ -3883,6 +3883,16 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             logNavigationFailure(finalizeResult)
                             if (finalizeResult.lastDetectedState != "STOPPED") ledger.finalizeStopKey = finalizeResult.reasonKey
                             if (finalizeResult.lastDetectedState != "STOPPED") ledger.finalizeStopScreen = reportableNavigationScreen(finalizeResult.lastDetectedState).takeIf { it.isNotEmpty() }
+                            if (finalizeResult.reasonKey == "CAREER_NOT_FINISHED") {
+                                lastCareerFinished = false
+                                completedRuns = (completedRuns - 1).coerceAtLeast(0)
+                                ledger.completedRuns = completedRuns
+                                clearPersistedCareerEndCredit(context)
+                                ledger.markFinishLost(i)?.let {
+                                    StatusBoard.runUpdated(it)
+                                    QueueLedger.refreshOpenSession(context, ledger.sessionId, ledger.openJson())
+                                }
+                            }
                             MessageLog.w(TAG, "[QUEUE] Career-end finalize did not reach the home screen; the game stays where it stopped.")
                         }
                     }
