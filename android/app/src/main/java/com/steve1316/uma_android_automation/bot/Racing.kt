@@ -442,6 +442,19 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             resetStill()
         }
 
+        /**
+         * Resets per-attempt playback latches when an accepted Try Again starts a replay inside the
+         * same [runRaceWithRetries] loop, keeping [restartTriggered] intact so the once-per-turn
+         * stall-restart budget is still enforced.
+         */
+        fun onRetryReplay(nowMs: Long) {
+            skipPresses = 0
+            postRaceSignalSeen = false
+            resultsScreenSeen = false
+            grantedPollDeadlineMs = 0L
+            onControlActivity(nowMs)
+        }
+
         fun onOwnUiHold(heldMs: Long) {
             if (heldMs <= 0L) return
             lastControlMs += heldMs
@@ -507,13 +520,19 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
         /**
          * Hard exit deadline for [runRaceWithRetries]: extends [budgetMs] by [VENUE_EXPIRY_POLL_WINDOW_MS]
-         * while the race is eligible for a static venue-camera expiry restart, and once [elapsedMs] enters
-         * that extension latches the granted deadline so a late post-race signal (laurel, Next, or second
-         * Skip at 215 s) never snaps the deadline backward and aborts before `ButtonNext` is read.
+         * while the race is eligible for a static venue-camera expiry restart, and latches that deadline
+         * once [elapsedMs] approaches [budgetMs] (within [DEADLINE_LATCH_MARGIN_MS]) so a pass that starts
+         * at e.g. 209 s and sees a post-race signal or 2nd Skip at 211 s never snaps the deadline backward
+         * to 210 s before `ButtonNext` is read. Recognized post-race results UI near [budgetMs] also
+         * receives a bounded [RESULTS_FINISH_GRACE_MS] finish grace so results cleanup is not cut short.
          */
         fun raceBudgetDeadlineMs(budgetMs: Long, elapsedMs: Long = 0L): Long {
-            if (elapsedMs > budgetMs && isEligibleForVenueExpiryRestart()) {
+            val nearOrPastBudget = elapsedMs + DEADLINE_LATCH_MARGIN_MS >= budgetMs
+            if (nearOrPastBudget && isEligibleForVenueExpiryRestart()) {
                 grantedPollDeadlineMs = maxOf(grantedPollDeadlineMs, budgetMs + VENUE_EXPIRY_POLL_WINDOW_MS)
+            }
+            if (nearOrPastBudget && resultsScreenSeen) {
+                grantedPollDeadlineMs = maxOf(grantedPollDeadlineMs, budgetMs + RESULTS_FINISH_GRACE_MS)
             }
             val current = if (isEligibleForVenueExpiryRestart()) budgetMs + VENUE_EXPIRY_POLL_WINDOW_MS else budgetMs
             return maxOf(current, grantedPollDeadlineMs)
@@ -882,6 +901,12 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
         /** Bounded post-budget polling window so drifting clouds on a hung venue camera settle into a fixed-reference static window. */
         internal const val VENUE_EXPIRY_POLL_WINDOW_MS: Long = 60_000L
+
+        /** Margin before budget expiry where an eligible poll deadline latches across the boundary pass. */
+        internal const val DEADLINE_LATCH_MARGIN_MS: Long = 15_000L
+
+        /** Extra finish grace once recognized post-race results UI appears near the race budget ceiling. */
+        internal const val RESULTS_FINISH_GRACE_MS: Long = 30_000L
 
         /** Same 24-hour freshness window as saved queue state. */
         internal const val STALL_RESTART_MAX_AGE_MS: Long = 24 * 60 * 60 * 1000L
@@ -3500,12 +3525,33 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             val budgetNowMs = System.currentTimeMillis()
             val expiryDeadlineMs = stallTracker.raceBudgetDeadlineMs(budgetMs, budgetNowMs - raceStartMs)
             if (budgetNowMs - raceStartMs > expiryDeadlineMs) {
+                if (ButtonNext.check(game.imageUtils)) {
+                    MessageLog.i(TAG, "[RACE] Reached race results screen right at budget expiry. Exiting race retry loop...")
+                    runCatching { clearStallRestartBudgetAfterCompletedRace(game.myContext, currentQueueRun, game.scenario, currentTurnObserved) }
+                    return true
+                }
                 MessageLog.w(TAG, "[WARN] runRaceWithRetries:: Race exceeded the ${expiryDeadlineMs / 1000}s budget without reaching results. Exiting race retry loop...")
                 return false
             }
 
-            if (campaign.tryHandleAllDialogs(onHandled = { if (it.name == "trophy_won") stallTracker.onResultsScreenSeen() })) {
-                stallTracker.onControlActivity(System.currentTimeMillis())
+            val retriesBeforeDialog = retriesThisRace
+            val raceRetriesBeforeDialog = raceRetries
+            var handledTryAgain = false
+            if (campaign.tryHandleAllDialogs(
+                    onHandled = {
+                        if (it.name == "trophy_won") stallTracker.onResultsScreenSeen()
+                        if (it.name == "try_again") handledTryAgain = true
+                    },
+                )
+            ) {
+                val dialogNowMs = System.currentTimeMillis()
+                if (handledTryAgain &&
+                    (retriesThisRace > retriesBeforeDialog || (raceRetries < raceRetriesBeforeDialog && raceRetries >= 0))
+                ) {
+                    stallTracker.onRetryReplay(dialogNowMs)
+                } else {
+                    stallTracker.onControlActivity(dialogNowMs)
+                }
                 continue
             }
 

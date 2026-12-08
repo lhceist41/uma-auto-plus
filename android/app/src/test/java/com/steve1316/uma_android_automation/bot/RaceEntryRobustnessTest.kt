@@ -562,6 +562,56 @@ class RaceEntryRobustnessTest {
             lateFinishTracker.onRaceStart(nowMs = 300_000L, restartAlreadyUsedForRace = false)
             assertEquals(210_000L, lateFinishTracker.raceBudgetDeadlineMs(210_000L, elapsedMs = 5_000L), "new race resets latched poll deadline")
 
+            // Near-budget boundary pass: an iteration starting at 209.5s that sees TROPHY WON!, 2nd Skip,
+            // or LabelFirstPlace at 211s must NOT snap the next iteration's deadline back to 210s before ButtonNext.
+            val boundaryTracker = Racing.SkipLockedRaceStallTracker()
+            boundaryTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            boundaryTracker.onSkipLockedDetected(nowMs = 1_000L)
+            boundaryTracker.onSkipPressed(nowMs = 2_000L)
+            assertEquals(270_000L, boundaryTracker.raceBudgetDeadlineMs(210_000L, elapsedMs = 209_500L))
+            boundaryTracker.onSkipPressed(nowMs = 210_800L)
+            boundaryTracker.onResultsScreenSeen()
+            assertFalse(boundaryTracker.isEligibleForVenueExpiryRestart())
+            assertEquals(
+                270_000L,
+                boundaryTracker.raceBudgetDeadlineMs(210_000L, elapsedMs = 211_500L),
+                "crossing 210s inside a pass that sees results or 2nd Skip must keep the latched deadline",
+            )
+
+            // Even on a race that already used 2 Skips (never eligible for venue poll), recognized results UI
+            // near 210s grants a bounded 30s finish grace so ButtonNext is not cut off at 210.5s.
+            val resultsGraceTracker = Racing.SkipLockedRaceStallTracker()
+            resultsGraceTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            resultsGraceTracker.onSkipPressed(nowMs = 2_000L)
+            resultsGraceTracker.onSkipPressed(nowMs = 4_000L)
+            resultsGraceTracker.onResultsScreenSeen()
+            assertEquals(
+                240_000L,
+                resultsGraceTracker.raceBudgetDeadlineMs(210_000L, elapsedMs = 210_500L),
+                "recognized results UI near budget must keep a bounded 30s grace window for ButtonNext",
+            )
+
+            // Accepted Try Again replay resets skipPresses, postRaceSignalSeen, resultsScreenSeen, and
+            // grantedPollDeadlineMs while keeping restartTriggered intact (once-per-turn cap).
+            val replayTracker = Racing.SkipLockedRaceStallTracker()
+            replayTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            replayTracker.onSkipLockedDetected(nowMs = 1_000L)
+            replayTracker.onSkipPressed(nowMs = 2_000L)
+            replayTracker.onSkipPressed(nowMs = 60_000L)
+            replayTracker.onResultsScreenSeen()
+            replayTracker.raceBudgetDeadlineMs(210_000L, elapsedMs = 209_500L)
+            replayTracker.onRetryReplay(nowMs = 90_000L)
+            assertEquals(0, replayTracker.skipPresses, "replay must reset skipPresses so intro is not treated as post-Skip")
+            assertFalse(replayTracker.isEligibleForStallProbe(), "replay intro must stay ineligible before its own Skip")
+            assertFalse(replayTracker.postRaceSignalSeen)
+            assertFalse(replayTracker.resultsScreenSeen)
+            assertEquals(210_000L, replayTracker.raceBudgetDeadlineMs(210_000L, elapsedMs = 95_000L))
+            replayTracker.onSkipPressed(nowMs = 95_000L)
+            assertTrue(replayTracker.isEligibleForVenueExpiryRestart(), "replay must re-arm venue recovery after its own intro Skip")
+            replayTracker.markRestartTriggered()
+            replayTracker.onRetryReplay(nowMs = 130_000L)
+            assertTrue(replayTracker.restartTriggered, "replay must keep the once-per-turn stall-restart cap intact")
+
             val unlockedRace = Racing.SkipLockedRaceStallTracker()
             unlockedRace.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
             unlockedRace.onSkipPressed(nowMs = 2_000L)
@@ -693,6 +743,8 @@ class RaceEntryRobustnessTest {
             assertTrue(expiryBlock.contains("game.reopenGame(attempt = 2)"))
 
             assertTrue(loop.contains("if (it.name == \"trophy_won\") stallTracker.onResultsScreenSeen()"), "TROPHY WON! dialog must latch resultsScreenSeen")
+            assertTrue(loop.contains("stallTracker.onRetryReplay(dialogNowMs)"), "accepted Try Again replay must reset per-attempt stall latches")
+            assertTrue(topDeadline.contains("if (ButtonNext.check(game.imageUtils))"), "budget expiry must check ButtonNext once before returning false")
             assertTrue(loop.contains("ButtonNextRaceEnd.check(game.imageUtils, sourceBitmap = bitmap)"))
             assertTrue(loop.contains("LabelFirstPlace.check(game.imageUtils, sourceBitmap = bitmap)"))
             assertTrue(loop.contains("stallTracker.onResultsScreenSeen()"))
