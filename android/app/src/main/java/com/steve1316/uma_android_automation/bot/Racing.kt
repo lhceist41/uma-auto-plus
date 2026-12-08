@@ -645,6 +645,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 finaleSeason = finaleSeason,
                 raceGrade = grade,
                 atMs = System.currentTimeMillis(),
+                retryingLostGoalRace = bRetryingLostGoalRace,
             )
         runCatching { persistActiveRaceAttempt(game.myContext, record) }
     }
@@ -666,6 +667,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 finaleSeason = bRunningFinaleRace || campaign.date.bIsFinaleSeason || (existing?.finaleSeason == true),
                 raceGrade = lastRaceGrade ?: existing?.raceGrade,
                 atMs = nowMs,
+                retryingLostGoalRace = bRetryingLostGoalRace,
             )
         val persisted = runCatching { persistActiveRaceAttempt(game.myContext, record) }.getOrDefault(false)
         if (persisted) {
@@ -1084,6 +1086,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             val finaleSeason: Boolean,
             val raceGrade: RaceGrade?,
             val atMs: Long,
+            val retryingLostGoalRace: Boolean = false,
         )
 
         @Volatile
@@ -1123,27 +1126,36 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 .put("finaleSeason", record.finaleSeason)
                 .put("raceGrade", record.raceGrade?.name ?: org.json.JSONObject.NULL)
                 .put("atMs", record.atMs)
+                .put("retryingLostGoalRace", record.retryingLostGoalRace)
                 .toString()
 
         internal fun parseActiveRaceAttemptRecord(raw: String?, nowMs: Long): ActiveRaceAttemptRecord? {
             if (raw.isNullOrBlank()) return null
             return try {
                 val json = org.json.JSONObject(raw)
+                val scenario = json.getString("scenario").trim()
+                if (scenario.isEmpty()) return null
                 val atMs = json.getLong("atMs")
                 if (nowMs - atMs !in 0..ACTIVE_RACE_ATTEMPT_MAX_AGE_MS) return null
+                val retriesThisRace = json.getInt("retriesThisRace")
+                if (retriesThisRace < 0) return null
+                val alarmClockSkipped = json.getBoolean("alarmClockSkipped")
+                val runningGoalRace = json.getBoolean("runningGoalRace")
+                val finaleSeason = json.getBoolean("finaleSeason")
                 val turn = if (json.has("turn") && !json.isNull("turn")) json.getInt("turn") else null
                 val gradeRaw = if (json.has("raceGrade") && !json.isNull("raceGrade")) json.getString("raceGrade") else null
                 val raceGrade = gradeRaw?.let { name -> RaceGrade.entries.firstOrNull { it.name == name } }
                 ActiveRaceAttemptRecord(
-                    scenario = json.getString("scenario"),
+                    scenario = scenario,
                     trainee = normalizeRaceAttemptTraineeToken(json.optString("trainee", "")),
                     turn = turn,
-                    retriesThisRace = json.optInt("retriesThisRace", 0).coerceAtLeast(0),
-                    alarmClockSkipped = json.optBoolean("alarmClockSkipped", false),
-                    runningGoalRace = json.optBoolean("runningGoalRace", false),
-                    finaleSeason = json.optBoolean("finaleSeason", false),
+                    retriesThisRace = retriesThisRace,
+                    alarmClockSkipped = alarmClockSkipped,
+                    runningGoalRace = runningGoalRace,
+                    finaleSeason = finaleSeason,
                     raceGrade = raceGrade,
                     atMs = atMs,
+                    retryingLostGoalRace = json.optBoolean("retryingLostGoalRace", false),
                 )
             } catch (_: Exception) {
                 null
@@ -1176,6 +1188,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             return when {
                 mem == null -> disk
                 disk == null -> mem
+                mem.turn != null && disk.turn != null && mem.turn != disk.turn ->
+                    if (mem.atMs >= disk.atMs) mem else disk
                 else ->
                     ActiveRaceAttemptRecord(
                         scenario = scenario,
@@ -1187,6 +1201,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         finaleSeason = mem.finaleSeason || disk.finaleSeason,
                         raceGrade = disk.raceGrade ?: mem.raceGrade,
                         atMs = maxOf(mem.atMs, disk.atMs),
+                        retryingLostGoalRace = mem.retryingLostGoalRace || disk.retryingLostGoalRace,
                     )
             }
         }
@@ -1232,11 +1247,20 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             state.bAlarmClockPolicySkippedThisRace = state.bAlarmClockPolicySkippedThisRace || record.alarmClockSkipped
             state.bRunningGoalRace = state.bRunningGoalRace || record.runningGoalRace
             state.bRunningFinaleRace = state.bRunningFinaleRace || record.finaleSeason
+            state.bRetryingLostGoalRace = state.bRetryingLostGoalRace || record.retryingLostGoalRace
             if (state.lastRaceGrade == null && record.raceGrade != null) {
                 state.lastRaceGrade = record.raceGrade
             }
             state.hasActiveRaceContext = true
         }
+
+        /**
+         * Grade eligible for Alarm Clock Carat purchase policy checks: requires active race context
+         * so a stale [RaceAttemptState.lastRaceGrade] retained for post-race completion logs or
+         * training events never authorizes a Carat purchase on an uncovered dialog.
+         */
+        internal fun activeRaceGradeForAlarmClock(state: RaceAttemptState): RaceGrade? =
+            if (state.hasActiveRaceContext || state.bRunningGoalRace) state.lastRaceGrade else null
 
         internal fun clearActiveRaceAttemptState(state: RaceAttemptState) {
             state.hasActiveRaceContext = false

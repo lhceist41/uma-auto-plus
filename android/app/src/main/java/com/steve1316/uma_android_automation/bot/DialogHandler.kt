@@ -354,7 +354,7 @@ open class DialogHandler(val game: Game) {
                 // (e.g., misc tasks where this dialog shouldn't fire anyway).
                 val disableRaceRetries = SettingsHelper.getBooleanSetting("racing", "disableRaceRetries", false)
                 val policy = SettingsHelper.getStringSetting("racing", "alarmClockPolicy", "Never")
-                val grade = (game.task as? Campaign)?.getLastRaceGrade()
+                val grade = (game.task as? Campaign)?.getActiveRaceGradeForAlarmClock()
                 val lostGoalRace = (game.task as? Campaign)?.isRetryingLostGoalRace() ?: false
                 val shouldSpend = Racing.alarmClockPurchaseAllowed(policy, grade, lostGoalRace, disableRaceRetries)
                 if (shouldSpend) {

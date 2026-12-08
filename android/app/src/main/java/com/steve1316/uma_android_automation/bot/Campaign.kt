@@ -2853,6 +2853,10 @@ abstract class Campaign(game: Game) : Task(game) {
     /** Exposes the protected [racing.lastRaceGrade] to [DialogHandler] (alarm-clock carat policy) without reflection. */
     fun getLastRaceGrade(): com.steve1316.uma_android_automation.types.RaceGrade? = racing.lastRaceGrade
 
+    /** Race grade gated on active race context so stale grades never authorize an Alarm Clock purchase. */
+    fun getActiveRaceGradeForAlarmClock(): com.steve1316.uma_android_automation.types.RaceGrade? =
+        Racing.activeRaceGradeForAlarmClock(racing.attemptState)
+
     fun isRetryingLostGoalRace(): Boolean = racing.bRetryingLostGoalRace
 
     /** Lets [DialogHandler]'s purchase_alarm_clock branch set Racing's protected skipped flag; reset in Racing's post-race cleanup. */

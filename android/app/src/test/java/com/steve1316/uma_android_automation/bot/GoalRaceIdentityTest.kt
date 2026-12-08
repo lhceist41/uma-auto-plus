@@ -270,7 +270,8 @@ class GoalRaceIdentityTest {
             assertEquals(1, merged?.retriesThisRace)
             assertTrue(merged?.alarmClockSkipped == true)
 
-            // 4. Persisted lost goal race preserves goal identity and G1 grade for GoalRaces/G1Only policies.
+            // 4. Persisted lost goal race preserves goal identity, G1 grade, and retryingLostGoalRace
+            //    so GoalRaces purchase checks still succeed on a resumed Purchase Alarm Clock dialog.
             val goalRec =
                 Racing.Companion.ActiveRaceAttemptRecord(
                     scenario = "Grand Concert",
@@ -282,6 +283,7 @@ class GoalRaceIdentityTest {
                     finaleSeason = false,
                     raceGrade = RaceGrade.G1,
                     atMs = t0,
+                    retryingLostGoalRace = true,
                 )
             val restoredGoal =
                 Racing.matchingActiveRaceAttemptRecord(
@@ -292,8 +294,46 @@ class GoalRaceIdentityTest {
                     nowMs = t0 + 30_000L,
                 )
             assertTrue(restoredGoal?.runningGoalRace == true)
+            assertTrue(restoredGoal?.retryingLostGoalRace == true)
             assertEquals(RaceGrade.G1, restoredGoal?.raceGrade)
-            assertTrue(Racing.alarmClockPurchaseAllowed("GoalRaces", restoredGoal?.raceGrade, lostGoalRace = restoredGoal?.runningGoalRace == true))
+            val resumedGoalState = Racing.RaceAttemptState()
+            Racing.applyRestoredActiveRaceAttemptToState(resumedGoalState, restoredGoal!!)
+            assertTrue(resumedGoalState.bRetryingLostGoalRace, "restored lost-goal retry must populate bRetryingLostGoalRace")
+            assertEquals(RaceGrade.G1, Racing.activeRaceGradeForAlarmClock(resumedGoalState))
+            assertTrue(
+                Racing.alarmClockPurchaseAllowed(
+                    "GoalRaces",
+                    Racing.activeRaceGradeForAlarmClock(resumedGoalState),
+                    lostGoalRace = resumedGoalState.bRetryingLostGoalRace,
+                ),
+            )
+
+            // Truncated/partial JSON records must fail closed to null instead of defaulting missing flags.
+            assertNull(
+                Racing.parseActiveRaceAttemptRecord("""{"scenario":"URA Finale","atMs":$t0}""", nowMs = t0 + 5_000L),
+                "partial JSON missing retry/goal fields must be rejected",
+            )
+            assertNull(
+                Racing.parseActiveRaceAttemptRecord(
+                    """{"scenario":"URA Finale","atMs":$t0,"retriesThisRace":-1,"alarmClockSkipped":false,"runningGoalRace":false,"finaleSeason":false}""",
+                    nowMs = t0 + 5_000L,
+                ),
+                "negative retriesThisRace must be rejected",
+            )
+            // Differing non-null turns between memory and disk must pick the fresher record instead of mixing fields.
+            val newerTurnRec = ordinaryRec.copy(turn = 40, retriesThisRace = 0, runningGoalRace = false, raceGrade = RaceGrade.G3, atMs = t0 + 120_000L)
+            val olderTurnGoalDisk = ordinaryRec.copy(turn = 36, retriesThisRace = 1, runningGoalRace = true, raceGrade = RaceGrade.G1, atMs = t0)
+            val pickedTurn =
+                Racing.matchingActiveRaceAttemptRecord(
+                    inMemory = newerTurnRec,
+                    persistedRaw = Racing.encodeActiveRaceAttemptRecord(olderTurnGoalDisk),
+                    scenario = "URA Finale",
+                    currentTrainee = "Oguri Cap",
+                    nowMs = t0 + 150_000L,
+                )
+            assertEquals(40, pickedTurn?.turn)
+            assertFalse(pickedTurn?.runningGoalRace ?: true, "older turn's goal flag must not bleed into a newer turn's record")
+            assertEquals(RaceGrade.G3, pickedTurn?.raceGrade)
 
             // 5. Scenario mismatch, trainee mismatch, and >24h staleness (both disk and in-memory) all reject to null.
             assertNull(
@@ -572,6 +612,17 @@ class GoalRaceIdentityTest {
             assertFalse(restoredState.bAlarmClockPolicySkippedThisRace, "clearActiveRaceAttemptState must clear bAlarmClockPolicySkippedThisRace")
             assertEquals(0, restoredState.retriesThisRace, "clearActiveRaceAttemptState must reset retriesThisRace")
             assertEquals(RaceGrade.G1, restoredState.lastRaceGrade, "lastRaceGrade stays intact for finalizeRaceResults completion logging")
+            assertNull(
+                Racing.activeRaceGradeForAlarmClock(restoredState),
+                "stale lastRaceGrade after clearActiveRaceAttemptState must not authorize G1Only/G1AndFinale Alarm Clock purchases",
+            )
+            assertFalse(
+                Racing.alarmClockPurchaseAllowed("G1Only", Racing.activeRaceGradeForAlarmClock(restoredState), lostGoalRace = restoredState.bRetryingLostGoalRace),
+            )
+            assertTrue(
+                source("$botDir/DialogHandler.kt").contains("val grade = (game.task as? Campaign)?.getActiveRaceGradeForAlarmClock()"),
+                "DialogHandler must gate Alarm Clock purchase grade on active race context",
+            )
             assertTrue(
                 Racing.shouldFailClosedOnUncoveredTryAgain(restoredState.hasActiveRaceContext, restoredState.bRunningGoalRace),
                 "after clearing a restored goal race, an uncovered Try Again must fail closed again",
