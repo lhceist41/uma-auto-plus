@@ -164,6 +164,29 @@ class ScrollScanPolicyTest {
         }
 
         @Test
+        fun `no-scrollbar pass with zero detected rows fails closed instead of reporting success`() {
+            assertEquals(ScanTermination.FAILED to false, classifyNoScrollbarNoKeyExit(0))
+            assertEquals(ScanTermination.TIMED_OUT_AT_BOTTOM_UNCONFIRMED to true, classifyNoScrollbarNoKeyExit(1))
+            assertEquals(ScanTermination.TIMED_OUT_AT_BOTTOM_UNCONFIRMED to true, classifyNoScrollbarNoKeyExit(4))
+
+            var dir: java.io.File? = java.io.File(System.getProperty("user.dir") ?: ".").absoluteFile
+            var scrollListFile: java.io.File? = null
+            repeat(8) {
+                for (candidate in listOf(
+                    java.io.File(dir, "src/main/java/com/steve1316/uma_android_automation/utils/ScrollList.kt"),
+                    java.io.File(dir, "android/app/src/main/java/com/steve1316/uma_android_automation/utils/ScrollList.kt"),
+                )) {
+                    if (candidate.isFile) scrollListFile = candidate
+                }
+                dir = dir?.parentFile
+            }
+            val src = requireNotNull(scrollListFile) { "missing ScrollList.kt" }.readText().replace("\r\n", "\n")
+            val noScrollbarBranch = src.substringAfter("keyExtractor != null ->").substringAfter("else -> {")
+            assertTrue(noScrollbarBranch.contains("classifyNoScrollbarNoKeyExit(index)"))
+            assertTrue(noScrollbarBranch.contains("return succeeded"))
+        }
+
+        @Test
         fun `the termination reason is distinguishable for every ending`() {
             assertEquals(4, ScanTermination.entries.size, "each ending must stay separately reportable in the durable logs")
             assertEquals(

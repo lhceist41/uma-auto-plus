@@ -121,6 +121,18 @@ internal fun allowDeadlineGrace(atTrackBottom: Boolean, graceAlreadyUsed: Boolea
 internal fun classifyScanDeadlineExit(atTrackBottom: Boolean): ScanTermination =
     if (atTrackBottom) ScanTermination.TIMED_OUT_AT_BOTTOM_UNCONFIRMED else ScanTermination.TIMED_OUT_PARTIAL
 
+/**
+ * Outcome when a pass finds no scrollbar thumb and has no key extractor.
+ * A pass that detected zero rows never scanned a single entry, so returning true would report
+ * success to callers (such as the recreation partner picker) even though nothing was matched.
+ */
+internal fun classifyNoScrollbarNoKeyExit(totalEntriesDetected: Int): Pair<ScanTermination, Boolean> =
+    if (totalEntriesDetected > 0) {
+        ScanTermination.TIMED_OUT_AT_BOTTOM_UNCONFIRMED to true
+    } else {
+        ScanTermination.FAILED to false
+    }
+
 /** Functional interface for a callback that is called whenever an entry is detected while processing the list. */
 fun interface OnEntryDetectedCallback {
     /**
@@ -1213,11 +1225,12 @@ class ScrollList private constructor(private val game: Game, private val bboxLis
                 }
                 else -> {
                     // No scrollbar and no keyExtractor to detect a content-based end: preserve the
-                    // original single-frame behavior rather than loop until the timeout. The list
-                    // was never shown to have an end, so this is not a completeness proof.
-                    MessageLog.d(TAG, "[DEBUG] process:: No scrollbar thumb detected. Exiting loop.")
-                    lastTermination = ScanTermination.TIMED_OUT_AT_BOTTOM_UNCONFIRMED
-                    return true
+                    // single-frame exit when rows were detected, but fail closed if zero rows were
+                    // ever seen so callers do not mistake an empty frame for success.
+                    val (termination, succeeded) = classifyNoScrollbarNoKeyExit(index)
+                    MessageLog.d(TAG, "[DEBUG] process:: No scrollbar thumb detected (entries=$index, termination=$termination). Exiting loop.")
+                    lastTermination = termination
+                    return succeeded
                 }
             }
         }

@@ -423,6 +423,19 @@ class EnergyRecoveryTest {
             assertTrue(mood.indexOf("game.imageUtils.getSourceBitmap()", traineeBranch) in traineeBranch until recreationTap, "it taps on a fresh capture")
             assertFalse(mood.substring(recreationTap, mood.indexOf('\n', recreationTap)).contains("sourceBitmap = sourceBitmap"))
             assertTrue(mood.substring(traineeBranch).contains("could not be started"), "a failed date is named as such")
+
+            // Partner selection via ScrollList must also verify a row was actually tapped and latch
+            // recreationAttemptFailedThisTurn before cancelling, so an empty scan backs out cleanly
+            // instead of leaving the dialog open or looping recoverMood to the same-turn cap.
+            val partnerBranch = campaign.substring(campaign.indexOf("IconRecreationDateOpen.click(", handler), failed)
+            assertTrue(partnerBranch.contains("var dateRowTapped = false"))
+            assertTrue(partnerBranch.contains("dateRowTapped = true"))
+            assertTrue(partnerBranch.contains("if (bResult && dateRowTapped)"), "empty ScrollList pass must never report a started date")
+            val partnerFailure = partnerBranch.substringAfter("Failed to find any date progress labels in the partner selection dialog.")
+            assertTrue(partnerFailure.contains("recreationAttemptFailedThisTurn = true"), "empty partner selection must latch failure for recoverMood fallback")
+            assertTrue(partnerFailure.contains("cancelPartnerDialog()"))
+            val missingTraineeFailure = partnerBranch.substringAfter("Could not find the trainee recreation option.").substringBefore("} else {")
+            assertTrue(missingTraineeFailure.contains("recreationAttemptFailedThisTurn = true"), "missing trainee option must latch failure for recoverMood fallback")
         }
 
         @Test

@@ -3380,6 +3380,7 @@ abstract class Campaign(game: Game) : Task(game) {
                         } else {
                             // The trainee option was not found, so back out of the partner dialog rather than leave it open to desync the next turn.
                             MessageLog.w(TAG, "[WARN] handleRecreationDate:: Could not find the trainee recreation option. Backing out of the partner dialog.")
+                            recreationAttemptFailedThisTurn = true
                             cancelPartnerDialog()
                         }
                     } else {
@@ -3396,6 +3397,7 @@ abstract class Campaign(game: Game) : Task(game) {
                             cancelPartnerDialog()
                         } else {
                             // Use the ScrollList processor to find and click the first available date progress label.
+                            var dateRowTapped = false
                             val bResult =
                                 ScrollList.processWithFallback(
                                     game,
@@ -3405,18 +3407,20 @@ abstract class Campaign(game: Game) : Task(game) {
                                         MessageLog.i(TAG, "[INFO] Found entry: $entry at ${entry.bbox.cx}, ${entry.bbox.cy}")
                                         game.tap(entry.bbox.cx.toDouble(), entry.bbox.cy.toDouble())
                                         game.waitForLoading()
+                                        dateRowTapped = true
                                         true
                                     },
                                 )
 
-                            if (bResult) {
+                            if (bResult && dateRowTapped) {
                                 recreationOutingsStarted++
                                 MessageLog.v(TAG, "[RECREATION_DATE] Started a date from the partner selection dialog. Outings started this run: $recreationOutingsStarted.")
                                 game.waitForLoading()
                                 true
                             } else {
-                                // Back out rather than leave the dialog open to desync the next turn.
+                                // Back out and latch the turn failure so recoverMood falls through to trainee recreation instead of looping.
                                 MessageLog.e(TAG, "[ERROR] handleRecreationDate:: Failed to find any date progress labels in the partner selection dialog. Backing out.")
+                                recreationAttemptFailedThisTurn = true
                                 cancelPartnerDialog()
                             }
                         }
