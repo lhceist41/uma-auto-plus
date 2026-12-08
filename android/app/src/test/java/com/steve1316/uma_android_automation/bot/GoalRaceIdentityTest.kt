@@ -379,6 +379,60 @@ class GoalRaceIdentityTest {
             )
             assertEquals("covered", dispatchBranch)
 
+            // Uncovered Try Again respects disableRaceRetries + !enableCompleteCareerOnFailure by stopping
+            // with the dialog left open; every other uncovered combination keeps the fail-closed Cancel.
+            assertEquals(
+                UncoveredTryAgainAction.STOP_KEEPING_DIALOG_OPEN,
+                decideUncoveredTryAgainAction(disableRaceRetries = true, enableCompleteCareerOnFailure = false),
+                "disableRaceRetries on with enableCompleteCareerOnFailure off must stop with dialog left open",
+            )
+            assertEquals(
+                UncoveredTryAgainAction.CANCEL_DIALOG,
+                decideUncoveredTryAgainAction(disableRaceRetries = true, enableCompleteCareerOnFailure = true),
+            )
+            assertEquals(
+                UncoveredTryAgainAction.CANCEL_DIALOG,
+                decideUncoveredTryAgainAction(disableRaceRetries = false, enableCompleteCareerOnFailure = false),
+            )
+            assertEquals(
+                UncoveredTryAgainAction.CANCEL_DIALOG,
+                decideUncoveredTryAgainAction(disableRaceRetries = false, enableCompleteCareerOnFailure = true),
+            )
+            val uncoveredBlock = tryAgainBody.substring(onUncoveredIdx, onCoveredIdx)
+            assertTrue(uncoveredBlock.contains("decideUncoveredTryAgainAction(racing.disableRaceRetries, racing.enableCompleteCareerOnFailure)"))
+            assertTrue(uncoveredBlock.contains("throw CampaignBreakpointException(reason)"))
+            assertFalse(uncoveredBlock.contains("markCareerForceEnded("), "uncovered Try Again must never mark a career force-ended")
+
+            // Covered Try Again with disableRaceRetries on:
+            // (a) uses free retry when enabled and shown;
+            // (b) cancels an ordinary non-goal race cleanly without force-ending or stopping;
+            // (c) completes career on a lost goal race when enableCompleteCareerOnFailure is on;
+            // (d) stops via CampaignBreakpointException (never IllegalStateException, which Task.start catches and retries 5x).
+            assertEquals(
+                DisabledRetriesTryAgainAction.USE_FREE_RETRY,
+                decideDisabledRetriesTryAgainAction(enableFreeRaceRetry = true, freeRetryShown = true, runningGoalRace = false, enableCompleteCareerOnFailure = false),
+            )
+            assertEquals(
+                DisabledRetriesTryAgainAction.CANCEL_ORDINARY_RACE,
+                decideDisabledRetriesTryAgainAction(enableFreeRaceRetry = false, freeRetryShown = false, runningGoalRace = false, enableCompleteCareerOnFailure = false),
+            )
+            assertEquals(
+                DisabledRetriesTryAgainAction.COMPLETE_CAREER_ON_FAILURE,
+                decideDisabledRetriesTryAgainAction(enableFreeRaceRetry = false, freeRetryShown = false, runningGoalRace = true, enableCompleteCareerOnFailure = true),
+            )
+            assertEquals(
+                DisabledRetriesTryAgainAction.STOP_AT_DIALOG,
+                decideDisabledRetriesTryAgainAction(enableFreeRaceRetry = false, freeRetryShown = false, runningGoalRace = true, enableCompleteCareerOnFailure = false),
+            )
+            val standardTryAgainBody = body(campaignSrc, "private fun handleStandardTryAgainDialog(", "open fun onAfterTurnStartUpdates()")
+            val disabledBlock = standardTryAgainBody.substringAfter("if (racing.disableRaceRetries) {").substringBefore("// The game offers Try Again")
+            assertFalse(disabledBlock.contains("throw IllegalStateException"), "mandatory stop must throw CampaignBreakpointException, not IllegalStateException")
+            assertTrue(disabledBlock.contains("throw CampaignBreakpointException(reason)"))
+            assertTrue(disabledBlock.contains("if (dialog.ok(game.imageUtils))"), "free retry arm must check dialog.ok result before decrementing raceRetries")
+            val stopArm = disabledBlock.substringAfter("DisabledRetriesTryAgainAction.STOP_AT_DIALOG -> {")
+            assertFalse(stopArm.contains("markCareerForceEnded("), "stopping with dialog open must not mark the still-live career force-ended")
+            assertFalse(stopArm.contains("dialog.close("), "stopping with dialog open must not tap Cancel")
+
             // Behavioral standard retry persistence test:
             // (a) healthy write persists strictly before tapping Try Again;
             // (b) failed write declines the retry tap and rolls back all counters;
