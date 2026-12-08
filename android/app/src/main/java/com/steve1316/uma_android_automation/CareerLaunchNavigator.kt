@@ -860,6 +860,59 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             (state == LaunchScreenState.DIALOG_HANDLED || state == LaunchScreenState.UNMATCHED_CONFIRM_DIALOG) &&
                 !dialogTappedOnThisScreen
 
+        /**
+         * Returns the failure reasonKey when [state] must be refused in finalize-to-Home mode, or null
+         * when finalize-to-Home may handle it. Finalize-to-Home never resumes an in-progress career,
+         * never taps Start Career or enters setup/TP-restore flows, and when recovering a misc task
+         * ([followsFinishedCareer] == false) never touches career-end screens belonging to the player.
+         */
+        internal fun finalizeToHomeRefusalReason(
+            state: LaunchScreenState,
+            followsFinishedCareer: Boolean,
+        ): String? =
+            when (state) {
+                LaunchScreenState.ACTIVE_TRAINING_MENU,
+                LaunchScreenState.CONTINUE_CAREER_DIALOG,
+                LaunchScreenState.TRAINING_SELECTION_SCREEN,
+                -> if (followsFinishedCareer) "CAREER_NOT_FINISHED" else STUCK_ON_SCREEN
+                LaunchScreenState.SCENARIO_SELECT,
+                LaunchScreenState.TRAINEE_SELECT_SCREEN,
+                LaunchScreenState.LEGACY_SELECT_SCREEN,
+                LaunchScreenState.SUPPORT_DECK_SCREEN,
+                LaunchScreenState.PRE_RUN_CONFIRMATION,
+                LaunchScreenState.QUICK_MODE_PROMPT,
+                LaunchScreenState.TP_RESTORE_DIALOG,
+                LaunchScreenState.RECOVER_TP_QUANTITY,
+                -> STUCK_ON_SCREEN
+                LaunchScreenState.CAREER_SUMMARY,
+                LaunchScreenState.CAREER_END_SKILL_SCREEN,
+                LaunchScreenState.COMPLETE_CAREER_CONFIRMATION,
+                LaunchScreenState.SPARKS_SCREEN,
+                LaunchScreenState.CONFIRM_REROLL_DIALOG,
+                LaunchScreenState.SPARKS_REROLLED_RESULT,
+                LaunchScreenState.SPARK_SELECTION_INTRO,
+                LaunchScreenState.SPARK_SELECTION_PAGER,
+                LaunchScreenState.SPARK_SELECTION_CONFIRMATION,
+                LaunchScreenState.SPARKS_KEEP_CONFIRMATION,
+                LaunchScreenState.SKILL_EVOLUTION_DIALOG,
+                LaunchScreenState.SKILL_EVOLUTION_CUT_IN,
+                LaunchScreenState.CAREER_COMPLETE_DIALOG,
+                LaunchScreenState.VETERAN_UMAMUSUME_MAX,
+                -> if (followsFinishedCareer) null else STUCK_ON_SCREEN
+                LaunchScreenState.HOME_SCREEN,
+                LaunchScreenState.POST_RUN_RESULTS,
+                LaunchScreenState.QUIT_GAME_DIALOG,
+                LaunchScreenState.UNMATCHED_CONFIRM_DIALOG,
+                LaunchScreenState.DIALOG_HANDLED,
+                LaunchScreenState.GAME_LOADING,
+                LaunchScreenState.TITLE_SCREEN,
+                LaunchScreenState.UMA_OUTING_POPUP,
+                LaunchScreenState.CINEMATIC_INTRO,
+                LaunchScreenState.TAP_TO_CONTINUE,
+                LaunchScreenState.UNKNOWN,
+                -> null
+            }
+
         /** Resets the session-scoped TP restore counter and derives the session's cap from the
          * configured queue length. Called when a new bot session starts. */
         internal fun resetTpRestoresForSession(totalRuns: Int = 1) {
@@ -2674,6 +2727,24 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
      * Dispatches to the appropriate handler for the detected screen state.
      */
     private fun handleState(state: LaunchScreenState, reuseLastLaunchSetup: Boolean, autoFillSupports: Boolean = false): TransitionResult {
+        if (finalizeToHomeMode &&
+            state != LaunchScreenState.ACTIVE_TRAINING_MENU &&
+            state != LaunchScreenState.CONTINUE_CAREER_DIALOG
+        ) {
+            finalizeToHomeRefusalReason(state, followsFinishedCareer)?.let { refusalKey ->
+                return if (refusalKey == "CAREER_NOT_FINISHED") {
+                    careerNotFinished("${state.name} -> (the career is still in progress)")
+                } else {
+                    TransitionResult.Failed(
+                        reason = "Finalize-to-Home refused ${state.name} instead of Home.",
+                        transition = "${state.name} -> HOME_SCREEN (refused in finalize-to-Home mode)",
+                        isRecoverable = true,
+                        recommendedAction = "Return to the Home screen and restart the bot.",
+                        reasonKey = refusalKey,
+                    )
+                }
+            }
+        }
         return when (state) {
             LaunchScreenState.ACTIVE_TRAINING_MENU ->
                 if (careerStillInSlotAfterFinish(followsFinishedCareer, newCareerLaunched) { true }) {
@@ -3197,6 +3268,15 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
     private fun handleContinueCareerDialog(): TransitionResult {
         if (careerStillInSlotAfterFinish(followsFinishedCareer, newCareerLaunched) { true }) {
             return careerNotFinished("CONTINUE_CAREER_DIALOG -> (the career is still in progress)")
+        }
+        if (finalizeToHomeMode) {
+            return TransitionResult.Failed(
+                reason = "Finalize-to-Home saw Continue Career dialog instead of Home; refusing to resume.",
+                transition = "CONTINUE_CAREER_DIALOG -> HOME_SCREEN (refused in finalize-to-Home mode)",
+                isRecoverable = true,
+                recommendedAction = "Return to the Home screen before running Daily Races or Team Trials.",
+                reasonKey = STUCK_ON_SCREEN,
+            )
         }
         MessageLog.i(TAG, "[NAV] Continue Career dialog detected. Clicking 'Resume'...")
 
@@ -5605,6 +5685,15 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         // CAREER_SUMMARY, and the advancement cascade below would click Complete Career. That
         // click must not happen on a BLOCK verdict or, in Adaptive mode, without a usable one.
         if (ButtonCompleteCareer.check(iu, sourceBitmap = bitmap)) {
+            if (finalizeToHomeMode && !followsFinishedCareer) {
+                return TransitionResult.Failed(
+                    reason = "Finalize-to-Home saw Complete Career during misc recovery; refusing to finish a career.",
+                    transition = "POST_RUN_RESULTS -> HOME_SCREEN (refused Complete Career in misc recovery)",
+                    isRecoverable = true,
+                    recommendedAction = "Return to the Home screen before running Daily Races or Team Trials.",
+                    reasonKey = STUCK_ON_SCREEN,
+                )
+            }
             finalizeBlockFailure("POST_RUN_RESULTS -> COMPLETE_CAREER_CONFIRMATION", opensDialog = true)?.let { return it }
         }
 
@@ -10713,7 +10802,7 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         // A resumed career can sit on an event whose choices are showing, and the body tap lands on
         // choice 2 (2026-09-29). The campaign's event handler picks the preset's choice instead.
         // The Quick Mode Settings dialog's rows carry the same glyph and are not an event.
-        if ((resumeInProgressCareerMode || careerInFlightMode || careerResumed) && IconTrainingEventHorseshoe.check(iu, sourceBitmap = bitmap) &&
+        if (!finalizeToHomeMode && (resumeInProgressCareerMode || careerInFlightMode || careerResumed) && IconTrainingEventHorseshoe.check(iu, sourceBitmap = bitmap) &&
             !quickModeDialogPresent(SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }.onScreen(ScreenBand.DIALOG, bitmap.width, bitmap.height))
         ) {
             MessageLog.i(TAG, "[NAV] Event choices are showing; handing the career to the campaign to pick one.")

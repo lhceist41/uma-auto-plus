@@ -156,9 +156,9 @@ abstract class MiscTask(game: Game) : Task(game) {
         val reopen = game.reopenGame(attempt = 2)
         MessageLog.w(TAG, "[RECOVERY] The game stopped responding on a screen the bot knows (its own taps still reach the screen): ${reopenOutcomeWords(reopen)}.")
         if (reopen == GameReopen.NOT_DISPATCHED) return false
-        val home = CareerLaunchNavigator(game.myContext).use { it.navigate(reuseLastLaunchSetup = true, finalizeToHome = true) }
-        if (!home.success) {
-            MessageLog.w(TAG, "[RECOVERY] The restarted game did not reach Home (${home.failureReason}); stopping this run.")
+        val home = CareerLaunchNavigator(game.myContext).use { it.navigate(reuseLastLaunchSetup = true, finalizeToHome = true, previousCareerComplete = false) }
+        if (!StartModule.finalFinalizeReachedHome(home.success, home.lastDetectedState)) {
+            MessageLog.w(TAG, "[RECOVERY] The restarted game did not reach Home (state=${home.lastDetectedState}, ${home.failureReason}); stopping this run.")
             return false
         }
         MessageLog.i(TAG, "[RECOVERY] Back on Home after the restart; starting this mode over from Home.")

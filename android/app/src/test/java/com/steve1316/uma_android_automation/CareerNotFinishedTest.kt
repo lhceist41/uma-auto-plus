@@ -143,6 +143,88 @@ class CareerNotFinishedTest {
         }
 
         @Test
+        fun `finalizeToHome refuses career launch, Resume, TP restore, and misc career-end screens without tapping them`() {
+            val alwaysRefusedWithStuck =
+                setOf(
+                    CareerLaunchNavigator.LaunchScreenState.SCENARIO_SELECT,
+                    CareerLaunchNavigator.LaunchScreenState.TRAINEE_SELECT_SCREEN,
+                    CareerLaunchNavigator.LaunchScreenState.LEGACY_SELECT_SCREEN,
+                    CareerLaunchNavigator.LaunchScreenState.SUPPORT_DECK_SCREEN,
+                    CareerLaunchNavigator.LaunchScreenState.PRE_RUN_CONFIRMATION,
+                    CareerLaunchNavigator.LaunchScreenState.QUICK_MODE_PROMPT,
+                    CareerLaunchNavigator.LaunchScreenState.TP_RESTORE_DIALOG,
+                    CareerLaunchNavigator.LaunchScreenState.RECOVER_TP_QUANTITY,
+                )
+            val inCareerStates =
+                setOf(
+                    CareerLaunchNavigator.LaunchScreenState.ACTIVE_TRAINING_MENU,
+                    CareerLaunchNavigator.LaunchScreenState.CONTINUE_CAREER_DIALOG,
+                    CareerLaunchNavigator.LaunchScreenState.TRAINING_SELECTION_SCREEN,
+                )
+            val careerEndStates =
+                setOf(
+                    CareerLaunchNavigator.LaunchScreenState.CAREER_SUMMARY,
+                    CareerLaunchNavigator.LaunchScreenState.CAREER_END_SKILL_SCREEN,
+                    CareerLaunchNavigator.LaunchScreenState.COMPLETE_CAREER_CONFIRMATION,
+                    CareerLaunchNavigator.LaunchScreenState.SPARKS_SCREEN,
+                    CareerLaunchNavigator.LaunchScreenState.CONFIRM_REROLL_DIALOG,
+                    CareerLaunchNavigator.LaunchScreenState.SPARKS_REROLLED_RESULT,
+                    CareerLaunchNavigator.LaunchScreenState.SPARK_SELECTION_INTRO,
+                    CareerLaunchNavigator.LaunchScreenState.SPARK_SELECTION_PAGER,
+                    CareerLaunchNavigator.LaunchScreenState.SPARK_SELECTION_CONFIRMATION,
+                    CareerLaunchNavigator.LaunchScreenState.SPARKS_KEEP_CONFIRMATION,
+                    CareerLaunchNavigator.LaunchScreenState.SKILL_EVOLUTION_DIALOG,
+                    CareerLaunchNavigator.LaunchScreenState.SKILL_EVOLUTION_CUT_IN,
+                    CareerLaunchNavigator.LaunchScreenState.CAREER_COMPLETE_DIALOG,
+                    CareerLaunchNavigator.LaunchScreenState.VETERAN_UMAMUSUME_MAX,
+                )
+            for (state in CareerLaunchNavigator.LaunchScreenState.entries) {
+                val afterCareer = CareerLaunchNavigator.finalizeToHomeRefusalReason(state, followsFinishedCareer = true)
+                val miscRecovery = CareerLaunchNavigator.finalizeToHomeRefusalReason(state, followsFinishedCareer = false)
+                when (state) {
+                    in inCareerStates -> {
+                        assertEquals("CAREER_NOT_FINISHED", afterCareer, "career finalize must halt with CAREER_NOT_FINISHED on $state")
+                        assertEquals("STUCK_ON_SCREEN", miscRecovery, "misc finalizeToHome must refuse $state as STUCK_ON_SCREEN")
+                    }
+                    in alwaysRefusedWithStuck -> {
+                        assertEquals("STUCK_ON_SCREEN", afterCareer, "career finalize must refuse launch/spend screen $state")
+                        assertEquals("STUCK_ON_SCREEN", miscRecovery, "misc finalizeToHome must refuse launch/spend screen $state")
+                    }
+                    in careerEndStates -> {
+                        assertNull(afterCareer, "career finalize must allow career-end state $state")
+                        assertEquals("STUCK_ON_SCREEN", miscRecovery, "misc finalizeToHome must refuse player career-end state $state")
+                    }
+                    else -> {
+                        assertNull(afterCareer, "career finalize should allow $state")
+                        assertNull(miscRecovery, "misc finalizeToHome should allow $state")
+                    }
+                }
+            }
+
+            // Wiring checks: handleState calls finalizeToHomeRefusalReason before dispatching,
+            // handleContinueCareerDialog refuses finalizeToHomeMode before ButtonResume.click,
+            // handlePostRunResults refuses Complete Career in misc finalizeToHome,
+            // handleTapToContinue never returns Success in finalizeToHomeMode,
+            // and MiscTask gates recovery on finalFinalizeReachedHome.
+            val handleState = body(navigator, "private fun handleState(state: LaunchScreenState, reuseLastLaunchSetup: Boolean, autoFillSupports: Boolean = false): TransitionResult {")
+            assertTrue(handleState.indexOf("finalizeToHomeRefusalReason(state, followsFinishedCareer)") in 0 until handleState.indexOf("return when (state)"))
+
+            val continueHandler = body(navigator, "private fun handleContinueCareerDialog(): TransitionResult {")
+            assertTrue(continueHandler.indexOf("if (finalizeToHomeMode) {") in 0 until continueHandler.indexOf("ButtonResume.click(iu)"))
+
+            val postRunHandler = body(navigator, "private fun handlePostRunResults(): TransitionResult {")
+            val completeCheck = postRunHandler.indexOf("if (ButtonCompleteCareer.check(iu, sourceBitmap = bitmap)) {")
+            assertTrue(completeCheck in 0 until postRunHandler.indexOf("if (finalizeToHomeMode && !followsFinishedCareer) {", completeCheck))
+
+            val tapContinueHandler = body(navigator, "private fun handleTapToContinue(): TransitionResult {")
+            assertTrue(tapContinueHandler.contains("if (!finalizeToHomeMode &&"))
+
+            val miscTask = source("$main/bot/misc/MiscTask.kt")
+            assertTrue(miscTask.contains("it.navigate(reuseLastLaunchSetup = true, finalizeToHome = true, previousCareerComplete = false)"))
+            assertTrue(miscTask.contains("if (!StartModule.finalFinalizeReachedHome(home.success, home.lastDetectedState))"))
+        }
+
+        @Test
         fun `the stop taps nothing and carries its own key`() {
             val stop = body(navigator, "private fun careerNotFinished(transition: String): TransitionResult.Failed {")
             assertTrue(stop.contains("reasonKey = \"CAREER_NOT_FINISHED\""))
