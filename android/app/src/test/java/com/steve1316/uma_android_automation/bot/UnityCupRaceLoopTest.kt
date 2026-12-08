@@ -1,6 +1,8 @@
 package com.steve1316.uma_android_automation.bot
 
+import com.steve1316.uma_android_automation.bot.campaigns.UnityCupMatchupAction
 import com.steve1316.uma_android_automation.bot.campaigns.UnityCupShowdownAbortGuard
+import com.steve1316.uma_android_automation.bot.campaigns.decideUnityCupMatchupAction
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -55,6 +57,36 @@ class UnityCupRaceLoopTest {
         )
         val waitCount = Regex(Regex.escape("game.wait(0.5, skipWaitingForLoading = true)")).findAll(seeAllBranch).count()
         assertTrue(waitCount == 3, "all three failed Watch/SeeAll/checkDisabled paths must yield cleanly (found $waitCount)")
+
+        // Behavioral matchup-screen dispatch: enabled See All skips, disabled See All watches,
+        // unreadable See All yields safely, and Watch-only (when darkened See All misses template
+        // match) still clicks Watch Main Race instead of blind-tapping until timeout.
+        assertEquals(
+            UnityCupMatchupAction.SEE_ALL_RESULTS,
+            decideUnityCupMatchupAction(seeAllMatched = true, seeAllDisabled = false, watchMainRaceMatched = true),
+        )
+        assertEquals(
+            UnityCupMatchupAction.WATCH_MAIN_RACE,
+            decideUnityCupMatchupAction(seeAllMatched = true, seeAllDisabled = true, watchMainRaceMatched = true),
+        )
+        assertEquals(
+            UnityCupMatchupAction.YIELD_UNREADABLE,
+            decideUnityCupMatchupAction(seeAllMatched = true, seeAllDisabled = null, watchMainRaceMatched = true),
+        )
+        assertEquals(
+            UnityCupMatchupAction.WATCH_MAIN_RACE,
+            decideUnityCupMatchupAction(seeAllMatched = false, seeAllDisabled = null, watchMainRaceMatched = true),
+            "Watch-only screen admitted by the re-entry gate must invoke Watch Main Race",
+        )
+        assertEquals(
+            UnityCupMatchupAction.NONE,
+            decideUnityCupMatchupAction(seeAllMatched = false, seeAllDisabled = null, watchMainRaceMatched = false),
+        )
+        assertTrue(
+            loop.contains("ButtonUnityCupSeeAllRaceResults.check(game.imageUtils, sourceBitmap = sourceBitmap) ||\n                    ButtonUnityCupWatchMainRace.check(game.imageUtils, sourceBitmap = sourceBitmap) -> {"),
+            "matchup branch must handle a Watch-only screen even when See All does not match",
+        )
+        assertTrue(seeAllBranch.contains("decideUnityCupMatchupAction("))
     }
 
     @Test

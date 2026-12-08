@@ -337,12 +337,15 @@ class UnityCup(game: Game) : Campaign(game) {
                     game.wait(game.dialogWaitDelay)
                 }
 
-                // If the skip button is locked, need to manually run the race.
-                ButtonUnityCupSeeAllRaceResults.check(game.imageUtils, sourceBitmap = sourceBitmap) -> {
-                    when (ButtonUnityCupSeeAllRaceResults.checkDisabled(game.imageUtils, sourceBitmap)) {
+                // If See All is locked or absent while Watch Main Race is visible, run the race manually.
+                ButtonUnityCupSeeAllRaceResults.check(game.imageUtils, sourceBitmap = sourceBitmap) ||
+                    ButtonUnityCupWatchMainRace.check(game.imageUtils, sourceBitmap = sourceBitmap) -> {
+                    val seeAllMatched = ButtonUnityCupSeeAllRaceResults.check(game.imageUtils, sourceBitmap = sourceBitmap)
+                    val seeAllDisabled = if (seeAllMatched) ButtonUnityCupSeeAllRaceResults.checkDisabled(game.imageUtils, sourceBitmap) else null
+                    when (decideUnityCupMatchupAction(seeAllMatched = seeAllMatched, seeAllDisabled = seeAllDisabled, watchMainRaceMatched = !seeAllMatched)) {
                         // Manually run the race.
-                        true -> {
-                            MessageLog.d(TAG, "[DEBUG] handleRaceEventsUnityCup:: See All Race Results button is locked. Manually running race...")
+                        UnityCupMatchupAction.WATCH_MAIN_RACE -> {
+                            MessageLog.d(TAG, "[DEBUG] handleRaceEventsUnityCup:: See All Race Results is locked or absent (seeAllMatched=$seeAllMatched). Manually running race...")
                             if (ButtonUnityCupWatchMainRace.click(game.imageUtils, sourceBitmap = sourceBitmap)) {
                                 MessageLog.i(TAG, "[INFO] Clicked Watch Main Race button.")
                                 game.waitForLoading()
@@ -364,7 +367,7 @@ class UnityCup(game: Game) : Campaign(game) {
                         }
 
                         // Skip the race.
-                        false -> {
+                        UnityCupMatchupAction.SEE_ALL_RESULTS -> {
                             if (ButtonUnityCupSeeAllRaceResults.click(game.imageUtils, sourceBitmap = sourceBitmap)) {
                                 MessageLog.i(TAG, "[INFO] Clicked the See All Race Results button to skip the race.")
                                 game.waitForLoading()
@@ -374,8 +377,10 @@ class UnityCup(game: Game) : Campaign(game) {
                             }
                         }
 
-                        // Shouldn't ever fail this since we already detected it once.
-                        null -> {
+                        // Shouldn't ever fail this since we already detected See All once.
+                        UnityCupMatchupAction.YIELD_UNREADABLE,
+                        UnityCupMatchupAction.NONE,
+                        -> {
                             MessageLog.e(TAG, "[ERROR] handleRaceEventsUnityCup:: Detected See All Race Results button, but then failed to check its disabled state.")
                             game.wait(0.5, skipWaitingForLoading = true)
                         }
@@ -459,3 +464,31 @@ internal class UnityCupShowdownAbortGuard(
         postRestartRetriesGranted = 0
     }
 }
+
+internal enum class UnityCupMatchupAction {
+    WATCH_MAIN_RACE,
+    SEE_ALL_RESULTS,
+    YIELD_UNREADABLE,
+    NONE,
+}
+
+/**
+ * Decides the matchup-screen action in Unity Cup showdowns. Readable enabled See All takes strict
+ * priority to skip the race; disabled See All or a Watch-only screen (when darkened See All misses
+ * template match) runs Watch Main Race instead of falling through to blind taps.
+ */
+internal fun decideUnityCupMatchupAction(
+    seeAllMatched: Boolean,
+    seeAllDisabled: Boolean?,
+    watchMainRaceMatched: Boolean,
+): UnityCupMatchupAction =
+    when {
+        seeAllMatched ->
+            when (seeAllDisabled) {
+                true -> UnityCupMatchupAction.WATCH_MAIN_RACE
+                false -> UnityCupMatchupAction.SEE_ALL_RESULTS
+                null -> UnityCupMatchupAction.YIELD_UNREADABLE
+            }
+        watchMainRaceMatched -> UnityCupMatchupAction.WATCH_MAIN_RACE
+        else -> UnityCupMatchupAction.NONE
+    }
