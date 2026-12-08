@@ -436,8 +436,8 @@ class ResumedCareerScenarioTest {
                 "a Skip-pill resume preserves career-end dedupe",
             )
             assertTrue(
-                navigator.contains("careerLaunchScreenSeen = current.careerLaunchScreenSeen || detectedState != CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE,"),
-                "only launch screens (not TAP_TO_CONTINUE) mark careerLaunchScreenSeen",
+                navigator.contains("careerLaunchScreenSeen = current.careerLaunchScreenSeen || isRealCareerLaunchScreen(detectedState, finalizeToHomeMode, launchFlowEntered),"),
+                "only real career launches (PRE_RUN_CONFIRMATION, or post-Home non-TAP_TO_CONTINUE) mark careerLaunchScreenSeen",
             )
             val tapOnly =
                 applyLaunchStateLatch(
@@ -449,6 +449,60 @@ class ResumedCareerScenarioTest {
                 )
             assertTrue(tapOnly.careerLaunchInitiated)
             assertFalse(tapOnly.careerLaunchScreenSeen, "TAP_TO_CONTINUE must not mark careerLaunchScreenSeen")
+
+            // Direct start or mid-career retry landing on an existing career's ButtonSkip / CINEMATIC_INTRO
+            // or QUICK_MODE_PROMPT without visiting Home or PRE_RUN_CONFIRMATION must NOT export careerLaunched,
+            // so Game.start never wipes careerEndKey, activeRaceAttempt, stallRestartBudget, or GM special-race state.
+            val existingCareerCinematic =
+                applyLaunchStateLatch(
+                    detectedState = CareerLaunchNavigator.LaunchScreenState.CINEMATIC_INTRO,
+                    rosterSelectionPending = false,
+                    finalizeToHomeMode = false,
+                    launchFlowEntered = false,
+                    current = LaunchLatchUpdate(),
+                )
+            assertTrue(existingCareerCinematic.careerLaunchInitiated)
+            assertTrue(existingCareerCinematic.careerStartTapped)
+            assertFalse(existingCareerCinematic.newCareerLaunched)
+            assertFalse(
+                existingCareerCinematic.careerLaunchScreenSeen,
+                "landing directly on an existing career's CINEMATIC_INTRO without Home or PRE_RUN_CONFIRMATION must not mark careerLaunchScreenSeen",
+            )
+            assertFalse(exportsCareerLaunched(existingCareerCinematic.careerLaunchInitiated, existingCareerCinematic.careerLaunchScreenSeen))
+
+            val existingCareerQuickMode =
+                applyLaunchStateLatch(
+                    detectedState = CareerLaunchNavigator.LaunchScreenState.QUICK_MODE_PROMPT,
+                    rosterSelectionPending = false,
+                    finalizeToHomeMode = false,
+                    launchFlowEntered = false,
+                    current = LaunchLatchUpdate(),
+                )
+            assertFalse(existingCareerQuickMode.careerLaunchScreenSeen, "QUICK_MODE_PROMPT without Home or PRE_RUN_CONFIRMATION must not export careerLaunched")
+
+            // Post-Home CINEMATIC_INTRO / QUICK_MODE_PROMPT and any non-finalize PRE_RUN_CONFIRMATION DO export careerLaunched.
+            val postHomeCinematic =
+                applyLaunchStateLatch(
+                    detectedState = CareerLaunchNavigator.LaunchScreenState.CINEMATIC_INTRO,
+                    rosterSelectionPending = false,
+                    finalizeToHomeMode = false,
+                    launchFlowEntered = true,
+                    current = LaunchLatchUpdate(),
+                )
+            assertTrue(postHomeCinematic.careerLaunchScreenSeen)
+            assertTrue(exportsCareerLaunched(postHomeCinematic.careerLaunchInitiated, postHomeCinematic.careerLaunchScreenSeen))
+
+            val preRunDirect =
+                applyLaunchStateLatch(
+                    detectedState = CareerLaunchNavigator.LaunchScreenState.PRE_RUN_CONFIRMATION,
+                    rosterSelectionPending = false,
+                    finalizeToHomeMode = false,
+                    launchFlowEntered = false,
+                    current = LaunchLatchUpdate(),
+                )
+            assertTrue(preRunDirect.careerLaunchScreenSeen, "PRE_RUN_CONFIRMATION starts a real career even when started directly on Final Confirmation")
+            assertTrue(exportsCareerLaunched(preRunDirect.careerLaunchInitiated, preRunDirect.careerLaunchScreenSeen))
+
             val preRun =
                 applyLaunchStateLatch(
                     detectedState = CareerLaunchNavigator.LaunchScreenState.PRE_RUN_CONFIRMATION,

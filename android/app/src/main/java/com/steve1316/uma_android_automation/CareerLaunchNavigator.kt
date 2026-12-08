@@ -265,8 +265,9 @@ internal fun launchesNewCareer(finalizeToHome: Boolean, homeSeen: Boolean): Bool
 
 /**
  * Whether a latched navigation exports [NavigationResult.careerLaunched]. Only true when this navigation saw a
- * career-creation screen (Pre-Run Confirmation, Cinematic Intro, or Launch Quick Mode Prompt), not when a
- * resumed in-progress career latched on a bare [LaunchScreenState.TAP_TO_CONTINUE] Skip pill.
+ * real career-creation screen (Pre-Run Confirmation, or Cinematic Intro / Launch Quick Mode Prompt after
+ * entering the launch flow from Home), never when a direct start or restart on an existing career latched on
+ * a bare Skip-pill [LaunchScreenState.TAP_TO_CONTINUE] or an in-career [LaunchScreenState.CINEMATIC_INTRO].
  */
 internal fun exportsCareerLaunched(careerLaunchInitiated: Boolean, launchScreenSeen: Boolean): Boolean =
     careerLaunchInitiated && launchScreenSeen
@@ -288,6 +289,19 @@ internal data class LaunchLatchUpdate(
     val careerLaunchScreenSeen: Boolean = false,
     val careerStartTapped: Boolean = false,
 )
+
+/**
+ * Whether [detectedState] proves a fresh career launch rather than resuming an existing career on
+ * a bare Skip pill or an in-career cutscene.
+ */
+private fun isRealCareerLaunchScreen(
+    detectedState: CareerLaunchNavigator.LaunchScreenState,
+    finalizeToHomeMode: Boolean,
+    launchFlowEntered: Boolean,
+): Boolean =
+    !finalizeToHomeMode &&
+        (detectedState == CareerLaunchNavigator.LaunchScreenState.PRE_RUN_CONFIRMATION ||
+            (launchFlowEntered && detectedState != CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE))
 
 /**
  * Updates the navigator's launch-progress latches for [detectedState] once [RosterLivenessPolicy]
@@ -314,7 +328,7 @@ internal fun applyLaunchStateLatch(
     return LaunchLatchUpdate(
         careerLaunchInitiated = true,
         newCareerLaunched = current.newCareerLaunched || launchesNewCareer(finalizeToHomeMode, homeSeen = launchFlowEntered),
-        careerLaunchScreenSeen = current.careerLaunchScreenSeen || detectedState != CareerLaunchNavigator.LaunchScreenState.TAP_TO_CONTINUE,
+        careerLaunchScreenSeen = current.careerLaunchScreenSeen || isRealCareerLaunchScreen(detectedState, finalizeToHomeMode, launchFlowEntered),
         careerStartTapped = current.careerStartTapped || isPostStartCareerScreen(detectedState),
     )
 }
