@@ -12,6 +12,7 @@ import com.steve1316.uma_android_automation.bot.Game
 import com.steve1316.uma_android_automation.bot.GrandmastersAbsorbDecision
 import com.steve1316.uma_android_automation.bot.GrandmastersAbsorbInput
 import com.steve1316.uma_android_automation.bot.GrandmastersAbsorbPolicy
+import com.steve1316.uma_android_automation.bot.RaceScreenAbortGuard
 import com.steve1316.uma_android_automation.bot.Racing
 import com.steve1316.uma_android_automation.components.ButtonClose
 import com.steve1316.uma_android_automation.components.ButtonNext
@@ -51,6 +52,14 @@ class Grandmasters(game: Game) : Campaign(game) {
 
     /** Per-race retry count restored from persisted special-race state across a restart or queue retry. */
     private var restoredSpecialRaceRetries: Int = 0
+
+    /** Bounds repeated failed post-entry special-race runs so a stuck playback or finalize yields to recovery. */
+    private val specialRaceRunAbortGuard = RaceScreenAbortGuard()
+
+    override fun resetRaceScreenAbortGuards() {
+        super.resetRaceScreenAbortGuards()
+        specialRaceRunAbortGuard.reset()
+    }
 
     private fun currentSpecialRaceTraineeToken(): String =
         specialRaceTraineeToken(
@@ -111,6 +120,7 @@ class Grandmasters(game: Game) : Campaign(game) {
     internal fun resetSpecialRaceStateForFreshCareer() {
         inSpecialRace = false
         restoredSpecialRaceRetries = 0
+        specialRaceRunAbortGuard.reset()
         racing.resetForSpecialRace(preserveRetries = false)
     }
 
@@ -231,6 +241,11 @@ class Grandmasters(game: Game) : Campaign(game) {
             return true
         }
         if (grandmastersSpecialRaceMainPresent(sampler, bitmap.width, bitmap.height)) {
+            specialRaceRunAbortGuard.syncRestartAttempts(gameRestartAttemptsThisEpisode)
+            if (specialRaceRunAbortGuard.isExhausted()) {
+                MessageLog.w(TAG, "[WARN] checkCampaignSpecificConditions:: Skipping Grandmasters special-race re-entry after repeated post-entry aborts so unknown-screen recovery can escalate.")
+                return false
+            }
             return runSpecialRace(bitmap.width, bitmap.height)
         }
         return false
@@ -240,6 +255,7 @@ class Grandmasters(game: Game) : Campaign(game) {
         inSpecialRace = false
         setPendingSpecialRace(false)
         specialRaceEntryGuard.recordSuccess()
+        specialRaceRunAbortGuard.reset()
         val bitmap = game.imageUtils.getSourceBitmap()
         val sampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
         if (!grandmastersWisdomReadyOnMain(sampler, bitmap.width, bitmap.height)) return
@@ -279,6 +295,7 @@ class Grandmasters(game: Game) : Campaign(game) {
     override fun handleRaceEvents(isScheduledRace: Boolean): Boolean {
         inSpecialRace = false
         setPendingSpecialRace(false)
+        specialRaceRunAbortGuard.reset()
         maybeAbsorbWisdomOnRaceDay()
         return super.handleRaceEvents(isScheduledRace)
     }
@@ -502,12 +519,14 @@ class Grandmasters(game: Game) : Campaign(game) {
             val resultsFinalized = if (raceCompleted) racing.finalizeRaceResults(isExtra = false) else false
             completed = specialRaceRunCompleted(raceCompleted = raceCompleted, resultsFinalized = resultsFinalized)
             if (!completed) {
+                specialRaceRunAbortGuard.recordAbort()
                 MessageLog.w(
                     TAG,
                     "[GRANDMASTERS] Special race did not complete cleanly (raceCompleted=$raceCompleted, resultsFinalized=$resultsFinalized); keeping special-race state armed and reporting failure.",
                 )
                 return false
             }
+            resetRaceScreenAbortGuards()
             // Advance Special Race Progress (Next) or the Grandmasters tutorial overlay (Close) if shown right after.
             game.wait(1.5, skipWaitingForLoading = true)
             for (step in 1..4) {

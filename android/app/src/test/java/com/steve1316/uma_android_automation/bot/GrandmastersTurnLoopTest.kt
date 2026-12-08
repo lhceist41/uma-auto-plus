@@ -1736,6 +1736,31 @@ class GrandmastersTurnLoopTest {
             )
         }
 
+        @Test
+        fun `repeated post-entry special race failures yield to unknown-screen recovery instead of looping`() {
+            val guard = RaceScreenAbortGuard()
+            assertFalse(guard.isExhausted())
+            assertFalse(guard.recordAbort(), "first post-entry special race abort still allows one retry")
+            assertTrue(guard.recordAbort(), "second consecutive abort exhausts the guard so Campaign recovery escalates")
+            guard.syncRestartAttempts(1)
+            assertFalse(guard.isExhausted(), "game restart grants one bounded post-restart retry")
+            assertTrue(guard.recordAbort(), "failing again after restart returns to recovery escalation")
+            guard.syncRestartAttempts(0)
+            guard.syncRestartAttempts(1)
+            assertTrue(guard.isExhausted(), "post-restart retry stays bounded to one across restart-counter resets")
+            guard.reset()
+            assertFalse(guard.isExhausted())
+
+            val gmSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt").readText().replace("\r\n", "\n")
+            val checkSpecific = gmSrc.substringAfter("override fun checkCampaignSpecificConditions(): Boolean {").substringBefore("override fun onMainScreenEntry()")
+            assertTrue(checkSpecific.contains("specialRaceRunAbortGuard.syncRestartAttempts(gameRestartAttemptsThisEpisode)"))
+            assertTrue(checkSpecific.contains("if (specialRaceRunAbortGuard.isExhausted())"))
+            val runSpecial = gmSrc.substringAfter("private fun runSpecialRace(").substringBefore("override fun handleScenarioTryAgain(")
+            val failBlock = runSpecial.substringAfter("if (!completed) {").substringBefore("return false")
+            assertTrue(failBlock.contains("specialRaceRunAbortGuard.recordAbort()"), "failed post-entry special race must advance specialRaceRunAbortGuard")
+            assertTrue(runSpecial.contains("resetRaceScreenAbortGuards()"), "completed special race must reset abort guards")
+        }
+
         private fun findSourceFile(relativePath: String): File {
             var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
             repeat(8) {

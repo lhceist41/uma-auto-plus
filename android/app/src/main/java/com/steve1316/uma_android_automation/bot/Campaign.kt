@@ -1357,7 +1357,7 @@ abstract class Campaign(game: Game) : Task(game) {
     /** Bounds repeated failed standalone-race entries so a stuck paddock or hanging race yields to unknown-screen recovery. */
     private val standaloneRaceAbortGuard = RaceScreenAbortGuard()
 
-    protected fun resetRaceScreenAbortGuards() {
+    protected open fun resetRaceScreenAbortGuards() {
         mandatoryRacePrepAbortGuard.reset()
         standaloneRaceAbortGuard.reset()
     }
