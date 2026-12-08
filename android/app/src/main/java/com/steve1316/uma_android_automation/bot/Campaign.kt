@@ -2578,7 +2578,9 @@ abstract class Campaign(game: Game) : Task(game) {
                 MessageLog.w(TAG, "[WARN] checkMandatoryRacePrepScreen:: Goal ribbon detected but no Back button is present — not the Race Selection screen. Deferring to misc recovery.")
                 false
             }
-        } else if (game.scenario == "Unity Cup" && ButtonUnityCupRace.check(game.imageUtils, sourceBitmap = sourceBitmap)) {
+        } else if (game.scenario == "Unity Cup" &&
+            (ButtonUnityCupRace.check(game.imageUtils, sourceBitmap = sourceBitmap) || ButtonUnityCupRaceFinal.check(game.imageUtils, sourceBitmap = sourceBitmap))
+        ) {
             MessageLog.v(TAG, "[INFO] Bot is awaiting opponent selection for a Unity Cup race.")
             true
         } else {

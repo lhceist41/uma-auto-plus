@@ -166,7 +166,7 @@ class UnityCup(game: Game) : Campaign(game) {
     }
 
     override fun handleRaceEvents(isScheduledRace: Boolean): Boolean {
-        if (ButtonUnityCupRace.check(game.imageUtils)) {
+        if (ButtonUnityCupRace.check(game.imageUtils) || ButtonUnityCupRaceFinal.check(game.imageUtils)) {
             showdownAbortGuard.syncRestartAttempts(gameRestartAttemptsThisEpisode)
             if (showdownAbortGuard.isExhausted()) {
                 MessageLog.w(TAG, "[WARN] handleRaceEvents:: Skipping Unity Cup showdown re-entry after repeated aborts so unknown-screen recovery can escalate.")
@@ -255,6 +255,8 @@ class UnityCup(game: Game) : Campaign(game) {
         val hasUnityCupFinal = ButtonUnityCupRaceFinal.check(game.imageUtils)
         if (!hasUnityCupRace &&
             !hasUnityCupFinal &&
+            !ButtonSelectOpponent.check(game.imageUtils) &&
+            !ButtonUnityCupSeeAllRaceResults.check(game.imageUtils) &&
             !ButtonUnityCupWatchMainRace.check(game.imageUtils) &&
             !IconUnityCupRaceEndLogo.check(game.imageUtils)
         ) {
@@ -435,11 +437,13 @@ internal class UnityCupShowdownAbortGuard(
     }
 
     fun syncRestartAttempts(restartAttempts: Int) {
-        if (restartAttempts > lastSeenRestartAttempts && postRestartRetriesGranted < maxPostRestartRetries) {
+        if (restartAttempts > lastSeenRestartAttempts) {
             lastSeenRestartAttempts = restartAttempts
-            postRestartRetriesGranted++
-            // Grant one bounded post-restart attempt while staying one abort away from escalation.
-            consecutiveAborts = (maxConsecutiveAborts - 1).coerceAtLeast(0)
+            if (isExhausted() && postRestartRetriesGranted < maxPostRestartRetries) {
+                postRestartRetriesGranted++
+                // Grant one bounded post-restart attempt while staying one abort away from escalation.
+                consecutiveAborts = (maxConsecutiveAborts - 1).coerceAtLeast(0)
+            }
         }
     }
 
