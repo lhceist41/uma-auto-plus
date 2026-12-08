@@ -450,6 +450,19 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         }
 
         /**
+         * Clears any in-flight stillness streak and shifts the no-control clock while another app is
+         * in front, so foreign-app frames never accumulate stall evidence and returning to a healthy
+         * race starts with a clean stillness window. Callers keep `raceStartMs` ticking so a game
+         * that crashed to the launcher still exits the 210 s race budget cleanly.
+         */
+        fun onOtherAppHold(waitedMs: Long) {
+            resetStill()
+            if (waitedMs > 0L) {
+                lastControlMs += waitedMs
+            }
+        }
+
+        /**
          * True when the stall detector is armed: either on a skip-locked race after at least one
          * Skip press (frozen empty-track hang), or after a multi-Skip sequence (2+ Skip presses,
          * e.g. a finished race/retry that landed on a still letterboxed scene even if the paddock
@@ -506,7 +519,11 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             return maxOf(current, grantedPollDeadlineMs)
         }
 
-        fun recordNoControlFrame(grid: IntArray?, nowMs: Long) {
+        fun recordNoControlFrame(grid: IntArray?, nowMs: Long, gameInFront: Boolean = true) {
+            if (!gameInFront) {
+                resetStill()
+                return
+            }
             if (grid == null) return
             val still = stillReference?.let { framesStill(it, grid) } ?: false
             if (!still) {
@@ -3462,6 +3479,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 continue
             }
 
+            val ownUiInFrontBeforeCapture = OwnUiForeground.resumed
+            val otherAppInFrontBeforeCapture = !ownUiInFrontBeforeCapture && game.otherAppInFront()
             var bitmap: Bitmap = game.imageUtils.getSourceBitmap()
 
             when {
@@ -3557,11 +3576,13 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         return false
                     }
                     val nowMs = System.currentTimeMillis()
-                    val ownUiInFront = OwnUiForeground.resumed
+                    val ownUiInFront = ownUiInFrontBeforeCapture || OwnUiForeground.resumed
+                    val otherAppInFront = otherAppInFrontBeforeCapture || (!ownUiInFront && game.otherAppInFront())
+                    val gameInFront = gameInFrontForStallRestart(ownUiInFront = ownUiInFront, otherAppInFront = otherAppInFront)
                     val letterboxed =
-                        !ownUiInFront &&
+                        gameInFront &&
                             isLetterboxedRaceScene(SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }, bitmap.width, bitmap.height)
-                    if (!ownUiInFront) {
+                    if (gameInFront) {
                         if (letterboxed) {
                             stallTracker.onPostRaceSignal()
                         }
@@ -3571,8 +3592,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                             stallTracker.onResultsScreenSeen()
                         }
                     }
-                    if (!ownUiInFront && stallTracker.isEligibleForStallProbe() && !stallTracker.restartTriggered) {
-                        stallTracker.recordNoControlFrame(game.frozenFrameGridOf(bitmap), nowMs)
+                    if (gameInFront && stallTracker.isEligibleForStallProbe() && !stallTracker.restartTriggered) {
+                        stallTracker.recordNoControlFrame(game.frozenFrameGridOf(bitmap), nowMs, gameInFront = true)
                         if (stallTracker.shouldProbePhoto(nowMs)) {
                             val stripY = (bitmap.height * 0.85).toInt()
                             val stripH = (bitmap.height - stripY).coerceAtLeast(1)
@@ -3623,7 +3644,12 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         }
                     }
                     val beforeHoldMs = System.currentTimeMillis()
-                    if (!game.holdBlindInputForOwnUi()) {
+                    if (otherAppInFront) {
+                        // Keep the 210s race budget ticking in case the game crashed to the launcher, while
+                        // never feeding foreign-app frames into stillness or sending blind taps into another app.
+                        game.wait(1.5, skipWaitingForLoading = true)
+                        stallTracker.onOtherAppHold(System.currentTimeMillis() - beforeHoldMs)
+                    } else if (!game.holdBlindInputForOwnUi()) {
                         Log.d(TAG, "[DEBUG] runRaceWithRetries:: No components detected. Tapping to progress...")
                         if (letterboxed) {
                             val (tapX, tapY) = raceFallbackTapPoint(isLetterboxed = true, width = bitmap.width, height = bitmap.height)

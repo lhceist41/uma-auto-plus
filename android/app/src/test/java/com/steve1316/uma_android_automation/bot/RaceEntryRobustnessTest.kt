@@ -626,29 +626,61 @@ class RaceEntryRobustnessTest {
             assertFalse(topDeadline.contains("reopenGame("), "top-of-loop budget check must exit cleanly, never restart on stale state")
 
             val dialogsIdx = loop.indexOf("if (campaign.tryHandleAllDialogs(")
+            val preCaptureGuardIdx = loop.indexOf("val otherAppInFrontBeforeCapture = !ownUiInFrontBeforeCapture && game.otherAppInFront()")
             val captureIdx = loop.indexOf("var bitmap: Bitmap = game.imageUtils.getSourceBitmap()")
             val nextIdx = loop.indexOf("ButtonNext.check(game.imageUtils, sourceBitmap = bitmap)")
-            val ownUiGuardIdx = loop.indexOf("if (!ownUiInFront && stallTracker.isEligibleForStallProbe() && !stallTracker.restartTriggered) {")
-            val recordIdx = loop.indexOf("stallTracker.recordNoControlFrame(game.frozenFrameGridOf(bitmap), nowMs)")
+            val foregroundGuardIdx = loop.indexOf("if (gameInFront && stallTracker.isEligibleForStallProbe() && !stallTracker.restartTriggered) {")
+            val recordIdx = loop.indexOf("stallTracker.recordNoControlFrame(game.frozenFrameGridOf(bitmap), nowMs, gameInFront = true)")
             val earlyRestartIdx = loop.indexOf("if (stallTracker.shouldRestartNow(nowMs) &&\n                            gameInFrontForStallRestart(")
             val expiryRestartIdx = loop.indexOf("if (nowMs - raceStartMs > budgetMs &&\n                            stallTracker.shouldRestartOnBudgetExpiry(nowMs) &&\n                            gameInFrontForStallRestart(")
             assertTrue(
-                dialogsIdx in 0 until captureIdx &&
+                dialogsIdx in 0 until preCaptureGuardIdx &&
+                    preCaptureGuardIdx < captureIdx &&
                     captureIdx < nextIdx &&
-                    nextIdx < ownUiGuardIdx &&
-                    ownUiGuardIdx < recordIdx &&
+                    nextIdx < foregroundGuardIdx &&
+                    foregroundGuardIdx < recordIdx &&
                     recordIdx < earlyRestartIdx &&
                     earlyRestartIdx < expiryRestartIdx,
-                "expiry restart must run only after dialogs, fresh capture, ButtonNext, own-UI guard, and recordNoControlFrame",
+                "foreground game check must run before capture and gate recordNoControlFrame and both restarts",
             )
             assertTrue(Racing.gameInFrontForStallRestart(ownUiInFront = false, otherAppInFront = false))
             assertFalse(Racing.gameInFrontForStallRestart(ownUiInFront = true, otherAppInFront = false), "own UI in front must block stall restart")
             assertFalse(Racing.gameInFrontForStallRestart(ownUiInFront = false, otherAppInFront = true), "another foreground app must block stall restart")
-            assertTrue(loop.contains("val ownUiInFront = OwnUiForeground.resumed"), "stall capture must skip while own UI is in front")
+            assertTrue(loop.contains("val ownUiInFrontBeforeCapture = OwnUiForeground.resumed"), "foreground check must capture own UI state before screenshot")
+            assertTrue(loop.contains("val gameInFront = gameInFrontForStallRestart(ownUiInFront = ownUiInFront, otherAppInFront = otherAppInFront)"))
             assertTrue(
                 loop.contains("gameInFrontForStallRestart(ownUiInFront = OwnUiForeground.resumed, otherAppInFront = game.otherAppInFront())"),
                 "both stall restart branches must re-check own UI and foreground game package right before reopen",
             )
+
+            // Another app in front must never feed frames into stillness, nor trigger a restart when the player returns.
+            val foreignTransitionTracker = Racing.SkipLockedRaceStallTracker()
+            foreignTransitionTracker.onRaceStart(nowMs = 0L, restartAlreadyUsedForRace = false)
+            foreignTransitionTracker.onSkipLockedDetected(nowMs = 1_000L)
+            foreignTransitionTracker.onSkipPressed(nowMs = 2_000L)
+            val foreignStaticFrame = IntArray(32 * 18) { 40 }
+            val liveReturnFrame = IntArray(32 * 18) { 120 }
+            // Brief game frame, then 45s of static foreign-app frames (never recorded because gameInFront = false).
+            foreignTransitionTracker.recordNoControlFrame(liveReturnFrame, nowMs = 5_000L, gameInFront = true)
+            for (step in 1..15) {
+                val t = 5_000L + step * 3_000L
+                foreignTransitionTracker.recordNoControlFrame(foreignStaticFrame, nowMs = t, gameInFront = false)
+                foreignTransitionTracker.onOtherAppHold(3_000L)
+                assertFalse(foreignTransitionTracker.isSceneStill(t), "foreign-app frames must never build strict stillness")
+                assertFalse(foreignTransitionTracker.isVenueCameraStatic(t), "foreign-app frames must never build venue-static streak")
+                assertFalse(foreignTransitionTracker.shouldRestartNow(t))
+                assertFalse(foreignTransitionTracker.shouldRestartOnBudgetExpiry(t))
+            }
+            // Player returns to the game: first two frames back must not trigger a restart immediately.
+            foreignTransitionTracker.recordNoControlFrame(liveReturnFrame, nowMs = 52_000L, gameInFront = true)
+            assertFalse(foreignTransitionTracker.shouldRestartNow(52_000L), "returning from another app must not immediately restart a healthy race")
+            assertFalse(foreignTransitionTracker.shouldRestartOnBudgetExpiry(52_000L))
+
+            // Wiring: foreign-app branch skips blind game.tap(...) and calls onOtherAppHold without shifting raceStartMs.
+            val foreignHoldBlock = loop.substringAfter("if (otherAppInFront) {").substringBefore("} else if (!game.holdBlindInputForOwnUi()) {")
+            assertFalse(foreignHoldBlock.contains("game.tap("), "foreign-app branch must never send blind taps into another app")
+            assertFalse(foreignHoldBlock.contains("raceStartMs +="), "foreign-app branch must keep 210s race budget ticking if the game crashed to launcher")
+            assertTrue(foreignHoldBlock.contains("stallTracker.onOtherAppHold("), "foreign-app branch must clear stillness and shift lastControlMs")
 
             val earlyBlock = loop.substring(earlyRestartIdx, expiryRestartIdx)
             assertTrue(earlyBlock.contains("stallRestartTurnBudget.recordRestart(currentQueueRun, game.scenario, restartTurnObserved, nowMs)"))
