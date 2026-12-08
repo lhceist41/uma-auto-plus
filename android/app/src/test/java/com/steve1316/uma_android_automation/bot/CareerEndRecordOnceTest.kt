@@ -280,14 +280,33 @@ class CareerEndRecordOnceTest {
             assertEquals(TaskResultCode.TASK_RESULT_SKIPPED_BY_QUEUE, skipInDupWindow?.code)
             assertNull(com.steve1316.uma_android_automation.StartModule.duplicateCareerEndInterruptResult(stopRequested = false, skipRequested = false))
 
-            // Wiring: Campaign sets StartModule.lastCareerEndAlreadyRecorded on the dedupe branch;
-            // StartModule marks/clears persisted credit on CareerEndKey, resolves duplicates BEFORE
+            // Wiring: Campaign sets StartModule.lastCareerEndAlreadyRecorded and lastCareerEndKey;
+            // StartModule marks/clears persisted credit scoped to currentRunCareerEndKey, resolves duplicates BEFORE
             // decideRunRetry and recordRun, and keeps run i pending on every unfinished resolver exit.
             assertTrue(ledgerLine.contains("StartModule.lastCareerEndAlreadyRecorded = false"))
             assertTrue(ledgerLine.contains("StartModule.lastCareerEndAlreadyRecorded = true"))
+            assertTrue(ledgerLine.contains("StartModule.lastCareerEndKey = null"))
+            assertTrue(ledgerLine.contains("StartModule.lastCareerEndKey = recordedKey"))
+            assertTrue(ledgerLine.contains("StartModule.lastCareerEndKey = if (keyPersisted) writtenKey else null"))
             val startSrc = source("StartModule.kt")
-            assertTrue(startSrc.contains("markPersistedCareerEndCredited(context, i, lastCareerEndTrainee, lastCareerEndScenario)"))
-            assertTrue(startSrc.contains("clearPersistedCareerEndCredit(context)"))
+            assertTrue(startSrc.contains("markPersistedCareerEndCredited(context, i, currentRunCareerEndKey)"))
+            assertTrue(startSrc.contains("clearPersistedCareerEndCredit(context, currentRunCareerEndKey)"))
+
+            // Identity-scoped credit helpers never relabel or revoke a previous career's key
+            // when the current run wrote no key (unreadable fans) or wrote a different row.
+            val prevSame = markCareerEndKeyCredited(CareerEndKey("King Halo", "Grandmasters", fans = 120_000, atMs = 10_000L), 1)!!
+            val newerSame = CareerEndKey("King Halo", "Grandmasters", fans = 120_000, atMs = 90_000L)
+            assertNull(markCareerEndKeyCreditedIfMatches(prevSame, expected = null, creditedRun = 2))
+            assertNull(clearCareerEndKeyCreditIfMatches(prevSame, expected = null))
+            assertNull(markCareerEndKeyCreditedIfMatches(prevSame, expected = newerSame, creditedRun = 2))
+            assertNull(clearCareerEndKeyCreditIfMatches(prevSame, expected = newerSame))
+            val matchedReentry = markCareerEndKeyCreditedIfMatches(revoked, expected = revoked, creditedRun = 1)
+            assertNotNull(matchedReentry)
+            assertTrue(matchedReentry!!.credited && matchedReentry.creditedRun == 1)
+            val revokedAgain = clearCareerEndKeyCreditIfMatches(matchedReentry, expected = revoked)
+            assertNotNull(revokedAgain)
+            assertFalse(revokedAgain!!.credited)
+            assertNull(revokedAgain.creditedRun)
             assertTrue(startSrc.contains("careerEndKeyAlreadyCredited(savedCareerEndKey, i, resumedQueue)"))
             assertTrue(
                 startSrc.contains(

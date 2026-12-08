@@ -137,13 +137,44 @@ internal fun careerEndKeyValue(key: CareerEndKey): String =
             key.creditedRun?.let { put("creditedRun", it) }
         }.toString()
 
+/** True when [a] and [b] identify the same recorded career-end row. */
+internal fun careerEndKeysMatchIdentity(a: CareerEndKey, b: CareerEndKey): Boolean =
+    a.trainee == b.trainee && a.scenario == b.scenario && a.fans == b.fans && a.atMs == b.atMs
+
 /** Marks a recorded [CareerEndKey] as credited to [creditedRun] when `completedRuns` increments. */
 internal fun markCareerEndKeyCredited(saved: CareerEndKey?, creditedRun: Int): CareerEndKey? =
     saved?.copy(credited = true, creditedRun = creditedRun, legacyUnversioned = false)
 
+/**
+ * Marks [saved] as credited to [creditedRun] only when [expected] is non-null and identifies the
+ * same recorded career-end row. Returns null when this run wrote no key (for example when final fan
+ * OCR failed) or recorded a different career, so an earlier career's key is never relabeled.
+ */
+internal fun markCareerEndKeyCreditedIfMatches(
+    saved: CareerEndKey?,
+    expected: CareerEndKey?,
+    creditedRun: Int,
+): CareerEndKey? {
+    if (saved == null || expected == null || !careerEndKeysMatchIdentity(saved, expected)) return null
+    return markCareerEndKeyCredited(saved, creditedRun)
+}
+
 /** Clears the credited flag on [saved] when `haltCareerNotFinished` / `markFinishLost` revokes credit. */
 internal fun clearCareerEndKeyCredit(saved: CareerEndKey?): CareerEndKey? =
     saved?.copy(credited = false, creditedRun = null, legacyUnversioned = false)
+
+/**
+ * Clears the credited flag on [saved] only when [expected] is non-null and identifies the same
+ * recorded career-end row. Returns null when this run wrote no key or recorded a different career,
+ * so a single-run or queued revocation never clears an earlier career's credit.
+ */
+internal fun clearCareerEndKeyCreditIfMatches(
+    saved: CareerEndKey?,
+    expected: CareerEndKey?,
+): CareerEndKey? {
+    if (saved == null || expected == null || !careerEndKeysMatchIdentity(saved, expected)) return null
+    return clearCareerEndKeyCredit(saved)
+}
 
 /**
  * Upgrade bridge: a legacy 4-field [CareerEndKey] (written before `credited` was persisted) paired

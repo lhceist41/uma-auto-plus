@@ -4722,8 +4722,10 @@ abstract class Campaign(game: Game) : Task(game) {
         val completed = result.code == TaskResultCode.TASK_RESULT_COMPLETE
         val recordedKey = parseCareerEndKey(StartModule.queueStateValue(game.myContext, CAREER_END_KEY_SETTING))
         StartModule.lastCareerEndAlreadyRecorded = false
+        StartModule.lastCareerEndKey = null
         if (careerEndAlreadyRecorded(recordedKey, resolvedName, scenarioToken, trainee.fans, game.careerLaunched, completed, nowMs)) {
             StartModule.lastCareerEndAlreadyRecorded = true
+            StartModule.lastCareerEndKey = recordedKey
             return "[CAREER_END] Already recorded for this career ($resolvedName, $scenarioToken); not recording it again. Re-read: fans=${trainee.fans} " +
                 "spd=${st.speed} sta=${st.stamina} pwr=${st.power} grt=${st.guts} wit=${st.wit} skillPts=$skillPts estScore=${trainee.estimatedRank?.totalScore ?: "none"}"
         }
@@ -4772,7 +4774,10 @@ abstract class Campaign(game: Game) : Task(game) {
         runCatching {
             scenarioCareerEndRecord(careerEndFp, resolvedName, scenarioToken, outcome)?.let { OutcomeCorpus.append(game.myContext, it) }
         }.onFailure { MessageLog.w(TAG, "[OUTCOME] Failed to append the scenario career-end record: $it") }
-        if (completed && trainee.fans > 0) StartModule.setQueueStateValue(game.myContext, CAREER_END_KEY_SETTING, careerEndKeyValue(CareerEndKey(resolvedName, scenarioToken, trainee.fans, nowMs)))
+        val writtenKey = if (completed && trainee.fans > 0) CareerEndKey(resolvedName, scenarioToken, trainee.fans, nowMs) else null
+        val keyPersisted =
+            if (completed && trainee.fans > 0) StartModule.setQueueStateValue(game.myContext, CAREER_END_KEY_SETTING, careerEndKeyValue(writtenKey!!)) else false
+        StartModule.lastCareerEndKey = if (keyPersisted) writtenKey else null
         if (completed) {
             runCatching { StartModule.setQueueStateValue(game.myContext, CAREER_PROGRESS_SETTING, "") }
             runCatching { Racing.resetStallRestartBudget(game.myContext) }

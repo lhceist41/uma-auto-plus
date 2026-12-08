@@ -41,6 +41,7 @@ import com.steve1316.automation_library.utils.NotificationUtils
 import com.steve1316.automation_library.utils.SettingsHelper
 import com.steve1316.automation_library.utils.StopServiceReceiver
 import com.steve1316.uma_android_automation.bot.CAREER_END_KEY_SETTING
+import com.steve1316.uma_android_automation.bot.CareerEndKey
 import com.steve1316.uma_android_automation.bot.CareerFinalizeGate
 import com.steve1316.uma_android_automation.bot.ConnectionLostException
 import com.steve1316.uma_android_automation.bot.Game
@@ -50,9 +51,9 @@ import com.steve1316.uma_android_automation.bot.TaskResult
 import com.steve1316.uma_android_automation.bot.TaskResultCode
 import com.steve1316.uma_android_automation.bot.careerEndKeyAlreadyCredited
 import com.steve1316.uma_android_automation.bot.careerEndKeyValue
-import com.steve1316.uma_android_automation.bot.clearCareerEndKeyCredit
+import com.steve1316.uma_android_automation.bot.clearCareerEndKeyCreditIfMatches
 import com.steve1316.uma_android_automation.bot.hasSecureSettingsGrant as secureSettingsGranted
-import com.steve1316.uma_android_automation.bot.markCareerEndKeyCredited
+import com.steve1316.uma_android_automation.bot.markCareerEndKeyCreditedIfMatches
 import com.steve1316.uma_android_automation.bot.migrateLegacyCareerEndKeyForLaunchingResume
 import com.steve1316.uma_android_automation.bot.parseCareerEndKey
 import com.steve1316.uma_android_automation.bot.pickedScenarioMatchesRun
@@ -231,6 +232,10 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         /** True when the latest [lastCareerEndSeq] stash re-entered a career already credited before a restart or finalize refusal. */
         @Volatile
         var lastCareerEndAlreadyRecorded: Boolean = false
+
+        /** The exact [CareerEndKey] persisted or matched by the latest [lastCareerEndSeq] stash; null when no key was written (e.g. unreadable fans). */
+        @Volatile
+        internal var lastCareerEndKey: CareerEndKey? = null
 
         /** When true, the current run should be skipped and the queue should advance. */
         @Volatile
@@ -834,24 +839,22 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     "run $runIndex could not launch after finalizing the prior credited career: $detail"
             }
 
-        /** Marks the recorded `careerEndKey` row credited to [creditedRun] when `completedRuns` increments. */
+        /** Marks the recorded `careerEndKey` row credited to [creditedRun] when `completedRuns` increments, only if it matches [expectedKey]. */
         internal fun markPersistedCareerEndCredited(
             context: Context,
             creditedRun: Int,
-            trainee: String?,
-            scenario: String?,
+            expectedKey: CareerEndKey?,
         ) {
             val saved = parseCareerEndKey(queueStateValue(context, CAREER_END_KEY_SETTING)) ?: return
-            if ((trainee != null && saved.trainee != trainee) || (scenario != null && saved.scenario != scenario)) return
-            markCareerEndKeyCredited(saved, creditedRun)?.let {
+            markCareerEndKeyCreditedIfMatches(saved, expectedKey, creditedRun)?.let {
                 setQueueStateValue(context, CAREER_END_KEY_SETTING, careerEndKeyValue(it))
             }
         }
 
-        /** Clears the credited flag on `careerEndKey` when `haltCareerNotFinished` / `markFinishLost` revokes credit. */
-        internal fun clearPersistedCareerEndCredit(context: Context) {
+        /** Clears the credited flag on `careerEndKey` when `haltCareerNotFinished` / `markFinishLost` revokes credit, only if it matches [expectedKey]. */
+        internal fun clearPersistedCareerEndCredit(context: Context, expectedKey: CareerEndKey?) {
             val saved = parseCareerEndKey(queueStateValue(context, CAREER_END_KEY_SETTING)) ?: return
-            clearCareerEndKeyCredit(saved)?.let {
+            clearCareerEndKeyCreditIfMatches(saved, expectedKey)?.let {
                 setQueueStateValue(context, CAREER_END_KEY_SETTING, careerEndKeyValue(it))
             }
         }
@@ -3249,6 +3252,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 // looking for the wrong thing.
                 var queueHaltCareerInFlight = false
                 var lastCareerFinished = false
+                var currentRunCareerEndKey: CareerEndKey? = null
                 // The halted run's career was played to its end but the game kept it: that run is not among the finished ones.
                 var queueHaltFinishLost = false
                 // True when a stop ended a run mid-career: that career is still in the slot, so the saved run is kept for Start to re-enter.
@@ -3292,7 +3296,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     queueHaltFinishLost = true
                     lastCareerFinished = false
                     completedRuns--
-                    clearPersistedCareerEndCredit(context)
+                    clearPersistedCareerEndCredit(context, currentRunCareerEndKey)
                     ledger.markFinishLost(run)?.let {
                         StatusBoard.runUpdated(it)
                         QueueLedger.refreshOpenSession(context, ledger.sessionId, ledger.openJson())
@@ -3471,6 +3475,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     QueueLedger.refreshOpenSession(context, ledger.sessionId, ledger.openJson())
                     val runStartedAt = System.currentTimeMillis()
                     var careerEndSeqBeforeRun = lastCareerEndSeq
+                    currentRunCareerEndKey = null
 
                     if (enableRunQueue && rotation.enabled) reapplyLiveRotationSlot(i)
 
@@ -3713,6 +3718,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     }
 
                     // Evaluate the result.
+                    currentRunCareerEndKey = if (lastCareerEndSeq != careerEndSeqBeforeRun) lastCareerEndKey else null
                     val enteredWithCareerInFlight = runEnteredWithCareerInFlight(runCareerInFlight, i, startFromRun, coldStartConfirmedCareer)
                     when (effectiveResult.code) {
                         TaskResultCode.TASK_RESULT_MANUALLY_STOPPED -> {
@@ -3740,7 +3746,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         TaskResultCode.TASK_RESULT_COMPLETE -> {
                             completedRuns++
                             if (runsCareerFinalizeForScenario(runScenario)) {
-                                markPersistedCareerEndCredited(context, i, lastCareerEndTrainee, lastCareerEndScenario)
+                                markPersistedCareerEndCredited(context, i, currentRunCareerEndKey)
                             }
                         }
                         TaskResultCode.TASK_RESULT_SKIPPED_BY_QUEUE -> {
@@ -3889,7 +3895,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 lastCareerFinished = false
                                 completedRuns = (completedRuns - 1).coerceAtLeast(0)
                                 ledger.completedRuns = completedRuns
-                                clearPersistedCareerEndCredit(context)
+                                clearPersistedCareerEndCredit(context, currentRunCareerEndKey)
                                 ledger.markFinishLost(i)?.let {
                                     StatusBoard.runUpdated(it)
                                     QueueLedger.refreshOpenSession(context, ledger.sessionId, ledger.openJson())

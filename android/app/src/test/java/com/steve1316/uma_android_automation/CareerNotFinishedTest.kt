@@ -1,7 +1,13 @@
 package com.steve1316.uma_android_automation
 
+import com.steve1316.uma_android_automation.bot.CareerEndKey
+import com.steve1316.uma_android_automation.bot.clearCareerEndKeyCreditIfMatches
+import com.steve1316.uma_android_automation.bot.markCareerEndKeyCredited
+import com.steve1316.uma_android_automation.bot.markCareerEndKeyCreditedIfMatches
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
@@ -217,8 +223,37 @@ class CareerNotFinishedTest {
             val singleBranch = finalize.substringAfter("} else if (enableRunQueue && finalizeResult.reasonKey == \"CAREER_NOT_FINISHED\") {").substringAfter("} else {")
             assertTrue(singleBranch.contains("if (finalizeResult.reasonKey == \"CAREER_NOT_FINISHED\") {"))
             assertTrue(singleBranch.contains("completedRuns = (completedRuns - 1).coerceAtLeast(0)"))
-            assertTrue(singleBranch.contains("clearPersistedCareerEndCredit(context)"))
+            assertTrue(singleBranch.contains("clearPersistedCareerEndCredit(context, currentRunCareerEndKey)"))
             assertTrue(singleBranch.contains("ledger.markFinishLost(i)"))
+
+            // Scoped SQLite credit marking and revocation: if the current run wrote no CareerEndKey
+            // (for example final fan OCR failed), neither marking nor revoking may touch an earlier
+            // career's key, even for the same trainee and scenario.
+            val prevDifferentTrainee = markCareerEndKeyCredited(CareerEndKey("King_Halo", "Grandmasters", 180_000, 1_000L), 1)!!
+            assertNull(markCareerEndKeyCreditedIfMatches(prevDifferentTrainee, expected = null, creditedRun = 1))
+            assertNull(clearCareerEndKeyCreditIfMatches(prevDifferentTrainee, expected = null))
+
+            val prevSameTrainee = markCareerEndKeyCredited(CareerEndKey("Oguri_Cap", "URA_Finale", 210_000, 1_000L), 2)!!
+            assertNull(markCareerEndKeyCreditedIfMatches(prevSameTrainee, expected = null, creditedRun = 1))
+            assertNull(clearCareerEndKeyCreditIfMatches(prevSameTrainee, expected = null))
+
+            val currentKey = CareerEndKey("Oguri_Cap", "URA_Finale", 240_000, 5_000L)
+            assertNull(markCareerEndKeyCreditedIfMatches(prevSameTrainee, expected = currentKey, creditedRun = 1))
+            assertNull(clearCareerEndKeyCreditIfMatches(prevSameTrainee, expected = currentKey))
+
+            val markedCurrent = markCareerEndKeyCreditedIfMatches(currentKey, expected = currentKey, creditedRun = 1)
+            assertNotNull(markedCurrent)
+            assertTrue(markedCurrent!!.credited)
+            assertEquals(1, markedCurrent.creditedRun)
+            val clearedCurrent = clearCareerEndKeyCreditIfMatches(markedCurrent, expected = currentKey)
+            assertNotNull(clearedCurrent)
+            assertFalse(clearedCurrent!!.credited)
+            assertNull(clearedCurrent.creditedRun)
+
+            val markHelper = body(start, "internal fun markPersistedCareerEndCredited(")
+            val clearHelper = body(start, "internal fun clearPersistedCareerEndCredit(")
+            assertTrue(markHelper.contains("markCareerEndKeyCreditedIfMatches(saved, expectedKey, creditedRun)"))
+            assertTrue(clearHelper.contains("clearCareerEndKeyCreditIfMatches(saved, expectedKey)"))
         }
     }
 
