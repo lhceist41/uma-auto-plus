@@ -1,5 +1,8 @@
 package com.steve1316.uma_android_automation.bot
 
+import com.steve1316.uma_android_automation.bot.campaigns.UnityCupShowdownAbortGuard
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
@@ -8,6 +11,7 @@ import java.io.File
 @DisplayName("Unity Cup race event loop termination")
 class UnityCupRaceLoopTest {
     private val unityCup by lazy { sourceFile("bot/campaigns/UnityCup.kt").readText().replace("\r\n", "\n") }
+    private val campaign by lazy { sourceFile("bot/Campaign.kt").readText().replace("\r\n", "\n") }
 
     @Test
     fun `timeout check runs before dialog and button branches so a lingering control cannot pin the loop`() {
@@ -51,6 +55,42 @@ class UnityCupRaceLoopTest {
         )
         val waitCount = Regex(Regex.escape("game.wait(0.5, skipWaitingForLoading = true)")).findAll(seeAllBranch).count()
         assertTrue(waitCount == 3, "all three failed Watch/SeeAll/checkDisabled paths must yield cleanly (found $waitCount)")
+    }
+
+    @Test
+    fun `repeated Unity Cup showdown aborts yield to unknown-screen recovery instead of looping with fresh clocks`() {
+        val guard = UnityCupShowdownAbortGuard(maxConsecutiveAborts = 2)
+        assertFalse(guard.isExhausted())
+        assertFalse(guard.recordAbort(), "first showdown abort still allows one retry")
+        assertTrue(guard.recordAbort(), "second consecutive abort must exhaust guard so Campaign recovery escalates")
+        assertTrue(guard.isExhausted())
+
+        // After recoverFromUnknownScreen restarts the game once, guard grants one post-restart retry.
+        guard.syncRestartAttempts(1)
+        assertFalse(guard.isExhausted(), "post-restart sync must grant one fresh showdown attempt")
+        assertTrue(guard.recordAbort(), "a failure after restart immediately returns to recovery escalation")
+        assertTrue(guard.isExhausted())
+
+        // Reaching main screen or completing a showdown resets the guard completely.
+        guard.reset()
+        assertEquals(0, guard.consecutiveAborts)
+        assertFalse(guard.isExhausted())
+
+        // Wiring: UnityCup guards checkMandatoryRacePrepScreen, handleRaceEvents, and checkCampaignSpecificConditions,
+        // records aborts on all three failure exits (including short opponent list), resets opponent selection on short
+        // opponent list, and Campaign does not reset consecutiveUnknownScreenCount when handleRaceEvents returns false.
+        val prepCheck = unityCup.substringAfter("override fun checkMandatoryRacePrepScreen(): Boolean {").substringBefore("override fun handleRaceEvents(")
+        assertTrue(prepCheck.contains("showdownAbortGuard.isExhausted()"))
+        val specificCheck = unityCup.substringAfter("override fun checkCampaignSpecificConditions(): Boolean {").substringBefore("private fun analyzeOpponentRacePrediction(")
+        assertTrue(specificCheck.contains("showdownAbortGuard.isExhausted()"))
+
+        val shortListBlock = unityCup.substringAfter("if (opponents.size != 3) {").substringBefore("// findAll order is not guaranteed")
+        assertTrue(shortListBlock.contains("resetOpponentSelection()"), "short opponent list must clear bOverrideOpponentSelection")
+        assertTrue(shortListBlock.contains("showdownAbortGuard.recordAbort()"))
+
+        val mandatoryBranch = campaign.substringAfter("} else if (checkMandatoryRacePrepScreen()) {").substringBefore("} else if (checkRacingScreen()) {")
+        assertTrue(mandatoryBranch.contains("if (!handleRaceEvents()) {"), "mandatory prep branch must check handleRaceEvents() return value")
+        assertTrue(mandatoryBranch.contains("detectedKnownScreen = false"), "failed handleRaceEvents() must not reset consecutiveUnknownScreenCount")
     }
 
     private fun sourceFile(relative: String): File {

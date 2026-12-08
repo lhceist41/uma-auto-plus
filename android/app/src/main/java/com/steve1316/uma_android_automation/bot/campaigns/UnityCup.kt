@@ -55,6 +55,12 @@ class UnityCup(game: Game) : Campaign(game) {
     private var bestPredictionIndex: Int = 0
 
     /**
+     * Bounds consecutive Unity Cup showdown aborts so a stuck showdown screen escalates through
+     * [Campaign]'s unknown-screen recovery instead of re-entering with fresh 2m/10m clocks forever.
+     */
+    private val showdownAbortGuard = UnityCupShowdownAbortGuard()
+
+    /**
      * Minimum weighted score (double circle = 2, single = 1, five slots) for a confident win; 6 also admits
      * strong-singles rows (2 doubles + 2 singles, 1 double + 4 singles). Not a raw circle count: three singles score 3
      * and fail.
@@ -135,8 +141,24 @@ class UnityCup(game: Game) : Campaign(game) {
         }
     }
 
+    override fun onMainScreenEntry() {
+        super.onMainScreenEntry()
+        showdownAbortGuard.reset()
+    }
+
+    override fun checkMandatoryRacePrepScreen(): Boolean {
+        showdownAbortGuard.syncRestartAttempts(gameRestartAttemptsThisEpisode)
+        if (showdownAbortGuard.isExhausted()) return false
+        return super.checkMandatoryRacePrepScreen()
+    }
+
     override fun handleRaceEvents(isScheduledRace: Boolean): Boolean {
         if (ButtonUnityCupRace.check(game.imageUtils)) {
+            showdownAbortGuard.syncRestartAttempts(gameRestartAttemptsThisEpisode)
+            if (showdownAbortGuard.isExhausted()) {
+                MessageLog.w(TAG, "[WARN] handleRaceEvents:: Skipping Unity Cup showdown re-entry after repeated aborts so unknown-screen recovery can escalate.")
+                return false
+            }
             // Handle the Unity Cup race.
             MessageLog.i(TAG, "[UNITY_CUP] Will start the process for Unity Cup race handling.")
             // Record a non-catalog entered-race fact and report completion only when the showdown
@@ -153,6 +175,8 @@ class UnityCup(game: Game) : Campaign(game) {
     }
 
     override fun checkCampaignSpecificConditions(): Boolean {
+        showdownAbortGuard.syncRestartAttempts(gameRestartAttemptsThisEpisode)
+        if (showdownAbortGuard.isExhausted()) return false
         return handleRaceEventsUnityCup()
     }
 
@@ -251,6 +275,7 @@ class UnityCup(game: Game) : Campaign(game) {
                 // reset, and a leftover bOverrideOpponentSelection would insta-OK the next showdown's first
                 // opponent.
                 resetOpponentSelection()
+                showdownAbortGuard.recordAbort()
                 return false
             }
 
@@ -277,6 +302,8 @@ class UnityCup(game: Game) : Campaign(game) {
                     val opponents: ArrayList<Point> = LabelUnityCupOpponentSelectionLaurel.findAll(game.imageUtils, sourceBitmap = sourceBitmap)
                     if (opponents.size != 3) {
                         MessageLog.e(TAG, "[ERROR] handleRaceEventsUnityCup:: Failed to detect all three opponents on opponent selection screen.")
+                        resetOpponentSelection()
+                        showdownAbortGuard.recordAbort()
                         return false
                     }
                     // findAll order is not guaranteed; index semantics are top-to-bottom.
@@ -306,6 +333,7 @@ class UnityCup(game: Game) : Campaign(game) {
                                 if (!racing.runRaceWithRetries()) {
                                     MessageLog.w(TAG, "[WARN] handleRaceEventsUnityCup:: Main race did not complete cleanly. Exiting Unity Cup race loop...")
                                     resetOpponentSelection()
+                                    showdownAbortGuard.recordAbort()
                                     return false
                                 }
                                 if (!mainRaceWindowRefreshed) {
@@ -341,6 +369,7 @@ class UnityCup(game: Game) : Campaign(game) {
                 // This is our only natural exit point from this function.
                 IconUnityCupRaceEndLogo.check(game.imageUtils, sourceBitmap = sourceBitmap) && ButtonNext.click(game.imageUtils, sourceBitmap = sourceBitmap) -> {
                     MessageLog.i(TAG, "[INFO] Race event completed.")
+                    showdownAbortGuard.reset()
                     return true
                 }
 
@@ -368,5 +397,40 @@ class UnityCup(game: Game) : Campaign(game) {
         bOverrideOpponentSelection = false
         bestPredictionScore = -1
         bestPredictionIndex = 0
+    }
+}
+
+/**
+ * Bounds consecutive Unity Cup showdown aborts before yielding to [Campaign]'s unknown-screen
+ * recovery ladder. After a game restart increments `gameRestartAttemptsThisEpisode`, grants one
+ * fresh post-restart attempt before yielding back to recovery / stop.
+ */
+internal class UnityCupShowdownAbortGuard(
+    val maxConsecutiveAborts: Int = 2,
+) {
+    var consecutiveAborts: Int = 0
+        private set
+    private var lastSeenRestartAttempts: Int = 0
+
+    fun isExhausted(): Boolean = consecutiveAborts >= maxConsecutiveAborts
+
+    fun recordAbort(): Boolean {
+        consecutiveAborts++
+        return isExhausted()
+    }
+
+    fun syncRestartAttempts(restartAttempts: Int) {
+        if (restartAttempts > lastSeenRestartAttempts) {
+            lastSeenRestartAttempts = restartAttempts
+            // Grant one fresh post-restart attempt while staying one abort away from escalation.
+            consecutiveAborts = (maxConsecutiveAborts - 1).coerceAtLeast(0)
+        } else if (restartAttempts == 0 && lastSeenRestartAttempts > 0) {
+            lastSeenRestartAttempts = 0
+        }
+    }
+
+    fun reset() {
+        consecutiveAborts = 0
+        lastSeenRestartAttempts = 0
     }
 }

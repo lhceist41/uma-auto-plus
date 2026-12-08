@@ -1132,7 +1132,7 @@ abstract class Campaign(game: Game) : Task(game) {
 
     /** Bounded so a relaunch that restores no driveable screen cannot storm; once spent, the stop is flagged game-unrecoverable so the queue pauses.
      * Each attempt gets a fresh unknown-screen budget so a cold boot can land. */
-    private var gameRestartAttemptsThisEpisode: Int = 0
+    protected var gameRestartAttemptsThisEpisode: Int = 0
 
     private val maxGameRestartAttempts: Int = 3
 
@@ -4923,11 +4923,16 @@ abstract class Campaign(game: Game) : Task(game) {
                     updateDate(isOnMainScreen = false)
                     checkConfiguredTurnStops(dateReadFresh = date.lastUpdateSucceeded)
                 }
-                if (!handleRaceEvents() && racing.detectedMandatoryRaceCheck) {
-                    return TaskResult.Success(
-                        TaskResultCode.TASK_RESULT_BREAKPOINT_REACHED,
-                        "Mandatory race detected. Stopping bot...",
-                    )
+                if (!handleRaceEvents()) {
+                    if (racing.detectedMandatoryRaceCheck) {
+                        return TaskResult.Success(
+                            TaskResultCode.TASK_RESULT_BREAKPOINT_REACHED,
+                            "Mandatory race detected. Stopping bot...",
+                        )
+                    }
+                    // A failed race/showdown handler must not reset consecutiveUnknownScreenCount
+                    // or mask recovery escalation on repeated aborts.
+                    detectedKnownScreen = false
                 }
             } else if (checkRacingScreen()) {
                 // If the bot is already at the Racing screen, then complete this standalone race.
