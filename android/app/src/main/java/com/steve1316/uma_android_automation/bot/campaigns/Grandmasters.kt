@@ -498,9 +498,15 @@ class Grandmasters(game: Game) : Campaign(game) {
             racing.beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = false, grade = null)
 
             game.waitForLoading()
-            completed = racing.runRaceWithRetries()
-            if (completed) {
-                racing.finalizeRaceResults(isExtra = false)
+            val raceCompleted = racing.runRaceWithRetries()
+            val resultsFinalized = if (raceCompleted) racing.finalizeRaceResults(isExtra = false) else false
+            completed = specialRaceRunCompleted(raceCompleted = raceCompleted, resultsFinalized = resultsFinalized)
+            if (!completed) {
+                MessageLog.w(
+                    TAG,
+                    "[GRANDMASTERS] Special race did not complete cleanly (raceCompleted=$raceCompleted, resultsFinalized=$resultsFinalized); keeping special-race state armed and reporting failure.",
+                )
+                return false
             }
             // Advance Special Race Progress (Next) or the Grandmasters tutorial overlay (Close) if shown right after.
             game.wait(1.5, skipWaitingForLoading = true)
@@ -661,6 +667,13 @@ internal class SpecialRaceEntryGuard(val maxFailures: Int = Grandmasters.MAX_SPE
         consecutiveFailures = 0
     }
 }
+
+/**
+ * True only when BOTH race execution and results finalization succeeded; failing either keeps
+ * `inSpecialRace` armed in `finally`, skips post-race Next/Close taps, and reports false.
+ */
+internal fun specialRaceRunCompleted(raceCompleted: Boolean, resultsFinalized: Boolean): Boolean =
+    raceCompleted && resultsFinalized
 
 /**
  * Whether [Grandmasters] should keep its special-race flag armed when exiting `runSpecialRace`:

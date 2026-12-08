@@ -13,6 +13,7 @@ import com.steve1316.uma_android_automation.bot.campaigns.parsePendingSpecialRac
 import com.steve1316.uma_android_automation.bot.campaigns.resolveSpecialRaceFlagAfterExit
 import com.steve1316.uma_android_automation.bot.campaigns.restoreSpecialRaceFlagOnInit
 import com.steve1316.uma_android_automation.bot.campaigns.specialRaceMarkerCoversRetries
+import com.steve1316.uma_android_automation.bot.campaigns.specialRaceRunCompleted
 import com.steve1316.uma_android_automation.bot.campaigns.specialRaceTraineeToken
 import com.steve1316.uma_android_automation.components.ButtonRecreation
 import com.steve1316.uma_android_automation.components.ButtonRecreationGrandmasters
@@ -1093,6 +1094,24 @@ class GrandmastersTurnLoopTest {
             assertTrue(initBlock.contains("StartModule.queueStateValue(game.myContext, SPECIAL_RACE_PENDING_KEY)"))
             assertTrue(initBlock.contains("if (game.careerLaunched) {\n            setPendingSpecialRace(pendingAfterInit, retriesUsed = 0)"))
             assertTrue(gmSrc.contains("inSpecialRace = resolveSpecialRaceFlagAfterExit(entered = entered, completed = completed)"))
+            // Failed runRaceWithRetries or failed finalizeRaceResults must keep inSpecialRace armed,
+            // skip post-race Next/Close taps, and return false to Campaign.process().
+            assertTrue(specialRaceRunCompleted(raceCompleted = true, resultsFinalized = true))
+            assertFalse(specialRaceRunCompleted(raceCompleted = true, resultsFinalized = false))
+            assertFalse(specialRaceRunCompleted(raceCompleted = false, resultsFinalized = false))
+            assertTrue(resolveSpecialRaceFlagAfterExit(entered = true, completed = specialRaceRunCompleted(true, false)))
+            val runSpecialBody = gmSrc.substringAfter("private fun runSpecialRace(").substringBefore("override fun handleScenarioTryAgain(")
+            val finalizeIdx = runSpecialBody.indexOf("val resultsFinalized = if (raceCompleted) racing.finalizeRaceResults(isExtra = false) else false")
+            val completedIdx = runSpecialBody.indexOf("completed = specialRaceRunCompleted(raceCompleted = raceCompleted, resultsFinalized = resultsFinalized)")
+            val failReturnIdx = runSpecialBody.indexOf("if (!completed) {")
+            val postLoopIdx = runSpecialBody.indexOf("for (step in 1..4) {")
+            assertTrue(
+                finalizeIdx in 0 until completedIdx &&
+                    completedIdx < failReturnIdx &&
+                    failReturnIdx < postLoopIdx,
+                "runSpecialRace must check finalizeRaceResults and return false before post-race Next/Close taps on failure",
+            )
+            assertTrue(runSpecialBody.substring(failReturnIdx, postLoopIdx).contains("return false"))
             assertTrue(gmSrc.contains("override fun handleStandaloneRace(): Boolean"))
             val mainEntry = gmSrc.substringAfter("override fun onMainScreenEntry()").substringBefore("override fun handleRaceEvents")
             assertTrue(mainEntry.contains("inSpecialRace = false") && mainEntry.contains("setPendingSpecialRace(false)"), "main-screen entry clears special-race flag")
