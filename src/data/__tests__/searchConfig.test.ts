@@ -282,11 +282,15 @@ describe("Alarm Clock Carat Policy", () => {
     const descriptionBlock =
         page.match(/searchId="alarm-clock-policy"[\s\S]*?<Text style=\{styles\.inputDescription\}>([\s\S]*?)<CustomCheckbox/)?.[1] ?? ""
 
-    it("names both Twinkle Star Climax and Grandmasters finale in the G1AndFinale label and description", () => {
-        expect(g1AndFinaleOption).toMatch(/Grandmasters/i)
-        expect(g1AndFinaleOption).toMatch(/Climax/i)
+    it("discloses all scenario finales in the G1AndFinale label and description", () => {
+        expect(g1AndFinaleOption).toMatch(/all scenario finales/i)
+        expect(descriptionBlock).toMatch(/URA Finale/i)
+        expect(descriptionBlock).toMatch(/Unity Cup/i)
+        expect(descriptionBlock).toMatch(/Trackblazer/i)
+        expect(descriptionBlock).toMatch(/Grand Concert/i)
         expect(descriptionBlock).toMatch(/Grandmasters finale/i)
-        expect(descriptionBlock).toMatch(/Twinkle Star Climax finale/i)
+        expect(descriptionBlock).toMatch(/turns 73-75/i)
+        expect(descriptionBlock).toMatch(/turn 78/i)
     })
 })
 

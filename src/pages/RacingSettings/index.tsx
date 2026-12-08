@@ -242,7 +242,7 @@ const RacingSettings = () => {
                                     { value: "Never", label: "Never (cancel popup, save carats)" },
                                     { value: "GoalRaces", label: "Goal races only" },
                                     { value: "G1Only", label: "G1 only" },
-                                    { value: "G1AndFinale", label: "G1 + Finale (Climax & Grandmasters)" },
+                                    { value: "G1AndFinale", label: "G1 + Finale (all scenario finales)" },
                                     { value: "Always", label: "Always (spend carats every time)" },
                                 ]}
                                 value={alarmClockPolicy}
@@ -262,8 +262,8 @@ const RacingSettings = () => {
                                 {"\n"}
                                 <Text style={{ fontWeight: "bold", color: colors.foreground }}>G1 only</Text>: spend 10 carats only for failed G1 races.
                                 {"\n"}
-                                <Text style={{ fontWeight: "bold", color: colors.foreground }}>G1 + Finale</Text>: G1 races plus the Twinkle Star Climax finale races (turns 73-75 in Trackblazer) and the
-                                Grandmasters finale race (turn 78). Recommended for active players.
+                                <Text style={{ fontWeight: "bold", color: colors.foreground }}>G1 + Finale</Text>: G1 races plus all scenario finale races (URA Finale, Unity Cup, Trackblazer Twinkle Star
+                                Climax, and Grand Concert turns 73-75, plus the Grandmasters finale on turn 78). Recommended for active players.
                                 {"\n"}
                                 <Text style={{ fontWeight: "bold", color: colors.foreground }}>Always</Text>: spend 10 carats on every alarm clock prompt.
                             </Text>

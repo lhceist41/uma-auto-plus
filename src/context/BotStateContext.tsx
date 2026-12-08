@@ -515,9 +515,9 @@ export const defaultSettings: Settings = {
         daysToRunExtraRaces: 5,
         disableRaceRetries: false,
         enableFreeRaceRetry: false,
-        // Offered for 10 carats when a retry has no free retry or held Alarm Clock left. "G1AndFinale" also covers
-        // Twinkle Star Climax finale races (turns 73-75 in Trackblazer) and the Grandmasters finale race (turn 78).
-        // "Never" cancels and never spends carats.
+        // Offered for 10 carats when a retry has no free retry or held Alarm Clock left. "G1AndFinale" covers
+        // G1 races plus all scenario finale races (turns 73-75 in URA Finale, Unity Cup, Trackblazer, and
+        // Grand Concert, plus turn 78 in Grandmasters). "Never" cancels and never spends carats.
         alarmClockPolicy: "Never",
         enableCompleteCareerOnFailure: false,
         enableStopOnMandatoryRaces: false,
