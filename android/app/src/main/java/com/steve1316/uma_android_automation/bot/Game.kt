@@ -1346,7 +1346,8 @@ class Game(
                     careerLaunched = true
                     // Game.task (Campaign) was built in Game's constructor before navigation ran,
                     // so Campaign.init saw careerLaunched == false. Clear any prior career's
-                    // finale progress snapshot and stall-restart budget on the real launch here.
+                    // end key, finale progress snapshot, and stall-restart budget on the real launch here.
+                    runCatching { StartModule.clearPersistedCareerEndKey(myContext) }
                     runCatching { StartModule.setQueueStateValue(myContext, CAREER_PROGRESS_SETTING, "") }
                     runCatching { Racing.resetStallRestartBudget(myContext) }
                     runCatching { Racing.resetActiveRaceAttempt(myContext) }

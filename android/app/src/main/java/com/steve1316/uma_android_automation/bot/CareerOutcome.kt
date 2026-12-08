@@ -146,9 +146,10 @@ internal fun markCareerEndKeyCredited(saved: CareerEndKey?, creditedRun: Int): C
     saved?.copy(credited = true, creditedRun = creditedRun, legacyUnversioned = false)
 
 /**
- * Marks [saved] as credited to [creditedRun] only when [expected] is non-null and identifies the
- * same recorded career-end row. Returns null when this run wrote no key (for example when final fan
- * OCR failed) or recorded a different career, so an earlier career's key is never relabeled.
+ * Marks [saved] as credited to [creditedRun] only when [expected] is non-null, identifies the
+ * same recorded career-end row, and is not already credited to a different run. Returns null when
+ * this run wrote no key (for example when final fan OCR failed) or recorded a different career, so
+ * an earlier career's key is never relabeled.
  */
 internal fun markCareerEndKeyCreditedIfMatches(
     saved: CareerEndKey?,
@@ -156,6 +157,7 @@ internal fun markCareerEndKeyCreditedIfMatches(
     creditedRun: Int,
 ): CareerEndKey? {
     if (saved == null || expected == null || !careerEndKeysMatchIdentity(saved, expected)) return null
+    if (saved.credited && saved.creditedRun != null && saved.creditedRun != creditedRun) return null
     return markCareerEndKeyCredited(saved, creditedRun)
 }
 
@@ -164,15 +166,18 @@ internal fun clearCareerEndKeyCredit(saved: CareerEndKey?): CareerEndKey? =
     saved?.copy(credited = false, creditedRun = null, legacyUnversioned = false)
 
 /**
- * Clears the credited flag on [saved] only when [expected] is non-null and identifies the same
- * recorded career-end row. Returns null when this run wrote no key or recorded a different career,
- * so a single-run or queued revocation never clears an earlier career's credit.
+ * Clears the credited flag on [saved] only when [expected] is non-null, identifies the same
+ * recorded career-end row, and (when [expectedCreditedRun] is given) belongs to that run. Returns
+ * null when this run wrote no key or recorded a different career, so a single-run or queued
+ * revocation never clears an earlier career's credit.
  */
 internal fun clearCareerEndKeyCreditIfMatches(
     saved: CareerEndKey?,
     expected: CareerEndKey?,
+    expectedCreditedRun: Int? = null,
 ): CareerEndKey? {
     if (saved == null || expected == null || !careerEndKeysMatchIdentity(saved, expected)) return null
+    if (expectedCreditedRun != null && saved.creditedRun != null && saved.creditedRun != expectedCreditedRun) return null
     return clearCareerEndKeyCredit(saved)
 }
 

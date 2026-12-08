@@ -872,10 +872,19 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             }
         }
 
-        /** Clears the credited flag on `careerEndKey` when `haltCareerNotFinished` / `markFinishLost` revokes credit, only if it matches [expectedKey]. */
-        internal fun clearPersistedCareerEndCredit(context: Context, expectedKey: CareerEndKey?) {
+        /** Clears `careerEndKey` once a freshly launched career replaces the previous one in the single slot. */
+        internal fun clearPersistedCareerEndKey(context: Context) {
+            setQueueStateValue(context, CAREER_END_KEY_SETTING, "")
+        }
+
+        /** Clears the credited flag on `careerEndKey` when `haltCareerNotFinished` / `markFinishLost` revokes credit, only if it matches [expectedKey] and [expectedCreditedRun]. */
+        internal fun clearPersistedCareerEndCredit(
+            context: Context,
+            expectedKey: CareerEndKey?,
+            expectedCreditedRun: Int? = null,
+        ) {
             val saved = parseCareerEndKey(queueStateValue(context, CAREER_END_KEY_SETTING)) ?: return
-            clearCareerEndKeyCreditIfMatches(saved, expectedKey)?.let {
+            clearCareerEndKeyCreditIfMatches(saved, expectedKey, expectedCreditedRun)?.let {
                 setQueueStateValue(context, CAREER_END_KEY_SETTING, careerEndKeyValue(it))
             }
         }
@@ -2817,6 +2826,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         }
         if (rotation.enabled) reapplyLiveRotationSlot(runIndex)
         nextRunCareerLaunched = navResult.careerLaunched
+        if (navResult.careerLaunched) runCatching { clearPersistedCareerEndKey(context) }
         nextRunScenarioPicked = navResult.scenarioPicked
         nextRunPickedScenario = navResult.pickedScenario
         nextRunCareerInFlight = navResult.careerResumed
@@ -3348,7 +3358,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     queueHaltFinishLost = true
                     lastCareerFinished = false
                     completedRuns--
-                    clearPersistedCareerEndCredit(context, currentRunCareerEndKey)
+                    clearPersistedCareerEndCredit(context, currentRunCareerEndKey, run)
                     ledger.markFinishLost(run)?.let {
                         StatusBoard.runUpdated(it)
                         QueueLedger.refreshOpenSession(context, ledger.sessionId, ledger.openJson())
@@ -3426,6 +3436,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 // Resume re-entered a career already in the slot, so the first run carries it on.
                                 if (navResult.careerResumed) resumeReEntersCareer = true
                                 nextRunCareerLaunched = navResult.careerLaunched
+                                if (navResult.careerLaunched) runCatching { clearPersistedCareerEndKey(context) }
                                 nextRunScenarioPicked = navResult.scenarioPicked
                                 nextRunPickedScenario = navResult.pickedScenario
                             }
@@ -3950,7 +3961,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 lastCareerFinished = false
                                 completedRuns = (completedRuns - 1).coerceAtLeast(0)
                                 ledger.completedRuns = completedRuns
-                                clearPersistedCareerEndCredit(context, currentRunCareerEndKey)
+                                clearPersistedCareerEndCredit(context, currentRunCareerEndKey, i)
                                 ledger.markFinishLost(i)?.let {
                                     StatusBoard.runUpdated(it)
                                     QueueLedger.refreshOpenSession(context, ledger.sessionId, ledger.openJson())
@@ -4111,6 +4122,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 attachCareerEndSparks(ledger, i, runCareerEndSeq)
                                 if (navResult.careerResumed) previousRunLeftCareer = true
                                 nextRunCareerLaunched = navResult.success && navResult.careerLaunched
+                                if (nextRunCareerLaunched) runCatching { clearPersistedCareerEndKey(context) }
                                 nextRunScenarioPicked = navResult.success && navResult.scenarioPicked
                                 nextRunPickedScenario = if (navResult.success) navResult.pickedScenario else ""
 

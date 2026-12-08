@@ -177,7 +177,7 @@ class DuplicateCareerEndWindowTest {
     fun `StartModule wires persisted credit, haltCareerNotFinished clear, and pending-run resolver exits`() {
         val src = startModuleSrc()
         val haltBody = src.substringAfter("fun haltCareerNotFinished(run: Int) {").substringBefore("\n                }\n")
-        assertTrue(haltBody.contains("clearPersistedCareerEndCredit(context, currentRunCareerEndKey)"), "haltCareerNotFinished must clear persisted CareerEndKey credit only for the current run's key")
+        assertTrue(haltBody.contains("clearPersistedCareerEndCredit(context, currentRunCareerEndKey, run)"), "haltCareerNotFinished must clear persisted CareerEndKey credit only for the current run's key and owner")
         val loop = src.substringAfter("for (i in startFromRun..totalRuns) {").substringBefore("ledger.completedRuns = completedRuns")
         assertTrue(loop.contains("currentRunCareerEndKey = if (lastCareerEndSeq != careerEndSeqBeforeRun) lastCareerEndKey else null"))
         assertTrue(loop.contains("markPersistedCareerEndCredited(context, i, currentRunCareerEndKey)"))

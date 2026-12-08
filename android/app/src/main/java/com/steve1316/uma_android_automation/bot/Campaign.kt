@@ -910,6 +910,7 @@ abstract class Campaign(game: Game) : Task(game) {
         // stall-restart budget; cold-start probe and resumed campaigns keep them intact so a
         // mid-career restart can restore prior-process state.
         if (game.careerLaunched) {
+            runCatching { StartModule.clearPersistedCareerEndKey(game.myContext) }
             runCatching { StartModule.setQueueStateValue(game.myContext, CAREER_PROGRESS_SETTING, "") }
             runCatching { Racing.resetStallRestartBudget(game.myContext) }
             runCatching { Racing.resetActiveRaceAttempt(game.myContext) }
@@ -4763,6 +4764,11 @@ abstract class Campaign(game: Game) : Task(game) {
         if (careerEndAlreadyRecorded(recordedKey, resolvedName, scenarioToken, trainee.fans, game.careerLaunched, completed, nowMs)) {
             StartModule.lastCareerEndAlreadyRecorded = true
             StartModule.lastCareerEndKey = recordedKey
+            if (completed) {
+                runCatching { StartModule.setQueueStateValue(game.myContext, CAREER_PROGRESS_SETTING, "") }
+                runCatching { Racing.resetStallRestartBudget(game.myContext) }
+                runCatching { Racing.resetActiveRaceAttempt(game.myContext) }
+            }
             return "[CAREER_END] Already recorded for this career ($resolvedName, $scenarioToken); not recording it again. Re-read: fans=${trainee.fans} " +
                 "spd=${st.speed} sta=${st.stamina} pwr=${st.power} grt=${st.guts} wit=${st.wit} skillPts=$skillPts estScore=${trainee.estimatedRank?.totalScore ?: "none"}"
         }

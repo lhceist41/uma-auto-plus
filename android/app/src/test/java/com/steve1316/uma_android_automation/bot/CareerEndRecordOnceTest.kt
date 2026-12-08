@@ -290,23 +290,72 @@ class CareerEndRecordOnceTest {
             assertTrue(ledgerLine.contains("StartModule.lastCareerEndKey = if (keyPersisted) writtenKey else null"))
             val startSrc = source("StartModule.kt")
             assertTrue(startSrc.contains("markPersistedCareerEndCredited(context, i, currentRunCareerEndKey)"))
-            assertTrue(startSrc.contains("clearPersistedCareerEndCredit(context, currentRunCareerEndKey)"))
+            assertTrue(startSrc.contains("clearPersistedCareerEndCredit(context, currentRunCareerEndKey, run)"))
+
+            // Fresh career launch clears the prior career's dedup key at every launch boundary so a
+            // newly launched career that later retries mid-career (careerLaunched = false) with the
+            // same trainee, scenario, and fans within 24 h cannot collide with the previous run's key.
+            val campaignSrc = source("bot/Campaign.kt")
+            val gameSrc = source("bot/Game.kt")
+            assertTrue(
+                campaignSrc.substringAfter("if (game.careerLaunched) {").substringBefore("}")
+                    .contains("StartModule.clearPersistedCareerEndKey(game.myContext)"),
+                "Campaign.init must clear careerEndKey on a freshly launched career",
+            )
+            assertTrue(
+                gameSrc.substringAfter("if (navResult.careerLaunched) {").substringBefore("}")
+                    .contains("StartModule.clearPersistedCareerEndKey(myContext)"),
+                "Game.start must clear careerEndKey when startup nav launches a fresh career",
+            )
+            assertTrue(
+                startSrc.contains("nextRunCareerLaunched = navResult.success && navResult.careerLaunched\n                                if (nextRunCareerLaunched) runCatching { clearPersistedCareerEndKey(context) }"),
+                "between-run launch must clear careerEndKey before the new career begins",
+            )
+            val duplicateReturnBlock = ledgerLine.substringAfter("if (careerEndAlreadyRecorded(").substringBefore("return \"[CAREER_END] Already recorded")
+            assertTrue(
+                duplicateReturnBlock.contains("CAREER_PROGRESS_SETTING") &&
+                    duplicateReturnBlock.contains("Racing.resetStallRestartBudget(game.myContext)") &&
+                    duplicateReturnBlock.contains("Racing.resetActiveRaceAttempt(game.myContext)"),
+                "duplicate career-end return must still clear per-career progress, stall budget, and active race attempt",
+            )
 
             // Identity-scoped credit helpers never relabel or revoke a previous career's key
-            // when the current run wrote no key (unreadable fans) or wrote a different row.
+            // when the current run wrote no key (unreadable fans), wrote a different row, or
+            // collided with a row already owned by another run.
             val prevSame = markCareerEndKeyCredited(CareerEndKey("King Halo", "Grandmasters", fans = 120_000, atMs = 10_000L), 1)!!
             val newerSame = CareerEndKey("King Halo", "Grandmasters", fans = 120_000, atMs = 90_000L)
             assertNull(markCareerEndKeyCreditedIfMatches(prevSame, expected = null, creditedRun = 2))
             assertNull(clearCareerEndKeyCreditIfMatches(prevSame, expected = null))
             assertNull(markCareerEndKeyCreditedIfMatches(prevSame, expected = newerSame, creditedRun = 2))
             assertNull(clearCareerEndKeyCreditIfMatches(prevSame, expected = newerSame))
+            assertNull(
+                markCareerEndKeyCreditedIfMatches(prevSame, expected = prevSame, creditedRun = 2),
+                "already-credited row owned by run 1 must never be relabeled to run 2 even on key match",
+            )
+            assertNull(
+                clearCareerEndKeyCreditIfMatches(prevSame, expected = prevSame, expectedCreditedRun = 2),
+                "run 2 revocation must never clear a credit row owned by run 1",
+            )
+            val clearedByOwner = clearCareerEndKeyCreditIfMatches(prevSame, expected = prevSame, expectedCreditedRun = 1)
+            assertNotNull(clearedByOwner)
+            assertFalse(clearedByOwner!!.credited)
+            assertNull(clearedByOwner.creditedRun)
             val matchedReentry = markCareerEndKeyCreditedIfMatches(revoked, expected = revoked, creditedRun = 1)
             assertNotNull(matchedReentry)
             assertTrue(matchedReentry!!.credited && matchedReentry.creditedRun == 1)
-            val revokedAgain = clearCareerEndKeyCreditIfMatches(matchedReentry, expected = revoked)
+            val revokedAgain = clearCareerEndKeyCreditIfMatches(matchedReentry, expected = revoked, expectedCreditedRun = 1)
             assertNotNull(revokedAgain)
             assertFalse(revokedAgain!!.credited)
             assertNull(revokedAgain.creditedRun)
+
+            // End-to-end collision scenario: run 1 finishes (creditedRun = 1); run 2 launches cleanly
+            // (clearing persisted careerEndKey to null); run 2 retries mid-career (careerLaunched = false)
+            // and finishes within 24 h with identical (trainee, scenario, fans). Must NOT be flagged duplicate.
+            val clearedAfterLaunch = parseCareerEndKey("")
+            assertFalse(
+                careerEndAlreadyRecorded(clearedAfterLaunch, "King Halo", "Grandmasters", fans = 120_000, careerLaunched = false, completed = true, nowMs = 90_000L),
+                "a newly launched career that retried mid-run must not collide with run 1's cleared careerEndKey",
+            )
             assertTrue(startSrc.contains("careerEndKeyAlreadyCredited(savedCareerEndKey, i, resumedQueue)"))
             assertTrue(
                 startSrc.contains(
