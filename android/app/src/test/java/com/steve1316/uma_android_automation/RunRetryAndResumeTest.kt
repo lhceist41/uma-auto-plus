@@ -345,6 +345,35 @@ class RunRetryAndResumeTest {
             assertTrue(stopOnErrorBranch.contains("queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)"), "stopOnError halt must read enteredWithCareerInFlight")
             assertFalse(stopOnErrorBranch.contains("queueHaltCareerInFlight = true"))
 
+            // Continue path (stopOnError = false): a mid-career error leaving a career in the single slot
+            // must pause the queue at PHASE_CAREER(i) rather than advance to i + 1, overwrite rotation
+            // settings, or strand a misc daily inside the open career. Pre-start / misc errors and
+            // single-run mode continue normally.
+            val midCareerTimeout = TaskResult.Error(TaskResultCode.TASK_RESULT_TIMED_OUT, "timed out", careerStarted = true)
+            val preStartOrMiscError = TaskResult.Error(TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION, "misc failed", careerStarted = false)
+            assertTrue(
+                StartModule.haltsQueueForInFlightCareerError(enableRunQueue = true, result = midCareerTimeout, enteredWithCareerInFlight = false),
+                "queued mid-career error must pause instead of advancing to i + 1 on the same open career",
+            )
+            assertTrue(
+                StartModule.haltsQueueForInFlightCareerError(enableRunQueue = true, result = preStartOrMiscError, enteredWithCareerInFlight = true),
+                "queued error while a prior career remained in flight must pause instead of advancing",
+            )
+            assertFalse(
+                StartModule.haltsQueueForInFlightCareerError(enableRunQueue = true, result = preStartOrMiscError, enteredWithCareerInFlight = false),
+                "queued pre-start or misc error with empty career slot still honors stopOnError = false",
+            )
+            assertFalse(
+                StartModule.haltsQueueForInFlightCareerError(enableRunQueue = false, result = midCareerTimeout, enteredWithCareerInFlight = true),
+                "single-run mode does not emit a queue halt",
+            )
+            val continueBranch = loop.substringAfter("if (stopOnError) {").substringAfter("} else {").substringBefore("if (unplayable == UnplayableRunStep.SKIP)")
+            assertTrue(
+                continueBranch.contains("if (haltsQueueForInFlightCareerError(enableRunQueue, effectiveResult, enteredWithCareerInFlight))"),
+                "stopOnError=false branch must halt queued errors that leave a career in flight",
+            )
+            assertTrue(continueBranch.contains("ledger.haltEnd = SessionEnd.RUN_HALTED"))
+
             // Continue path (stopOnError = false -> LAUNCH_NEXT): previousRunLeftCareer and between-run nav use careerInSlot.
             val launchNext = loop.substringAfter("if (postCareerAction == PostCareerAction.LAUNCH_NEXT) {")
             assertTrue(launchNext.contains("var careerInSlot = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)"))

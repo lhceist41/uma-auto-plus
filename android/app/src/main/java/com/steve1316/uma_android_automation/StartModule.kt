@@ -755,6 +755,18 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             }
 
         /**
+         * True when a queued error with `stopOnError=false` still leaves an unfinished career in
+         * the game's single slot. Advancing to `i + 1` would consume a second slot on the same
+         * career, apply the next rotation slot's settings over it, or start a misc task stranded
+         * inside the open career; pausing preserves `PHASE_CAREER(i)` for clean resume.
+         */
+        internal fun haltsQueueForInFlightCareerError(
+            enableRunQueue: Boolean,
+            result: TaskResult,
+            enteredWithCareerInFlight: Boolean,
+        ): Boolean = enableRunQueue && runLeftCareerInFlight(result, enteredWithCareerInFlight)
+
+        /**
          * True when run [runIndex] entered with a career already in the game's slot, including a
          * fresh queue started while the game was already mid-career ([coldStartConfirmedCareer] on
          * the first run of the loop).
@@ -3885,6 +3897,18 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)
                                 break
                             } else {
+                                if (haltsQueueForInFlightCareerError(enableRunQueue, effectiveResult, enteredWithCareerInFlight)) {
+                                    MessageLog.e(
+                                        TAG,
+                                        "[QUEUE] Run $i ended with ${effectiveResult.code} while its career is still in progress. Pausing the queue so this career stays intact and no following run consumes another slot.",
+                                    )
+                                    queueHaltReason = "run $i ended with ${effectiveResult.code} while its career is still in progress"
+                                    ledger.haltEnd = SessionEnd.RUN_HALTED
+                                    queueHaltResultCode = effectiveResult.code.name
+                                    queueHaltRun = i
+                                    queueHaltCareerInFlight = true
+                                    break
+                                }
                                 if (enableRunQueue && !duplicateResolvedOnFirstAttempt) {
                                     MessageLog.w(TAG, "[QUEUE] Run $i ended with ${effectiveResult.code}. Continuing queue (stopOnError=false); the run is recorded as errored.")
                                 } else {
