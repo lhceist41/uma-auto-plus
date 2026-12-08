@@ -1036,6 +1036,24 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 false
             }
 
+        /** Reads the saved `general/scenario` for rotation [index] without mutating live settings; null if missing. */
+        internal fun rotationSlotScenario(context: Context, index: Int): String? =
+            try {
+                val dbFile = File(context.filesDir, "SQLite/settings.db")
+                if (!dbFile.exists()) {
+                    null
+                } else {
+                    SettingsDatabase.get(context).rawQuery(
+                        "SELECT value FROM settings WHERE category = ? AND key = 'scenario' LIMIT 1",
+                        arrayOf("rot${index}_general"),
+                    ).use {
+                        if (it.moveToFirst()) it.getString(0)?.trim().orEmpty().takeIf { value -> value.isNotEmpty() } else null
+                    }
+                }
+            } catch (_: Exception) {
+                null
+            }
+
         fun applyRotationSnapshot(context: Context, index: Int): Boolean {
             return try {
                 val dbFile = File(context.filesDir, "SQLite/settings.db")
@@ -2355,6 +2373,13 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
      * @return the reuse flag to pass to the navigator, or null to STOP the queue (snapshot missing —
      *         must never run the wrong trainee under stale settings).
      */
+    /** Peeks the upcoming run's scenario without mutating live settings so career-to-misc finalize keeps run i's settings. */
+    private fun peekNextRunScenario(rotation: RotationConfig, upcomingRun: Int): String {
+        if (!rotation.enabled) return SettingsHelper.getStringSetting("general", "scenario")
+        val nextIndex = rotation.indexForRun(upcomingRun, rotationCursorOffset)
+        return rotationSlotScenario(context, nextIndex) ?: SettingsHelper.getStringSetting("general", "scenario")
+    }
+
     private fun applyRotationForRun(rotation: RotationConfig, upcomingRun: Int, userReuse: Boolean): Boolean? {
         if (!rotation.enabled) return userReuse
         // Fold in a mid-career resync: the boundary check must compare against the entry actually
@@ -3997,6 +4022,39 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             break
                         }
 
+                        // When run i completed a career and run i+1 is a misc task (Daily Races /
+                        // Team Trials), finalize run i to Home BEFORE applyRotationForRun overwrites
+                        // SQLite with the misc slot's settings (skillSpendMode, spark reroll, etc.).
+                        val peekedNextScenario = peekNextRunScenario(rotation, i + 1)
+                        val peekedNextIsMisc = !runsCareerFinalizeForScenario(peekedNextScenario)
+                        var careerFinalizedBeforeSwap = false
+                        if (betweenRunNavigationMode(careerFinished, peekedNextIsMisc) == BetweenRunNavigationMode.FINALIZE_CAREER_BEFORE_MISC) {
+                            sendQueueProgressEvent(i, totalRuns, "navigating")
+                            MessageLog.i(TAG, "[QUEUE] Run $i finished a career before misc run ${i + 1}. Finishing its career-end flow to the home screen...")
+                            val navResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)
+                            attachCareerEndSparks(ledger, i, runCareerEndSeq)
+                            if (!finalFinalizeReachedHome(navResult.success, navResult.lastDetectedState)) {
+                                logNavigationFailure(navResult)
+                                if (navResult.reasonKey == "CAREER_NOT_FINISHED") {
+                                    haltCareerNotFinished(i)
+                                } else if (navResult.lastDetectedState != "STOPPED") {
+                                    sendQueueProgressEvent(i, totalRuns, "queueFailed", TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name, "Between-run navigation failed after run $i.")
+                                    queueHaltReason = "career-end navigation failed after run $i: ${navResult.failureReason}"
+                                    ledger.haltEnd = SessionEnd.NAVIGATION_FAILED_BETWEEN_RUNS
+                                    ledger.reasonKey = navResult.reasonKey
+                                    ledger.reasonTrainee = navResult.reasonTrainee
+                                    ledger.reasonOutfit = navResult.reasonOutfit
+                                    ledger.reasonRotation = navResult.reasonRotation
+                                    ledger.reasonScreen = reportableNavigationScreen(navResult.lastDetectedState)
+                                    queueHaltResultCode = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name
+                                    queueHaltRun = i
+                                    queueHaltCareerInFlight = navigationLeftCareer(careerExpected = true, navResult)
+                                }
+                                break
+                            }
+                            careerFinalizedBeforeSwap = true
+                        }
+
                         // Trainee rotation: swap to the next run's trainee (settings + select mode)
                         // before reading the scenario or navigating. Stop the queue if its snapshot
                         // is missing rather than launch the wrong trainee under stale settings.
@@ -4007,7 +4065,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             ledger.haltEnd = SessionEnd.NEXT_SNAPSHOT_MISSING
                             queueHaltResultCode = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name
                             queueHaltRun = i
-                            queueHaltCareerInFlight = careerInSlot
+                            queueHaltCareerInFlight = if (careerFinalizedBeforeSwap) false else careerInSlot
                             break
                         }
 
@@ -4016,15 +4074,18 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         // of a TRIM_EMPTY kill at end-of-next-run.
                         Game.cleanupBetweenRuns()
 
-                        sendQueueProgressEvent(i, totalRuns, "navigating")
+                        if (!careerFinalizedBeforeSwap) {
+                            sendQueueProgressEvent(i, totalRuns, "navigating")
+                        }
 
                         // Misc task modes (Daily Races, Team Trials) skip launching a career, but if
-                        // run i finished a career we still finalize that career to Home first so the
-                        // misc run does not start stranded on a career-end screen.
+                        // run i finished a career and was not already finalized above, finalize it
+                        // to Home first so the misc run does not start stranded on a career-end screen.
                         val currentScenario = SettingsHelper.getStringSetting("general", "scenario")
                         val isMiscQueue = !runsCareerFinalizeForScenario(currentScenario)
+                        val remainingCareerToFinalize = careerFinished && !careerFinalizedBeforeSwap
 
-                        when (betweenRunNavigationMode(careerFinished, isMiscQueue)) {
+                        when (betweenRunNavigationMode(remainingCareerToFinalize, isMiscQueue)) {
                             BetweenRunNavigationMode.SKIP_CAREER_NAVIGATOR -> {
                                 MessageLog.i(TAG, "[QUEUE] Misc task queue - skipping career navigator for next run.")
                             }
@@ -4060,7 +4121,12 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 // screen routes to the campaign and navigation reports success without
                                 // having launched anything. An unfinished one or a finished misc run must
                                 // not be claimed as a finished career; the next run carries on appropriately.
-                                val navResult = navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished, careerInFlight = careerInSlot)
+                                val navResult =
+                                    navigateWithDeadline(
+                                        nextReuse,
+                                        previousCareerComplete = remainingCareerToFinalize,
+                                        careerInFlight = if (careerFinalizedBeforeSwap) false else careerInSlot,
+                                    )
                                 attachCareerEndSparks(ledger, i, runCareerEndSeq)
                                 if (navResult.careerResumed) previousRunLeftCareer = true
                                 nextRunCareerLaunched = navResult.success && navResult.careerLaunched

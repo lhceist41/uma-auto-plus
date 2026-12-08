@@ -264,16 +264,19 @@ class CareerNotFinishedTest {
             assertTrue(finalizeHalt in 0 until finalize.indexOf("ledger.finalizeStopKey = finalizeResult.reasonKey"), "a queue halts instead of reporting itself finished")
             assertTrue(finalize.substring(finalizeHalt).contains("haltCareerNotFinished(i)"))
 
-            val stopAfterCareerSite = start.substringAfter("if (runFinished && stopAfterCareerRequested) {").substringBefore("val nextReuse = applyRotationForRun(")
+            val stopAfterCareerSite = start.substringAfter("if (runFinished && stopAfterCareerRequested) {").substringBefore("val peekedNextScenario = peekNextRunScenario(")
+            val preSwapCareerToMiscSite = start.substringAfter("if (betweenRunNavigationMode(careerFinished, peekedNextIsMisc) == BetweenRunNavigationMode.FINALIZE_CAREER_BEFORE_MISC) {").substringBefore("val nextReuse = applyRotationForRun(")
             val careerToMiscSite = start.substringAfter("BetweenRunNavigationMode.FINALIZE_CAREER_BEFORE_MISC -> {").substringBefore("BetweenRunNavigationMode.LAUNCH_NEXT_CAREER -> {")
             val nextCareerSite = start.substringAfter("BetweenRunNavigationMode.LAUNCH_NEXT_CAREER -> {")
 
             assertTrue(stopAfterCareerSite.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)"))
+            assertTrue(preSwapCareerToMiscSite.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)"))
             assertTrue(careerToMiscSite.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)"))
-            assertTrue(nextCareerSite.contains("navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished, careerInFlight = careerInSlot)"))
+            assertTrue(nextCareerSite.contains("previousCareerComplete = remainingCareerToFinalize"))
 
             for ((label, site) in listOf(
                 "stopAfterCareer" to stopAfterCareerSite,
+                "preSwapCareerToMisc" to preSwapCareerToMiscSite,
                 "careerToMisc" to careerToMiscSite,
                 "launchNextCareer" to nextCareerSite,
             )) {

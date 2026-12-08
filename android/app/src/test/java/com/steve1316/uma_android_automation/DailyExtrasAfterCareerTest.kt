@@ -157,7 +157,13 @@ class DailyExtrasAfterCareerTest {
         assertTrue(singleGame.contains("lastExecutedRunScenario = entryPoint.scenario"))
         val launchNext = start.substringAfter("if (postCareerAction == PostCareerAction.LAUNCH_NEXT) {")
         assertTrue(launchNext.contains("val careerFinished = completedCareerForScenario(effectiveResult.code, runScenario)"))
-        assertTrue(launchNext.contains("when (betweenRunNavigationMode(careerFinished, isMiscQueue))"))
+        val preSwapFinalizeIdx = launchNext.indexOf("if (betweenRunNavigationMode(careerFinished, peekedNextIsMisc) == BetweenRunNavigationMode.FINALIZE_CAREER_BEFORE_MISC)")
+        val rotationSwapIdx = launchNext.indexOf("val nextReuse = applyRotationForRun(rotation, i + 1, reuseLastLaunchSetup)")
+        assertTrue(
+            preSwapFinalizeIdx in 0 until rotationSwapIdx,
+            "career-to-misc finalize must run under run i's own settings BEFORE applyRotationForRun swaps to run i+1's misc snapshot",
+        )
+        assertTrue(launchNext.contains("when (betweenRunNavigationMode(remainingCareerToFinalize, isMiscQueue))"))
         assertTrue(launchNext.contains("BetweenRunNavigationMode.FINALIZE_CAREER_BEFORE_MISC ->"))
     }
 
