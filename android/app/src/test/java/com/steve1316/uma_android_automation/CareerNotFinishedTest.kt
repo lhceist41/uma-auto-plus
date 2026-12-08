@@ -119,10 +119,12 @@ class CareerNotFinishedTest {
             assertTrue(stop >= 0 && stop < handler.indexOf("ButtonResume.click(iu)"), "no Resume into the next slot")
             assertTrue(handler.substring(stop).startsWith("if (careerStillInSlotAfterFinish(followsFinishedCareer, newCareerLaunched) { true }) {\n            return careerNotFinished("))
             assertTrue(
-                navigator.contains(
-                    "followsFinishedCareer = (finalizeToHome || previousCareerComplete) && scenario != \"Daily Races\" && scenario != \"Team Trials\"",
-                ),
-                "finalize and the launch after a finished career; a misc task's slot is the player's",
+                navigator.contains("followsFinishedCareer = previousCareerComplete"),
+                "followsFinishedCareer must come from the caller's previousCareerComplete flag, not mutable general/scenario",
+            )
+            assertFalse(
+                navigator.contains("followsFinishedCareer = (finalizeToHome || previousCareerComplete)"),
+                "misc finalizeToHome must never infer followsFinishedCareer from finalizeToHome or mutable scenario",
             )
         }
 
@@ -174,17 +176,28 @@ class CareerNotFinishedTest {
         }
 
         @Test
-        fun `the finalize, the stop after a career and the launch of the next run all halt on it`() {
-            val finalize = start.substring(start.indexOf("val finalizeResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true)"))
+        fun `the finalize, the stop after a career, career-to-misc finalize, and the launch of the next run all halt on it`() {
+            val finalize = start.substring(start.indexOf("val finalizeResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)"))
             val finalizeHalt = finalize.indexOf("} else if (enableRunQueue && finalizeResult.reasonKey == \"CAREER_NOT_FINISHED\") {")
             assertTrue(finalizeHalt in 0 until finalize.indexOf("ledger.finalizeStopKey = finalizeResult.reasonKey"), "a queue halts instead of reporting itself finished")
             assertTrue(finalize.substring(finalizeHalt).contains("haltCareerNotFinished(i)"))
 
-            for (call in listOf("val navResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true)", "val navResult = navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished")) {
-                val site = start.substring(start.indexOf(call))
+            val stopAfterCareerSite = start.substringAfter("if (runFinished && stopAfterCareerRequested) {").substringBefore("val nextReuse = applyRotationForRun(")
+            val careerToMiscSite = start.substringAfter("BetweenRunNavigationMode.FINALIZE_CAREER_BEFORE_MISC -> {").substringBefore("BetweenRunNavigationMode.LAUNCH_NEXT_CAREER -> {")
+            val nextCareerSite = start.substringAfter("BetweenRunNavigationMode.LAUNCH_NEXT_CAREER -> {")
+
+            assertTrue(stopAfterCareerSite.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)"))
+            assertTrue(careerToMiscSite.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)"))
+            assertTrue(nextCareerSite.contains("navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished, careerInFlight = careerInSlot)"))
+
+            for ((label, site) in listOf(
+                "stopAfterCareer" to stopAfterCareerSite,
+                "careerToMisc" to careerToMiscSite,
+                "launchNextCareer" to nextCareerSite,
+            )) {
                 val halt = site.indexOf("if (navResult.reasonKey == \"CAREER_NOT_FINISHED\") {\n")
-                assertTrue(halt in 0 until site.indexOf("ledger.haltEnd = SessionEnd.NAVIGATION_FAILED_BETWEEN_RUNS"), call)
-                assertTrue(site.substring(halt).lineSequence().drop(1).first().trim() == "haltCareerNotFinished(i)", call)
+                assertTrue(halt in 0 until site.indexOf("ledger.haltEnd = SessionEnd.NAVIGATION_FAILED_BETWEEN_RUNS"), label)
+                assertTrue(site.substring(halt).lineSequence().drop(1).first().trim() == "haltCareerNotFinished(i)", label)
             }
         }
 
@@ -219,7 +232,7 @@ class CareerNotFinishedTest {
             assertTrue(reportJson.getJSONArray("runs").getJSONObject(0).getBoolean("finishLost"))
             assertEquals("Career not finished", queueReportText(reportJson).title)
 
-            val finalize = start.substring(start.indexOf("val finalizeResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true)"))
+            val finalize = start.substring(start.indexOf("val finalizeResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)"))
             val singleBranch = finalize.substringAfter("} else if (enableRunQueue && finalizeResult.reasonKey == \"CAREER_NOT_FINISHED\") {").substringAfter("} else {")
             assertTrue(singleBranch.contains("if (finalizeResult.reasonKey == \"CAREER_NOT_FINISHED\") {"))
             assertTrue(singleBranch.contains("completedRuns = (completedRuns - 1).coerceAtLeast(0)"))

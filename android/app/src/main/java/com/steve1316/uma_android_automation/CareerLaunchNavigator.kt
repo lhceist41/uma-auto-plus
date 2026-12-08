@@ -1479,9 +1479,10 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         finalizeGuardActive = SettingsHelper.getStringSetting("skills", "skillSpendMode").trim().lowercase() == "adaptive"
         finalizeToHomeMode = finalizeToHome
         previousCareerCompleteMode = previousCareerComplete
-        val scenario = SettingsHelper.getStringSetting("general", "scenario")
-        // Daily Races and Team Trials finish no career: one in the slot is the player's own.
-        followsFinishedCareer = (finalizeToHome || previousCareerComplete) && scenario != "Daily Races" && scenario != "Team Trials"
+        // Callers pass previousCareerComplete = true iff the run being finalized or followed
+        // actually completed a career; never infer it from mutable general/scenario, which already
+        // holds the next rotation slot on between-run transitions or may change mid-run.
+        followsFinishedCareer = previousCareerComplete
         resumeInProgressCareerMode = resumeInProgressCareer
         careerInFlightMode = careerInFlight
         // Resolve the trainee THIS launch must roster-verify. The queue launch paths (StartModule's

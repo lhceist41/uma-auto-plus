@@ -1,5 +1,6 @@
 package com.steve1316.uma_android_automation
 
+import com.steve1316.uma_android_automation.bot.TaskResultCode
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -56,9 +57,9 @@ class DailyExtrasAfterCareerTest {
 
     @Test
     fun `the last run runs it after the parked-on-Home line only`() {
-        val finalize = start.indexOf("if (postCareerAction == PostCareerAction.FINALIZE_TO_HOME) {")
+        val finalize = start.indexOf("} else if (postCareerAction == PostCareerAction.FINALIZE_TO_HOME) {")
         val branch = block(start, finalize, 20)
-        assertTrue(branch.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true)"))
+        assertTrue(branch.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)"))
         val success = branch.indexOf("if (finalFinalizeReachedHome(finalizeResult.success, finalizeResult.lastDetectedState)) {")
         val failure = branch.indexOf("} else if (enableRunQueue && finalizeResult.reasonKey == \"CAREER_NOT_FINISHED\")")
         val clearCall = branch.indexOf("if (shouldClearQueueStateAfterFinalFinalize(enableRunQueue, finalizeResult.success, finalizeResult.lastDetectedState)) clearQueueState(context)")
@@ -66,7 +67,8 @@ class DailyExtrasAfterCareerTest {
         assertTrue(branch.indexOf("the game is parked on the home screen") in success until call)
         assertTrue(clearCall in success until call, "final-run finalize success must clear queue state before runDailyExtrasAfterCareer() closes the kill window")
         assertTrue(call < failure, "only on success")
-        assertTrue(branch.lastIndexOf("runsDailyExtrasAfterFinalize(SettingsHelper.getStringSetting(\"general\", \"scenario\"))", call) in success until call)
+        assertTrue(branch.lastIndexOf("runsDailyExtrasAfterFinalize(runScenario)", call) in success until call)
+        assertFalse(branch.contains("SettingsHelper.getStringSetting(\"general\", \"scenario\")"), "final-run finalize must use the executed Game scenario, not reread mutable settings")
     }
 
     @Test
@@ -106,15 +108,57 @@ class DailyExtrasAfterCareerTest {
 
     @Test
     fun `a stop after the career runs it once its end flow succeeded, before the queue pauses`() {
-        val stop = start.indexOf("if (careerFinished && stopAfterCareerRequested) {")
+        val stop = start.indexOf("if (runFinished && stopAfterCareerRequested) {")
         val branch = block(start, stop, 24)
-        val gate = branch.indexOf("if (runsDailyExtrasAfterFinalize(SettingsHelper.getStringSetting(\"general\", \"scenario\"))) {")
-        val failed = branch.indexOf("if (!navResult.success) {")
+        val gate = branch.indexOf("if (careerFinished) {")
+        val failed = branch.indexOf("if (!finalFinalizeReachedHome(navResult.success, navResult.lastDetectedState)) {")
         val call = branch.indexOf("runDailyExtrasAfterCareer()")
-        assertTrue(branch.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true)"))
-        assertTrue(gate in 0 until failed && failed < call, "inside the career-scenario gate, after the failure exit")
+        assertTrue(branch.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)"))
+        assertTrue(gate in 0 until failed && failed < call, "inside the executed-career gate, after the failure exit")
         assertTrue(branch.substring(failed, call).contains("break"), "a failed end flow leaves before the step")
+        assertTrue(branch.lastIndexOf("runsDailyExtrasAfterFinalize(runScenario)", call) in failed until call)
+        assertFalse(branch.contains("SettingsHelper.getStringSetting(\"general\", \"scenario\")"), "stop-after-career must use the executed Game scenario")
         assertTrue(call < branch.indexOf("stoppedAfterCareerRun = i"))
+    }
+
+    @Test
+    fun `between-run routing splits career-to-misc, misc-to-career, and executed scenario cleanly`() {
+        // Executed scenario decides whether run i actually finished a career.
+        assertTrue(StartModule.completedCareerForScenario(TaskResultCode.TASK_RESULT_COMPLETE, "URA Finale"))
+        assertTrue(StartModule.completedCareerForScenario(TaskResultCode.TASK_RESULT_COMPLETE, "Grandmasters"))
+        assertFalse(StartModule.completedCareerForScenario(TaskResultCode.TASK_RESULT_COMPLETE, "Daily Races"))
+        assertFalse(StartModule.completedCareerForScenario(TaskResultCode.TASK_RESULT_COMPLETE, "Team Trials"))
+        assertFalse(StartModule.completedCareerForScenario(TaskResultCode.TASK_RESULT_TIMED_OUT, "URA Finale"))
+
+        // Career -> Career launches next with previousCareerComplete = true;
+        // Misc -> Career launches next with previousCareerComplete = false (never revoking misc run i);
+        // Career -> Misc finalizes run i's career to Home before the misc run;
+        // Misc -> Misc skips career navigation.
+        assertEquals(
+            StartModule.Companion.BetweenRunNavigationMode.LAUNCH_NEXT_CAREER,
+            StartModule.betweenRunNavigationMode(previousCareerFinished = true, nextRunIsMisc = false),
+        )
+        assertEquals(
+            StartModule.Companion.BetweenRunNavigationMode.LAUNCH_NEXT_CAREER,
+            StartModule.betweenRunNavigationMode(previousCareerFinished = false, nextRunIsMisc = false),
+        )
+        assertEquals(
+            StartModule.Companion.BetweenRunNavigationMode.FINALIZE_CAREER_BEFORE_MISC,
+            StartModule.betweenRunNavigationMode(previousCareerFinished = true, nextRunIsMisc = true),
+        )
+        assertEquals(
+            StartModule.Companion.BetweenRunNavigationMode.SKIP_CAREER_NAVIGATOR,
+            StartModule.betweenRunNavigationMode(previousCareerFinished = false, nextRunIsMisc = true),
+        )
+
+        // Wiring: runSingleGame snapshots entryPoint.scenario into lastExecutedRunScenario, and
+        // the loop feeds completedCareerForScenario(effectiveResult.code, runScenario) into LAUNCH_NEXT.
+        val singleGame = body(start, "private fun runSingleGame(")
+        assertTrue(singleGame.contains("lastExecutedRunScenario = entryPoint.scenario"))
+        val launchNext = start.substringAfter("if (postCareerAction == PostCareerAction.LAUNCH_NEXT) {")
+        assertTrue(launchNext.contains("val careerFinished = completedCareerForScenario(effectiveResult.code, runScenario)"))
+        assertTrue(launchNext.contains("when (betweenRunNavigationMode(careerFinished, isMiscQueue))"))
+        assertTrue(launchNext.contains("BetweenRunNavigationMode.FINALIZE_CAREER_BEFORE_MISC ->"))
     }
 
     @Test
