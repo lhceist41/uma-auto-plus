@@ -324,20 +324,165 @@ class GoalRaceIdentityTest {
                 ),
             )
 
-            // 6. Wiring pins across Campaign, Racing, and Game:
-            //    - handleTryAgainDialog fails closed when uncovered.
-            //    - shouldRetryRace and markAlarmClockPolicySkipped persist progress before tapping retry.
+            // 6. Wiring pins across Campaign, Racing, StartModule, and Game:
+            //    - handleTryAgainDialog routes through dispatchTryAgainDialog BEFORE any scenario hook or standard handler.
+            //    - shouldRetryRace persists BEFORE tapping Try Again, declines on failed write, and rolls back on missed tap.
             //    - Game.start restores active race attempts before task.start() on resumed careers and resets on fresh launches.
             //    - Main screen, career completion, and finalizeRaceResults clear the active race record.
             val campaignSrc = source("$botDir/Campaign.kt")
             val tryAgainBody = body(campaignSrc, "private fun handleTryAgainDialog(", "private fun handleStandardTryAgainDialog(")
-            assertTrue(tryAgainBody.contains("Racing.shouldFailClosedOnUncoveredTryAgain(racing.hasActiveRaceContext, racing.bRunningGoalRace)"))
-            assertTrue(tryAgainBody.contains("dialog.close(game.imageUtils)"))
+            val dispatchCallIdx = tryAgainBody.indexOf("dispatchTryAgainDialog(")
+            val uncoveredArgIdx = tryAgainBody.indexOf("hasActiveRaceContext = racing.hasActiveRaceContext,")
+            val goalArgIdx = tryAgainBody.indexOf("runningGoalRace = racing.bRunningGoalRace,")
+            val onUncoveredIdx = tryAgainBody.indexOf("onUncovered = {")
+            val onCoveredIdx = tryAgainBody.indexOf("onCovered = {")
+            val hookIdx = tryAgainBody.indexOf("dispatchTryAgainWithScenarioHook(handleScenarioTryAgain(dialog, args))")
+            assertTrue(
+                dispatchCallIdx in 0 until uncoveredArgIdx &&
+                    uncoveredArgIdx < goalArgIdx &&
+                    goalArgIdx < onUncoveredIdx &&
+                    onUncoveredIdx < onCoveredIdx &&
+                    onCoveredIdx < hookIdx,
+                "handleTryAgainDialog must route through dispatchTryAgainDialog with live racing flags before the scenario hook",
+            )
+            assertTrue(tryAgainBody.substring(onUncoveredIdx, onCoveredIdx).contains("dialog.close(game.imageUtils)"))
+            assertFalse(
+                tryAgainBody.substring(0, onCoveredIdx).contains("handleScenarioTryAgain("),
+                "scenario Try Again hook must not run outside dispatchTryAgainDialog's onCovered block",
+            )
+            assertFalse(
+                tryAgainBody.substring(0, onCoveredIdx).contains("handleStandardTryAgainDialog("),
+                "standard Try Again handler must not run outside dispatchTryAgainDialog's onCovered block",
+            )
+
+            // Behavioral dispatch test: uncovered dialogs take onUncovered (never onCovered); covered dialogs take onCovered.
+            var dispatchBranch = ""
+            dispatchTryAgainDialog(
+                hasActiveRaceContext = false,
+                runningGoalRace = false,
+                onUncovered = { dispatchBranch = "uncovered" },
+                onCovered = { dispatchBranch = "covered" },
+            )
+            assertEquals("uncovered", dispatchBranch, "uncovered Try Again must fail closed before scenario hook or standard retries")
+            dispatchTryAgainDialog(
+                hasActiveRaceContext = true,
+                runningGoalRace = false,
+                onUncovered = { dispatchBranch = "uncovered" },
+                onCovered = { dispatchBranch = "covered" },
+            )
+            assertEquals("covered", dispatchBranch)
+            dispatchTryAgainDialog(
+                hasActiveRaceContext = false,
+                runningGoalRace = true,
+                onUncovered = { dispatchBranch = "uncovered" },
+                onCovered = { dispatchBranch = "covered" },
+            )
+            assertEquals("covered", dispatchBranch)
+
+            // Behavioral standard retry persistence test:
+            // (a) healthy write persists strictly before tapping Try Again;
+            // (b) failed write declines the retry tap and rolls back all counters;
+            // (c) missed click rolls back, re-persists, and returns true to leave the dialog open.
+            val stdEvents = mutableListOf<String>()
+            var stdRetryingGoal = false
+            var stdRaceRetries = 3
+            var stdRetriesThisRace = 0
+            assertTrue(
+                executeStandardTryAgainRetry(
+                    applyRetryingFlag = { stdRetryingGoal = true },
+                    restoreRetryingFlag = { stdRetryingGoal = false },
+                    getRaceRetries = { stdRaceRetries },
+                    setRaceRetries = { stdRaceRetries = it },
+                    getRetriesThisRace = { stdRetriesThisRace },
+                    setRetriesThisRace = { stdRetriesThisRace = it },
+                    persistProgress = {
+                        stdEvents += "persist:$stdRetriesThisRace"
+                        true
+                    },
+                    onPersistFailed = { stdEvents += "persist_failed" },
+                    waitBeforeTap = { stdEvents += "wait" },
+                    tapTryAgain = {
+                        stdEvents += "tap"
+                        true
+                    },
+                    onTapMissed = { stdEvents += "tap_missed" },
+                ),
+            )
+            assertEquals(listOf("persist:1", "wait", "tap"), stdEvents)
+            assertEquals(2, stdRaceRetries)
+            assertEquals(1, stdRetriesThisRace)
+            assertTrue(stdRetryingGoal)
+
+            stdEvents.clear()
+            stdRetryingGoal = false
+            stdRaceRetries = 3
+            stdRetriesThisRace = 0
+            assertFalse(
+                executeStandardTryAgainRetry(
+                    applyRetryingFlag = { stdRetryingGoal = true },
+                    restoreRetryingFlag = { stdRetryingGoal = false },
+                    getRaceRetries = { stdRaceRetries },
+                    setRaceRetries = { stdRaceRetries = it },
+                    getRetriesThisRace = { stdRetriesThisRace },
+                    setRetriesThisRace = { stdRetriesThisRace = it },
+                    persistProgress = {
+                        stdEvents += "persist:$stdRetriesThisRace"
+                        false
+                    },
+                    onPersistFailed = { stdEvents += "persist_failed" },
+                    waitBeforeTap = { stdEvents += "wait" },
+                    tapTryAgain = {
+                        stdEvents += "tap"
+                        true
+                    },
+                    onTapMissed = { stdEvents += "tap_missed" },
+                ),
+                "failed SQLite write must decline Try Again retry",
+            )
+            assertEquals(listOf("persist:1", "persist_failed"), stdEvents)
+            assertEquals(3, stdRaceRetries)
+            assertEquals(0, stdRetriesThisRace)
+            assertFalse(stdRetryingGoal)
+
+            stdEvents.clear()
+            stdRetryingGoal = false
+            stdRaceRetries = 3
+            stdRetriesThisRace = 0
+            assertTrue(
+                executeStandardTryAgainRetry(
+                    applyRetryingFlag = { stdRetryingGoal = true },
+                    restoreRetryingFlag = { stdRetryingGoal = false },
+                    getRaceRetries = { stdRaceRetries },
+                    setRaceRetries = { stdRaceRetries = it },
+                    getRetriesThisRace = { stdRetriesThisRace },
+                    setRetriesThisRace = { stdRetriesThisRace = it },
+                    persistProgress = {
+                        stdEvents += "persist:$stdRetriesThisRace"
+                        true
+                    },
+                    onPersistFailed = { stdEvents += "persist_failed" },
+                    waitBeforeTap = { stdEvents += "wait" },
+                    tapTryAgain = {
+                        stdEvents += "tap_miss"
+                        false
+                    },
+                    onTapMissed = { stdEvents += "tap_missed" },
+                ),
+                "missed Try Again click must keep dialog open for next tick while rolling back counters",
+            )
+            assertEquals(listOf("persist:1", "wait", "tap_miss", "persist:0", "tap_missed"), stdEvents)
+            assertEquals(3, stdRaceRetries)
+            assertEquals(0, stdRetriesThisRace)
+            assertFalse(stdRetryingGoal)
 
             val retryBody = body(campaignSrc, "open fun shouldRetryRace(", "private fun handleConsecutiveRaceWarning(")
             val persistIdx = retryBody.indexOf("racing.persistActiveRaceAttemptProgress()")
             val tapIdx = retryBody.indexOf("ButtonTryAgain.click(game.imageUtils)")
             assertTrue(persistIdx in 0 until tapIdx, "shouldRetryRace must persist retry progress before tapping Try Again")
+            assertTrue(retryBody.contains("executeStandardTryAgainRetry("))
+
+            val startSrc = source("android/app/src/main/java/com/steve1316/uma_android_automation/StartModule.kt")
+            assertTrue(startSrc.contains("fun setQueueStateValue(context: Context, key: String, value: String): Boolean {"))
 
             val skippedBody = body(campaignSrc, "fun markAlarmClockPolicySkipped()", "open fun updateDate(")
             assertTrue(skippedBody.contains("racing.persistActiveRaceAttemptProgress()"))

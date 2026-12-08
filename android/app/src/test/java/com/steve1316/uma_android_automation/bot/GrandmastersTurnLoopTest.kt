@@ -12,6 +12,7 @@ import com.steve1316.uma_android_automation.bot.campaigns.executeGrandmastersTry
 import com.steve1316.uma_android_automation.bot.campaigns.parsePendingSpecialRaceState
 import com.steve1316.uma_android_automation.bot.campaigns.resolveSpecialRaceFlagAfterExit
 import com.steve1316.uma_android_automation.bot.campaigns.restoreSpecialRaceFlagOnInit
+import com.steve1316.uma_android_automation.bot.campaigns.specialRaceMarkerCoversRetries
 import com.steve1316.uma_android_automation.bot.campaigns.specialRaceTraineeToken
 import com.steve1316.uma_android_automation.components.ButtonRecreation
 import com.steve1316.uma_android_automation.components.ButtonRecreationGrandmasters
@@ -431,22 +432,92 @@ class GrandmastersTurnLoopTest {
             assertEquals(2, raceRetries)
             assertEquals(1, retriesThisRace)
 
-            // A failed Alarm Clock tap (button missing) must not decrement counters.
+            // A failed Alarm Clock tap (button missing) must roll back counters and re-persist 0.
             raceRetries = 2
             retriesThisRace = 0
+            val missedTapEvents = mutableListOf<String>()
             executeGrandmastersTryAgain(
                 action = GrandmastersTryAgainAction.USE_ALARM_CLOCK,
                 getRaceRetries = { raceRetries },
                 setRaceRetries = { raceRetries = it },
                 getRetriesThisRace = { retriesThisRace },
                 setRetriesThisRace = { retriesThisRace = it },
+                persistRetryCount = {
+                    missedTapEvents += "persist:$it"
+                    true
+                },
                 tapFreeRetryOk = { false },
-                tapAlarmClockTryAgain = { false },
+                tapAlarmClockTryAgain = {
+                    missedTapEvents += "tap_miss"
+                    false
+                },
                 tapCancel = { false },
                 waitAfterTap = {},
                 isTryAgainStillOpen = { true },
             )
             assertEquals(2, raceRetries)
+            assertEquals(0, retriesThisRace)
+            assertEquals(listOf("persist:1", "tap_miss", "persist:0"), missedTapEvents)
+
+            // Order proof: Alarm Clock retry must persist the incremented count STRICTLY BEFORE tapping Try Again.
+            raceRetries = 3
+            retriesThisRace = 0
+            val orderEvents = mutableListOf<String>()
+            executeGrandmastersTryAgain(
+                action = GrandmastersTryAgainAction.USE_ALARM_CLOCK,
+                getRaceRetries = { raceRetries },
+                setRaceRetries = { raceRetries = it },
+                getRetriesThisRace = { retriesThisRace },
+                setRetriesThisRace = { retriesThisRace = it },
+                persistRetryCount = {
+                    orderEvents += "persist:$it"
+                    true
+                },
+                tapFreeRetryOk = { false },
+                tapAlarmClockTryAgain = {
+                    orderEvents += "tap"
+                    true
+                },
+                tapCancel = {
+                    orderEvents += "cancel"
+                    true
+                },
+                waitAfterTap = {},
+                isTryAgainStillOpen = { false },
+            )
+            assertEquals(listOf("persist:1", "tap"), orderEvents, "Grandmasters Alarm Clock retry must persist before tapping Try Again")
+            assertEquals(2, raceRetries)
+            assertEquals(1, retriesThisRace)
+
+            // Failed persist proof: if writing the retry count to SQLite fails, decline the retry tap,
+            // roll back counters, and tap Cancel so no unpersisted Alarm Clock spend occurs.
+            raceRetries = 3
+            retriesThisRace = 0
+            val failedWriteEvents = mutableListOf<String>()
+            executeGrandmastersTryAgain(
+                action = GrandmastersTryAgainAction.USE_ALARM_CLOCK,
+                getRaceRetries = { raceRetries },
+                setRaceRetries = { raceRetries = it },
+                getRetriesThisRace = { retriesThisRace },
+                setRetriesThisRace = { retriesThisRace = it },
+                persistRetryCount = {
+                    failedWriteEvents += "persist_fail:$it"
+                    false
+                },
+                tapFreeRetryOk = { false },
+                tapAlarmClockTryAgain = {
+                    failedWriteEvents += "tap"
+                    true
+                },
+                tapCancel = {
+                    failedWriteEvents += "cancel"
+                    true
+                },
+                waitAfterTap = {},
+                isTryAgainStillOpen = { false },
+            )
+            assertEquals(listOf("persist_fail:1", "cancel"), failedWriteEvents, "failed persist must skip Try Again tap and fail closed with Cancel")
+            assertEquals(3, raceRetries)
             assertEquals(0, retriesThisRace)
         }
     }
@@ -596,15 +667,43 @@ class GrandmastersTurnLoopTest {
                     maxRetriesPerRace = 1,
                 ),
             )
-            // Pin that Grandmasters.runSpecialRace resets Racing state (preserving restored retries when re-entering)
-            // before tapping Race and begins a persisted active race attempt.
+            // Pin that Grandmasters.runSpecialRace resets Racing state before tapping Race and
+            // persists special-race / active-attempt state ONLY AFTER Race Details confirmation succeeds.
             val gmFile = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/campaigns/Grandmasters.kt")
             val runSpecial = gmFile.readText().substringAfter("private fun runSpecialRace(").substringBefore("override fun handleScenarioTryAgain(")
             val resetIdx = runSpecial.indexOf("racing.resetForSpecialRace(preserveRetries = preserveRetries)")
             val tapIdx = runSpecial.indexOf("tapMapped(GrandmastersGeometry.SPECIAL_RACE_BUTTON_X")
+            val confirmedIdx = runSpecial.indexOf("specialRaceEntryGuard.recordSuccess()")
+            val pendingIdx = runSpecial.indexOf("setPendingSpecialRace(true)")
+            val beginIdx = runSpecial.indexOf("racing.beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = false, grade = null)")
             assertTrue(resetIdx in 0 until tapIdx, "runSpecialRace must reset Racing state before tapping the special race button")
+            assertTrue(confirmedIdx in tapIdx until pendingIdx && pendingIdx < beginIdx, "runSpecialRace must persist pending special race and active attempt only after Race Details confirmation")
             assertTrue(runSpecial.contains("val preserveRetries = inSpecialRace && (restoredSpecialRaceRetries > 0 || racing.retriesThisRace > 0 || racing.bAlarmClockPolicySkippedThisRace)"))
-            assertTrue(runSpecial.contains("racing.beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = false, grade = null)"))
+
+            // Legacy 2-part special-race rows without an explicit retry count must NOT grant active race context.
+            val nowMs = 1_700_000_000_000L
+            assertFalse(
+                specialRaceMarkerCoversRetries(
+                    inMemoryPending = false,
+                    inMemoryTrainee = "",
+                    inMemoryAtMs = 0L,
+                    persistedRaw = "1:${nowMs - 60_000L}",
+                    currentTrainee = "Oguri_Cap",
+                    nowMs = nowMs,
+                ),
+                "legacy 2-part special-race row lacks a retry count and must not bypass uncovered Try Again fail-closed",
+            )
+            assertTrue(
+                specialRaceMarkerCoversRetries(
+                    inMemoryPending = false,
+                    inMemoryTrainee = "",
+                    inMemoryAtMs = 0L,
+                    persistedRaw = "1:${nowMs - 60_000L}:1:Oguri_Cap",
+                    currentTrainee = "Oguri_Cap",
+                    nowMs = nowMs,
+                ),
+                "modern 4-part special-race row carries an explicit retry count",
+            )
         }
 
         @Test
@@ -1341,8 +1440,8 @@ class GrandmastersTurnLoopTest {
             )
             val tryAgainHook = gmSrc.substringAfter("override fun handleScenarioTryAgain(").substringBefore("companion object {")
             assertTrue(
-                tryAgainHook.contains("val nonFatalRace = inSpecialRace || date.bIsFinaleSeason || racing.bRunningFinaleRace"),
-                "Grandmasters Try Again hook must recognize restored finale races before the first date read",
+                tryAgainHook.contains("val nonFatalRace = inSpecialRace || racing.bRunningFinaleRace || (date.bIsFinaleSeason && racing.hasActiveRaceContext)"),
+                "Grandmasters Try Again hook must recognize restored finale races before the first date read while requiring active race context for date-based finale detection",
             )
 
             // 8. In-memory special-race marker obeys the same 24h expiry window as the persisted marker.

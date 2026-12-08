@@ -86,7 +86,16 @@ class Grandmasters(game: Game) : Campaign(game) {
             racing.retriesThisRace = maxOf(racing.retriesThisRace, restoredSpecialRaceRetries)
             racing.resetForSpecialRace(preserveRetries = true)
         }
-        if (restoredInSpecial) {
+        if (restoredInSpecial &&
+            specialRaceMarkerCoversRetries(
+                inMemoryPending = pendingSpecialRace,
+                inMemoryTrainee = pendingSpecialRaceTrainee,
+                inMemoryAtMs = pendingSpecialRaceAtMs,
+                persistedRaw = rawPersisted,
+                currentTrainee = currentTrainee,
+                nowMs = System.currentTimeMillis(),
+            )
+        ) {
             racing.attemptState.hasActiveRaceContext = true
         }
         // Never wipe pendingSpecialRace on a cold-start probe Game(careerInFlight = false,
@@ -138,24 +147,38 @@ class Grandmasters(game: Game) : Campaign(game) {
                 racing.retriesThisRace = maxOf(racing.retriesThisRace, restoredRetries)
                 racing.resetForSpecialRace(preserveRetries = true)
             }
-            racing.attemptState.hasActiveRaceContext = true
+            if (specialRaceMarkerCoversRetries(
+                    inMemoryPending = pendingSpecialRace,
+                    inMemoryTrainee = pendingSpecialRaceTrainee,
+                    inMemoryAtMs = pendingSpecialRaceAtMs,
+                    persistedRaw = rawPersisted,
+                    currentTrainee = currentTrainee,
+                    nowMs = System.currentTimeMillis(),
+                )
+            ) {
+                racing.attemptState.hasActiveRaceContext = true
+            }
         }
     }
 
-    private fun setPendingSpecialRace(active: Boolean, retriesUsed: Int = if (active) maxOf(restoredSpecialRaceRetries, racing.retriesThisRace) else 0) {
+    private fun setPendingSpecialRace(active: Boolean, retriesUsed: Int = if (active) maxOf(restoredSpecialRaceRetries, racing.retriesThisRace) else 0): Boolean {
         val clampedRetries = if (active) retriesUsed.coerceAtLeast(0) else 0
         val traineeToken = if (active) currentSpecialRaceTraineeToken() else ""
         val nowMs = System.currentTimeMillis()
-        pendingSpecialRace = active
-        pendingSpecialRaceRetries = clampedRetries
-        pendingSpecialRaceTrainee = traineeToken
-        pendingSpecialRaceAtMs = if (active) nowMs else 0L
-        if (!active) restoredSpecialRaceRetries = 0
-        StartModule.setQueueStateValue(
-            game.myContext,
-            SPECIAL_RACE_PENDING_KEY,
-            encodePendingSpecialRace(active, nowMs, clampedRetries, traineeToken),
-        )
+        val persisted =
+            StartModule.setQueueStateValue(
+                game.myContext,
+                SPECIAL_RACE_PENDING_KEY,
+                encodePendingSpecialRace(active, nowMs, clampedRetries, traineeToken),
+            )
+        if (!active || persisted) {
+            pendingSpecialRace = active
+            pendingSpecialRaceRetries = clampedRetries
+            pendingSpecialRaceTrainee = traineeToken
+            pendingSpecialRaceAtMs = if (active) nowMs else 0L
+            if (!active) restoredSpecialRaceRetries = 0
+        }
+        return persisted
     }
 
     /** Turn on which a held Wisdom was already checked so the bot does not reopen the Tree repeatedly. */
@@ -435,8 +458,6 @@ class Grandmasters(game: Game) : Campaign(game) {
         }
         racing.resetForSpecialRace(preserveRetries = preserveRetries)
         inSpecialRace = true
-        setPendingSpecialRace(true)
-        racing.beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = false, grade = null)
         var entered = false
         var completed = false
         try {
@@ -471,6 +492,10 @@ class Grandmasters(game: Game) : Campaign(game) {
                 return true
             }
             specialRaceEntryGuard.recordSuccess()
+            // Persist special-race and active-attempt records only after Race Details entry is confirmed
+            // so failed entry attempts never leave a stray active record for a race that never started.
+            setPendingSpecialRace(true)
+            racing.beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = false, grade = null)
 
             game.waitForLoading()
             completed = racing.runRaceWithRetries()
@@ -506,7 +531,7 @@ class Grandmasters(game: Game) : Campaign(game) {
      * spends an Alarm Clock without permission or aborts the career on Cancel.
      */
     override fun handleScenarioTryAgain(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult? {
-        val nonFatalRace = inSpecialRace || date.bIsFinaleSeason || racing.bRunningFinaleRace
+        val nonFatalRace = inSpecialRace || racing.bRunningFinaleRace || (date.bIsFinaleSeason && racing.hasActiveRaceContext)
         val freeRetryShown = IconOneFreePerDayTooltip.check(game.imageUtils)
         val action =
             decideGrandmastersTryAgain(
@@ -548,13 +573,21 @@ class Grandmasters(game: Game) : Campaign(game) {
                 getRaceRetries = { racing.raceRetries },
                 setRaceRetries = { racing.raceRetries = it },
                 getRetriesThisRace = { racing.retriesThisRace },
-                setRetriesThisRace = {
-                    racing.retriesThisRace = it
-                    racing.persistActiveRaceAttemptProgress()
-                    if (inSpecialRace) {
-                        setPendingSpecialRace(true, retriesUsed = it)
-                        racing.resetForSpecialRace(preserveRetries = true)
+                setRetriesThisRace = { racing.retriesThisRace = it },
+                persistRetryCount = {
+                    val savedAttempt = racing.persistActiveRaceAttemptProgress()
+                    val savedSpecial =
+                        if (inSpecialRace) {
+                            val ok = setPendingSpecialRace(true, retriesUsed = it)
+                            racing.resetForSpecialRace(preserveRetries = true)
+                            ok
+                        } else {
+                            true
+                        }
+                    if (!savedAttempt || !savedSpecial) {
+                        MessageLog.w(TAG, "[GRANDMASTERS] Failed to persist Try Again retry count before tapping; declining retry to prevent overspend.")
                     }
+                    savedAttempt && savedSpecial
                 },
                 tapFreeRetryOk = { dialog.ok(game.imageUtils) },
                 tapAlarmClockTryAgain = {
@@ -646,6 +679,7 @@ internal data class SpecialRacePendingState(
     val atMs: Long,
     val retriesUsed: Int = 0,
     val trainee: String = "",
+    val hasExplicitRetryCount: Boolean = false,
 )
 
 /** Encodes [pendingSpecialRace], its per-race retry count, and optional trainee identity for persistence in `queueState`. */
@@ -697,13 +731,43 @@ internal fun parsePendingSpecialRaceState(
     val parts = raw.split(':', limit = 4)
     val atMs = parts.getOrNull(1)?.toLongOrNull() ?: return SpecialRacePendingState(false, 0L, 0, "")
     if (nowMs - atMs !in 0..Grandmasters.SPECIAL_RACE_PENDING_MAX_AGE_MS) return SpecialRacePendingState(false, 0L, 0, "")
-    val retries = parts.getOrNull(2)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+    val parsedRetries = parts.getOrNull(2)?.toIntOrNull()
+    val hasExplicitRetryCount = parsedRetries != null && parsedRetries >= 0
+    val retries = parsedRetries?.coerceAtLeast(0) ?: 0
     val savedTrainee = normalizeSpecialRaceTraineeToken(parts.getOrNull(3).orEmpty())
     val normCurrent = normalizeSpecialRaceTraineeToken(currentTrainee)
     if (savedTrainee.isNotEmpty() && normCurrent.isNotEmpty() && savedTrainee != normCurrent) {
         return SpecialRacePendingState(false, 0L, 0, "")
     }
-    return SpecialRacePendingState(active = true, atMs = atMs, retriesUsed = retries, trainee = savedTrainee)
+    return SpecialRacePendingState(
+        active = true,
+        atMs = atMs,
+        retriesUsed = retries,
+        trainee = savedTrainee,
+        hasExplicitRetryCount = hasExplicitRetryCount,
+    )
+}
+
+/**
+ * True when in-memory special-race state or a modern 4-part persisted special-race row carries an
+ * explicit retry count for [currentTrainee]. Legacy 2-part `"1:<atMs>"` rows carry no retry count
+ * and therefore do not grant active race context to bypass uncovered Try Again fail-closed guards.
+ */
+internal fun specialRaceMarkerCoversRetries(
+    inMemoryPending: Boolean,
+    inMemoryTrainee: String,
+    inMemoryAtMs: Long,
+    persistedRaw: String?,
+    currentTrainee: String,
+    nowMs: Long,
+): Boolean {
+    val normCurrent = normalizeSpecialRaceTraineeToken(currentTrainee)
+    val normInMemory = normalizeSpecialRaceTraineeToken(inMemoryTrainee)
+    val inMemoryFresh = inMemoryAtMs == 0L || nowMs - inMemoryAtMs in 0..Grandmasters.SPECIAL_RACE_PENDING_MAX_AGE_MS
+    val inMemoryMatches = inMemoryPending && inMemoryFresh && (normInMemory.isEmpty() || normCurrent.isEmpty() || normInMemory == normCurrent)
+    if (inMemoryMatches) return true
+    val persisted = parsePendingSpecialRaceState(persistedRaw, nowMs, normCurrent)
+    return persisted.active && persisted.hasExplicitRetryCount
 }
 
 /**
@@ -819,6 +883,7 @@ internal fun executeGrandmastersTryAgain(
     tapCancel: () -> Boolean,
     waitAfterTap: () -> Unit,
     isTryAgainStillOpen: () -> Boolean,
+    persistRetryCount: (Int) -> Boolean = { true },
 ): Boolean {
     when (action) {
         GrandmastersTryAgainAction.DEFER_TO_STANDARD -> return false
@@ -826,16 +891,31 @@ internal fun executeGrandmastersTryAgain(
             val tapped = tapFreeRetryOk()
             waitAfterTap()
             if (tapped && !isTryAgainStillOpen()) {
+                val nextRetries = getRetriesThisRace() + 1
                 setRaceRetries((getRaceRetries() - 1).coerceAtLeast(0))
-                setRetriesThisRace(getRetriesThisRace() + 1)
+                setRetriesThisRace(nextRetries)
+                persistRetryCount(nextRetries)
             }
             return true
         }
         GrandmastersTryAgainAction.USE_ALARM_CLOCK -> {
+            val prevRaceRetries = getRaceRetries()
+            val prevRetriesThisRace = getRetriesThisRace()
+            val nextRetriesThisRace = prevRetriesThisRace + 1
+            setRaceRetries((prevRaceRetries - 1).coerceAtLeast(0))
+            setRetriesThisRace(nextRetriesThisRace)
+            if (!persistRetryCount(nextRetriesThisRace)) {
+                setRaceRetries(prevRaceRetries)
+                setRetriesThisRace(prevRetriesThisRace)
+                tapCancel()
+                waitAfterTap()
+                return true
+            }
             val tapped = tapAlarmClockTryAgain()
-            if (tapped) {
-                setRaceRetries((getRaceRetries() - 1).coerceAtLeast(0))
-                setRetriesThisRace(getRetriesThisRace() + 1)
+            if (!tapped) {
+                setRaceRetries(prevRaceRetries)
+                setRetriesThisRace(prevRetriesThisRace)
+                persistRetryCount(prevRetriesThisRace)
             }
             waitAfterTap()
             return true

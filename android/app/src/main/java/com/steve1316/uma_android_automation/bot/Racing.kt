@@ -649,8 +649,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         runCatching { persistActiveRaceAttempt(game.myContext, record) }
     }
 
-    /** Persists updated retry or declined-purchase progress for the active race before tapping retry or closing. */
-    internal fun persistActiveRaceAttemptProgress() {
+    /** Persists updated retry or declined-purchase progress before tapping retry or closing; false if SQLite write failed. */
+    internal fun persistActiveRaceAttemptProgress(): Boolean {
         val existing = activeRaceAttemptInMemory
         val nowMs = System.currentTimeMillis()
         val record =
@@ -667,8 +667,11 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                 raceGrade = lastRaceGrade ?: existing?.raceGrade,
                 atMs = nowMs,
             )
-        attemptState.hasActiveRaceContext = true
-        runCatching { persistActiveRaceAttempt(game.myContext, record) }
+        val persisted = runCatching { persistActiveRaceAttempt(game.myContext, record) }.getOrDefault(false)
+        if (persisted) {
+            attemptState.hasActiveRaceContext = true
+        }
+        return persisted
     }
 
     /** Applies a matching persisted race attempt on resume (covering both open Try Again and paddock resumes). */
@@ -1198,9 +1201,12 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             runningGoalRace: Boolean,
         ): Boolean = !hasActiveRaceContext && !runningGoalRace
 
-        internal fun persistActiveRaceAttempt(context: android.content.Context, record: ActiveRaceAttemptRecord) {
-            activeRaceAttemptInMemory = record
-            StartModule.setQueueStateValue(context, ACTIVE_RACE_ATTEMPT_STATE_KEY, encodeActiveRaceAttemptRecord(record))
+        internal fun persistActiveRaceAttempt(context: android.content.Context, record: ActiveRaceAttemptRecord): Boolean {
+            val persisted = StartModule.setQueueStateValue(context, ACTIVE_RACE_ATTEMPT_STATE_KEY, encodeActiveRaceAttemptRecord(record))
+            if (persisted) {
+                activeRaceAttemptInMemory = record
+            }
+            return persisted
         }
 
         internal fun resetActiveRaceAttempt(context: android.content.Context) {

@@ -1255,16 +1255,18 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          * excluded from the RN settings load and serialization, so nothing written here reaches the
          * frontend or exported profiles.
          */
-        fun setQueueStateValue(context: Context, key: String, value: String) {
-            try {
+        fun setQueueStateValue(context: Context, key: String, value: String): Boolean {
+            return try {
                 val dbFile = File(context.filesDir, "SQLite/settings.db")
-                if (!dbFile.exists()) return
+                if (!dbFile.exists()) return false
                 SettingsDatabase.get(context).execSQL(
                     "INSERT OR REPLACE INTO settings (category, key, value) VALUES (?, ?, ?)",
                     arrayOf("queueState", key, value),
                 )
+                true
             } catch (e: Exception) {
                 Log.w(TAG, "[ROTATION] Failed to write queueState.$key: ${e.message}")
+                false
             }
         }
 

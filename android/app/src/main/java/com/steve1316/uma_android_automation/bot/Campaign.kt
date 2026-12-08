@@ -153,6 +153,65 @@ internal fun <T> dispatchTryAgainWithScenarioHook(
     fallback: () -> T,
 ): T = scenarioHookResult ?: fallback()
 
+/**
+ * Routes a Try Again dialog through the uncovered fail-closed guard BEFORE any scenario hook or
+ * standard retry path so an unknown resumed dialog never spends an Alarm Clock or Carats.
+ */
+internal fun <T> dispatchTryAgainDialog(
+    hasActiveRaceContext: Boolean,
+    runningGoalRace: Boolean,
+    onUncovered: () -> T,
+    onCovered: () -> T,
+): T =
+    if (Racing.shouldFailClosedOnUncoveredTryAgain(hasActiveRaceContext, runningGoalRace)) {
+        onUncovered()
+    } else {
+        onCovered()
+    }
+
+/**
+ * Persists incremented retry counters BEFORE tapping Try Again.
+ * - If persistence fails, rolls back in-memory counters and returns false so the caller declines
+ *   without tapping Try Again (preventing an unpersisted spend past the per-race cap).
+ * - If the Try Again tap misses, rolls back and re-persists the prior count while returning true
+ *   so the caller leaves the dialog open for the next tick instead of immediately tapping Cancel.
+ */
+internal fun executeStandardTryAgainRetry(
+    applyRetryingFlag: () -> Unit,
+    restoreRetryingFlag: () -> Unit,
+    getRaceRetries: () -> Int,
+    setRaceRetries: (Int) -> Unit,
+    getRetriesThisRace: () -> Int,
+    setRetriesThisRace: (Int) -> Unit,
+    persistProgress: () -> Boolean,
+    onPersistFailed: () -> Unit,
+    waitBeforeTap: () -> Unit,
+    tapTryAgain: () -> Boolean,
+    onTapMissed: () -> Unit,
+): Boolean {
+    val prevRaceRetries = getRaceRetries()
+    val prevRetriesThisRace = getRetriesThisRace()
+    applyRetryingFlag()
+    setRaceRetries(prevRaceRetries - 1)
+    setRetriesThisRace(prevRetriesThisRace + 1)
+    if (!persistProgress()) {
+        restoreRetryingFlag()
+        setRaceRetries(prevRaceRetries)
+        setRetriesThisRace(prevRetriesThisRace)
+        onPersistFailed()
+        return false
+    }
+    waitBeforeTap()
+    if (!tapTryAgain()) {
+        restoreRetryingFlag()
+        setRaceRetries(prevRaceRetries)
+        setRetriesThisRace(prevRetriesThisRace)
+        persistProgress()
+        onTapMissed()
+    }
+    return true
+}
+
 internal enum class SpecialRacePreCheckOutcome {
     PROCEED,
     STOP_BEFORE_FINALS,
@@ -1952,13 +2011,24 @@ abstract class Campaign(game: Game) : Task(game) {
             val policy = SettingsHelper.getStringSetting("racing", "alarmClockPolicy", "Never")
             val freeRetryShown = IconOneFreePerDayTooltip.check(game.imageUtils)
             MessageLog.i(TAG, Racing.raceRetryText(freeRetryShown, racing.retriesThisRace + 1, raceLimit, racing.raceRetries - 1, policy, racing.lastRaceGrade, lostGoalRace))
-            if (lostGoalRace) racing.bRetryingLostGoalRace = true
-            racing.raceRetries--
-            racing.retriesThisRace++
-            racing.persistActiveRaceAttemptProgress()
-            game.wait(0.5)
-            ButtonTryAgain.click(game.imageUtils)
-            return true
+            val prevRetryingLostGoalRace = racing.bRetryingLostGoalRace
+            return executeStandardTryAgainRetry(
+                applyRetryingFlag = { if (lostGoalRace) racing.bRetryingLostGoalRace = true },
+                restoreRetryingFlag = { racing.bRetryingLostGoalRace = prevRetryingLostGoalRace },
+                getRaceRetries = { racing.raceRetries },
+                setRaceRetries = { racing.raceRetries = it },
+                getRetriesThisRace = { racing.retriesThisRace },
+                setRetriesThisRace = { racing.retriesThisRace = it },
+                persistProgress = { racing.persistActiveRaceAttemptProgress() },
+                onPersistFailed = {
+                    MessageLog.w(TAG, "[RACE] Failed to persist race retry count before tapping Try Again; declining retry to prevent overspend.")
+                },
+                waitBeforeTap = { game.wait(0.5) },
+                tapTryAgain = { ButtonTryAgain.click(game.imageUtils) },
+                onTapMissed = {
+                    MessageLog.w(TAG, "[RACE] Try Again click did not land; rolled back retry counter and keeping dialog open for next tick.")
+                },
+            )
         }
         return false
     }
@@ -2027,8 +2097,10 @@ abstract class Campaign(game: Game) : Task(game) {
 
     private fun handleTryAgainDialog(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult {
         racing.restoreActiveRaceAttemptIfPresent(preserveOnNextStandalone = false)
-        return dispatchTryAgainWithScenarioHook(handleScenarioTryAgain(dialog, args)) {
-            if (Racing.shouldFailClosedOnUncoveredTryAgain(racing.hasActiveRaceContext, racing.bRunningGoalRace)) {
+        return dispatchTryAgainDialog(
+            hasActiveRaceContext = racing.hasActiveRaceContext,
+            runningGoalRace = racing.bRunningGoalRace,
+            onUncovered = {
                 MessageLog.i(
                     TAG,
                     "[RACE] Open Try Again dialog has no active race record from this run; failing closed with Cancel (no Alarm Clock or Carat spend).",
@@ -2036,10 +2108,13 @@ abstract class Campaign(game: Game) : Task(game) {
                 dialog.close(game.imageUtils)
                 game.wait(0.5)
                 DialogHandlerResult.Handled(dialog)
-            } else {
-                handleStandardTryAgainDialog(dialog, args)
-            }
-        }
+            },
+            onCovered = {
+                dispatchTryAgainWithScenarioHook(handleScenarioTryAgain(dialog, args)) {
+                    handleStandardTryAgainDialog(dialog, args)
+                }
+            },
+        )
     }
 
     private fun handleStandardTryAgainDialog(dialog: DialogInterface, args: Map<String, Any>): DialogHandlerResult {
