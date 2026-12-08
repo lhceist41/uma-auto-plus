@@ -122,7 +122,7 @@ class QueueReportTextTest {
             val notFound = nav.indexOf("reasonKey = \"TRAINEE_NOT_FOUND\"")
             assertTrue(gate in 0 until outfit && outfit < notFound, "gate, then the outfit halt, then not found")
             assertTrue(nav.contains("reasonRotation = !singleRunMode,"), "the halt says whether its target came from the rotation")
-            assertEquals(3, Regex("ledger\\.reasonRotation = navResult\\.reasonRotation").findAll(source("$main/StartModule.kt")).count(), "every navigation halt records it")
+            assertEquals(4, Regex("ledger\\.reasonRotation = navResult\\.reasonRotation").findAll(source("$main/StartModule.kt")).count(), "every navigation halt records it")
             assertTrue(source("$main/bot/Game.kt").contains("reasonKey = navResult.reasonKey,"), "a single run's navigation key reaches its result")
             assertTrue(source("$main/StartModule.kt").contains("if (!enableRunQueue && runError != null && runError.reasonKey.isNotEmpty())"), "and its report")
         }
@@ -378,7 +378,7 @@ class QueueReportTextTest {
 
             val racePrepBranch = campaignSrc.substringAfter("} else if (checkMandatoryRacePrepScreen()) {").substringBefore("} else if (checkRacingScreen()) {")
             val stopCheckIdx = racePrepBranch.indexOf("checkConfiguredTurnStops(dateReadFresh = date.lastUpdateSucceeded)")
-            val handleRaceIdx = racePrepBranch.indexOf("if (!handleRaceEvents() && racing.detectedMandatoryRaceCheck)")
+            val handleRaceIdx = racePrepBranch.indexOf("if (!handleRaceEvents()) {")
             assertTrue(stopCheckIdx in 0 until handleRaceIdx, "race-day turn stops must run before entering handleRaceEvents")
             assertTrue(racePrepBranch.substring(0, stopCheckIdx).contains("bHasCheckedDateThisTurn = false"))
             assertTrue(racePrepBranch.substring(0, stopCheckIdx).contains("updateDate(isOnMainScreen = false)"))
@@ -704,7 +704,7 @@ class QueueReportTextTest {
             assertTrue(queueReportText(json).reason.contains("post-career results screen"))
 
             val startSrc = source("$main/StartModule.kt")
-            assertEquals(3, Regex("ledger\\.reasonScreen = reportableNavigationScreen\\(navResult\\.lastDetectedState\\)").findAll(startSrc).count())
+            assertEquals(4, Regex("ledger\\.reasonScreen = reportableNavigationScreen\\(navResult\\.lastDetectedState\\)").findAll(startSrc).count())
             assertTrue(startSrc.contains("ledger.finalizeStopScreen = reportableNavigationScreen(finalizeResult.lastDetectedState).takeIf { it.isNotEmpty() }"))
             assertTrue(startSrc.contains("ledger.reasonScreen = runError.reasonScreen"))
             assertFalse(startSrc.contains("lastDetectedState.takeIf { it.isNotEmpty() && it != \"UNKNOWN\""))

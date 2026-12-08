@@ -158,7 +158,7 @@ class ResumeTrainingSelectionTest {
                     "                    nextRunCareerInFlight = runReEntersCareer\n"
             assertTrue(startModule.contains(mark + "                    previousRunLeftCareer = false\n                    var result = runSingleGame()"))
             // An unfinished career is the one the loop already treats as left in the slot.
-            val careerFinished = startModule.indexOf("val careerFinished = effectiveResult.code == TaskResultCode.TASK_RESULT_COMPLETE\n")
+            val careerFinished = startModule.indexOf("val runFinished = effectiveResult.code == TaskResultCode.TASK_RESULT_COMPLETE\n")
             assertTrue(startModule.indexOf("previousRunLeftCareer = careerInSlot\n") in careerFinished until startModule.indexOf("navigateWithDeadline(nextReuse,"))
             assertEquals(4, count(startModule, "previousRunLeftCareer = "), "its false start, the clear on reading, the per-run update and a between-run Resume only")
             assertTrue(startModule.contains("if (navResult.careerResumed) previousRunLeftCareer = true"))

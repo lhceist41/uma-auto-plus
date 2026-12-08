@@ -59,7 +59,7 @@ class DailyExtrasAfterCareerTest {
     fun `the last run runs it after the parked-on-Home line only`() {
         val finalize = start.indexOf("} else if (postCareerAction == PostCareerAction.FINALIZE_TO_HOME) {")
         val branch = block(start, finalize, 20)
-        assertTrue(branch.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)"))
+        assertTrue(branch.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = finishedCareer)"))
         val success = branch.indexOf("if (finalFinalizeReachedHome(finalizeResult.success, finalizeResult.lastDetectedState)) {")
         val failure = branch.indexOf("} else if (enableRunQueue && finalizeResult.reasonKey == \"CAREER_NOT_FINISHED\")")
         val clearCall = branch.indexOf("if (shouldClearQueueStateAfterFinalFinalize(enableRunQueue, finalizeResult.success, finalizeResult.lastDetectedState)) clearQueueState(context)")
@@ -113,7 +113,7 @@ class DailyExtrasAfterCareerTest {
         val gate = branch.indexOf("if (careerFinished) {")
         val failed = branch.indexOf("if (!finalFinalizeReachedHome(navResult.success, navResult.lastDetectedState)) {")
         val call = branch.indexOf("runDailyExtrasAfterCareer()")
-        assertTrue(branch.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)"))
+        assertTrue(branch.contains("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = careerFinished)"))
         assertTrue(gate in 0 until failed && failed < call, "inside the executed-career gate, after the failure exit")
         assertTrue(branch.substring(failed, call).contains("break"), "a failed end flow leaves before the step")
         assertTrue(branch.lastIndexOf("runsDailyExtrasAfterFinalize(runScenario)", call) in failed until call)
@@ -156,14 +156,14 @@ class DailyExtrasAfterCareerTest {
         val singleGame = body(start, "private fun runSingleGame(")
         assertTrue(singleGame.contains("lastExecutedRunScenario = entryPoint.scenario"))
         val launchNext = start.substringAfter("if (postCareerAction == PostCareerAction.LAUNCH_NEXT) {")
-        assertTrue(launchNext.contains("val careerFinished = completedCareerForScenario(effectiveResult.code, runScenario)"))
+        assertTrue(launchNext.contains("var careerFinished = completedCareerForScenario(effectiveResult.code, runScenario)"))
         val preSwapFinalizeIdx = launchNext.indexOf("if (betweenRunNavigationMode(careerFinished, peekedNextIsMisc) == BetweenRunNavigationMode.FINALIZE_CAREER_BEFORE_MISC)")
         val rotationSwapIdx = launchNext.indexOf("val nextReuse = applyRotationForRun(rotation, i + 1, reuseLastLaunchSetup)")
         assertTrue(
             preSwapFinalizeIdx in 0 until rotationSwapIdx,
             "career-to-misc finalize must run under run i's own settings BEFORE applyRotationForRun swaps to run i+1's misc snapshot",
         )
-        assertTrue(launchNext.contains("when (betweenRunNavigationMode(remainingCareerToFinalize, isMiscQueue))"))
+        assertTrue(launchNext.contains("when (betweenRunNavigationMode(careerFinished, isMiscQueue))"))
         assertTrue(launchNext.contains("BetweenRunNavigationMode.FINALIZE_CAREER_BEFORE_MISC ->"))
     }
 

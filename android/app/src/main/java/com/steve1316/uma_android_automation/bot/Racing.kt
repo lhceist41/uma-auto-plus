@@ -3547,16 +3547,16 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
             val retriesBeforeDialog = retriesThisRace
             val raceRetriesBeforeDialog = raceRetries
-            var handledTryAgain = false
+            var handledRetryDialog = false
             if (campaign.tryHandleAllDialogs(
                     onHandled = {
                         if (it.name == "trophy_won") stallTracker.onResultsScreenSeen()
-                        if (it.name == "try_again") handledTryAgain = true
+                        if (it.name == "try_again") handledRetryDialog = true
                     },
                 )
             ) {
                 val dialogNowMs = System.currentTimeMillis()
-                if (handledTryAgain &&
+                if (handledRetryDialog &&
                     (retriesThisRace > retriesBeforeDialog || (raceRetries < raceRetriesBeforeDialog && raceRetries >= 0))
                 ) {
                     stallTracker.onRetryReplay(dialogNowMs)

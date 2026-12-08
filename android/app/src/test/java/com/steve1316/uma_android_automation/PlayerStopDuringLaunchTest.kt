@@ -66,7 +66,7 @@ class PlayerStopDuringLaunchTest {
 
         @Test
         fun `the between-run launch saves the next run before it navigates, and a stopped navigation does not halt`() {
-            val site = start.substring(start.indexOf("val careerFinished = effectiveResult.code == TaskResultCode.TASK_RESULT_COMPLETE"))
+            val site = start.substring(start.indexOf("val runFinished = effectiveResult.code == TaskResultCode.TASK_RESULT_COMPLETE"))
             val save = site.indexOf("saveQueueState(context, active = true, currentRun = i, totalRuns = totalRuns, phase = PHASE_LAUNCHING, completedRuns = completedRuns)")
             val nav = site.indexOf("val navResult = navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished")
             assertTrue(save in 0 until nav, "Start continues at the next run")

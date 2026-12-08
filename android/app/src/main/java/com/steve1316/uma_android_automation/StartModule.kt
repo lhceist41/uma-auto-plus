@@ -3932,7 +3932,8 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         if (enableRunQueue) clearQueueState(context)
                     } else if (postCareerAction == PostCareerAction.FINALIZE_TO_HOME) {
                         MessageLog.i(TAG, "[QUEUE] Career complete. Finishing the career-end flow through to the home screen...")
-                        val finalizeResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)
+                        val finishedCareer = completedCareerForScenario(effectiveResult.code, runScenario)
+                        val finalizeResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = finishedCareer)
                         attachCareerEndSparks(ledger, i, runCareerEndSeq)
                         if (finalFinalizeReachedHome(finalizeResult.success, finalizeResult.lastDetectedState)) {
                             MessageLog.i(TAG, "[QUEUE] Career-end flow finished; the game is parked on the home screen.")
@@ -3974,14 +3975,14 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         // leaves that career in the slot: the saved phase stays CAREER for run i, so
                         // a kill resumes by re-entering it under run i's own snapshot.
                         val runFinished = effectiveResult.code == TaskResultCode.TASK_RESULT_COMPLETE
-                        val careerFinished = completedCareerForScenario(effectiveResult.code, runScenario)
+                        var careerFinished = completedCareerForScenario(effectiveResult.code, runScenario)
                         if (runFinished) {
                             saveQueueState(context, active = true, currentRun = i, totalRuns = totalRuns, phase = PHASE_LAUNCHING, completedRuns = completedRuns)
                             ledger.phase = StartModule.PHASE_LAUNCHING
                         }
                         ledger.completedRuns = completedRuns
                         QueueLedger.refreshOpenSession(context, ledger.sessionId, ledger.openJson())
-                        val careerInSlot = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)
+                        var careerInSlot = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)
                         previousRunLeftCareer = careerInSlot
 
                         // The player's stop after this career: run i finished and the resume record
@@ -3992,7 +3993,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         if (runFinished && stopAfterCareerRequested) {
                             if (careerFinished) {
                                 MessageLog.i(TAG, "[QUEUE] Stop after this career: run $i finished. Finishing its career-end flow, then pausing the queue.")
-                                val navResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)
+                                val navResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = careerFinished)
                                 attachCareerEndSparks(ledger, i, runCareerEndSeq)
                                 if (!finalFinalizeReachedHome(navResult.success, navResult.lastDetectedState)) {
                                     logNavigationFailure(navResult)
@@ -4022,6 +4023,34 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             break
                         }
 
+                        fun finalizeCareerBeforeMisc(): Boolean {
+                            MessageLog.i(TAG, "[QUEUE] Run $i finished a career before misc run ${i + 1}. Finishing its career-end flow to the home screen...")
+                            val navResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = careerFinished)
+                            attachCareerEndSparks(ledger, i, runCareerEndSeq)
+                            if (finalFinalizeReachedHome(navResult.success, navResult.lastDetectedState)) {
+                                careerFinished = false
+                                careerInSlot = false
+                                return true
+                            }
+                            logNavigationFailure(navResult)
+                            if (navResult.reasonKey == "CAREER_NOT_FINISHED") {
+                                haltCareerNotFinished(i)
+                            } else if (navResult.lastDetectedState != "STOPPED") {
+                                sendQueueProgressEvent(i, totalRuns, "queueFailed", TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name, "Between-run navigation failed after run $i.")
+                                queueHaltReason = "career-end navigation failed after run $i: ${navResult.failureReason}"
+                                ledger.haltEnd = SessionEnd.NAVIGATION_FAILED_BETWEEN_RUNS
+                                ledger.reasonKey = navResult.reasonKey
+                                ledger.reasonTrainee = navResult.reasonTrainee
+                                ledger.reasonOutfit = navResult.reasonOutfit
+                                ledger.reasonRotation = navResult.reasonRotation
+                                ledger.reasonScreen = reportableNavigationScreen(navResult.lastDetectedState)
+                                queueHaltResultCode = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name
+                                queueHaltRun = i
+                                queueHaltCareerInFlight = navigationLeftCareer(careerExpected = true, navResult)
+                            }
+                            return false
+                        }
+
                         // When run i completed a career and run i+1 is a misc task (Daily Races /
                         // Team Trials), finalize run i to Home BEFORE applyRotationForRun overwrites
                         // SQLite with the misc slot's settings (skillSpendMode, spark reroll, etc.).
@@ -4030,28 +4059,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         var careerFinalizedBeforeSwap = false
                         if (betweenRunNavigationMode(careerFinished, peekedNextIsMisc) == BetweenRunNavigationMode.FINALIZE_CAREER_BEFORE_MISC) {
                             sendQueueProgressEvent(i, totalRuns, "navigating")
-                            MessageLog.i(TAG, "[QUEUE] Run $i finished a career before misc run ${i + 1}. Finishing its career-end flow to the home screen...")
-                            val navResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)
-                            attachCareerEndSparks(ledger, i, runCareerEndSeq)
-                            if (!finalFinalizeReachedHome(navResult.success, navResult.lastDetectedState)) {
-                                logNavigationFailure(navResult)
-                                if (navResult.reasonKey == "CAREER_NOT_FINISHED") {
-                                    haltCareerNotFinished(i)
-                                } else if (navResult.lastDetectedState != "STOPPED") {
-                                    sendQueueProgressEvent(i, totalRuns, "queueFailed", TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name, "Between-run navigation failed after run $i.")
-                                    queueHaltReason = "career-end navigation failed after run $i: ${navResult.failureReason}"
-                                    ledger.haltEnd = SessionEnd.NAVIGATION_FAILED_BETWEEN_RUNS
-                                    ledger.reasonKey = navResult.reasonKey
-                                    ledger.reasonTrainee = navResult.reasonTrainee
-                                    ledger.reasonOutfit = navResult.reasonOutfit
-                                    ledger.reasonRotation = navResult.reasonRotation
-                                    ledger.reasonScreen = reportableNavigationScreen(navResult.lastDetectedState)
-                                    queueHaltResultCode = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name
-                                    queueHaltRun = i
-                                    queueHaltCareerInFlight = navigationLeftCareer(careerExpected = true, navResult)
-                                }
-                                break
-                            }
+                            if (!finalizeCareerBeforeMisc()) break
                             careerFinalizedBeforeSwap = true
                         }
 
@@ -4065,7 +4073,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             ledger.haltEnd = SessionEnd.NEXT_SNAPSHOT_MISSING
                             queueHaltResultCode = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name
                             queueHaltRun = i
-                            queueHaltCareerInFlight = if (careerFinalizedBeforeSwap) false else careerInSlot
+                            queueHaltCareerInFlight = careerInSlot
                             break
                         }
 
@@ -4083,35 +4091,13 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         // to Home first so the misc run does not start stranded on a career-end screen.
                         val currentScenario = SettingsHelper.getStringSetting("general", "scenario")
                         val isMiscQueue = !runsCareerFinalizeForScenario(currentScenario)
-                        val remainingCareerToFinalize = careerFinished && !careerFinalizedBeforeSwap
 
-                        when (betweenRunNavigationMode(remainingCareerToFinalize, isMiscQueue)) {
+                        when (betweenRunNavigationMode(careerFinished, isMiscQueue)) {
                             BetweenRunNavigationMode.SKIP_CAREER_NAVIGATOR -> {
                                 MessageLog.i(TAG, "[QUEUE] Misc task queue - skipping career navigator for next run.")
                             }
                             BetweenRunNavigationMode.FINALIZE_CAREER_BEFORE_MISC -> {
-                                MessageLog.i(TAG, "[QUEUE] Run $i finished a career before misc run ${i + 1}. Finishing its career-end flow to the home screen...")
-                                val navResult = navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = true)
-                                attachCareerEndSparks(ledger, i, runCareerEndSeq)
-                                if (!finalFinalizeReachedHome(navResult.success, navResult.lastDetectedState)) {
-                                    logNavigationFailure(navResult)
-                                    if (navResult.reasonKey == "CAREER_NOT_FINISHED") {
-                                        haltCareerNotFinished(i)
-                                    } else if (navResult.lastDetectedState != "STOPPED") {
-                                        sendQueueProgressEvent(i, totalRuns, "queueFailed", TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name, "Between-run navigation failed after run $i.")
-                                        queueHaltReason = "career-end navigation failed after run $i: ${navResult.failureReason}"
-                                        ledger.haltEnd = SessionEnd.NAVIGATION_FAILED_BETWEEN_RUNS
-                                        ledger.reasonKey = navResult.reasonKey
-                                        ledger.reasonTrainee = navResult.reasonTrainee
-                                        ledger.reasonOutfit = navResult.reasonOutfit
-                                        ledger.reasonRotation = navResult.reasonRotation
-                                        ledger.reasonScreen = reportableNavigationScreen(navResult.lastDetectedState)
-                                        queueHaltResultCode = TaskResultCode.TASK_RESULT_QUEUE_NAVIGATION_FAILED.name
-                                        queueHaltRun = i
-                                        queueHaltCareerInFlight = navigationLeftCareer(careerExpected = true, navResult)
-                                    }
-                                    break
-                                }
+                                if (!finalizeCareerBeforeMisc()) break
                             }
                             BetweenRunNavigationMode.LAUNCH_NEXT_CAREER -> {
                                 MessageLog.i(TAG, "[QUEUE] Navigating back to career start for next run...")
@@ -4121,12 +4107,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 // screen routes to the campaign and navigation reports success without
                                 // having launched anything. An unfinished one or a finished misc run must
                                 // not be claimed as a finished career; the next run carries on appropriately.
-                                val navResult =
-                                    navigateWithDeadline(
-                                        nextReuse,
-                                        previousCareerComplete = remainingCareerToFinalize,
-                                        careerInFlight = if (careerFinalizedBeforeSwap) false else careerInSlot,
-                                    )
+                                val navResult = navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished, careerInFlight = careerInSlot)
                                 attachCareerEndSparks(ledger, i, runCareerEndSeq)
                                 if (navResult.careerResumed) previousRunLeftCareer = true
                                 nextRunCareerLaunched = navResult.success && navResult.careerLaunched

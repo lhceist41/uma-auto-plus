@@ -195,10 +195,10 @@ class RunRetryAndResumeTest {
             assertTrue(leave.contains("saveQueueState(context, active = true, currentRun = run, totalRuns = totalRuns, phase = PHASE_LAUNCHING, completedRuns = completedRuns)"))
             val notStarted = loop.substringAfter("if (unplayable == UnplayableRunStep.HALT && launchStop != null) {").substringBefore("// Evaluate the result.")
             assertTrue(notStarted.contains("saveQueueState(context, active = true, currentRun = i - 1, totalRuns = totalRuns, phase = PHASE_LAUNCHING, completedRuns = completedRuns)"))
-            val gate = loop.indexOf("val careerFinished = effectiveResult.code == TaskResultCode.TASK_RESULT_COMPLETE\n                        if (careerFinished) {")
+            val gate = loop.indexOf("val runFinished = effectiveResult.code == TaskResultCode.TASK_RESULT_COMPLETE\n                        var careerFinished = completedCareerForScenario(effectiveResult.code, runScenario)\n                        if (runFinished) {")
             val save = loop.indexOf("saveQueueState(context, active = true, currentRun = i, totalRuns = totalRuns, phase = PHASE_LAUNCHING, completedRuns = completedRuns)")
             assertTrue(gate in 0 until save, "gate $gate, save $save")
-            assertTrue(loop.substring(gate, save).count { it == '\n' } == 2, "the save is the first thing inside the gate")
+            assertTrue(loop.substring(gate, save).count { it == '\n' } == 3, "the save is the first thing inside the gate")
         }
 
         @Test
@@ -347,7 +347,7 @@ class RunRetryAndResumeTest {
 
             // Continue path (stopOnError = false -> LAUNCH_NEXT): previousRunLeftCareer and between-run nav use careerInSlot.
             val launchNext = loop.substringAfter("if (postCareerAction == PostCareerAction.LAUNCH_NEXT) {")
-            assertTrue(launchNext.contains("val careerInSlot = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)"))
+            assertTrue(launchNext.contains("var careerInSlot = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)"))
             assertTrue(launchNext.contains("previousRunLeftCareer = careerInSlot"))
             assertTrue(launchNext.contains("navigateWithDeadline(nextReuse, previousCareerComplete = careerFinished, careerInFlight = careerInSlot)"))
         }

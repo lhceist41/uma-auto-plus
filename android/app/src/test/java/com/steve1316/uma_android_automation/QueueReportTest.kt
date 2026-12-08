@@ -377,7 +377,7 @@ class QueueReportTest {
             assertTrue(stashed > 0 && stashed < campaign.indexOf("StartModule.lastCareerEndSeq++"), "the result is stashed before the sequence bump")
             val startModule = source("StartModule.kt")
             val attachAfterNavigation = Regex("""navigateWithDeadline\([^\n]*\)\n\s*attachCareerEndSparks\(ledger, i, runCareerEndSeq\)""")
-            assertEquals(3, attachAfterNavigation.findAll(startModule).count(), "sparks attach after each finalize and after the between-run navigation")
+            assertEquals(4, attachAfterNavigation.findAll(startModule).count(), "sparks attach after each finalize (last run, stop-after-career, career-to-misc) and after the between-run navigation")
             assertTrue(startModule.contains("val runCareerEndSeq = recordRun("))
             val navigator = source("CareerLaunchNavigator.kt")
             val keptOnly = "if (phase == \"kept\") {\n            val tx = SparkRerollGate.transaction\n            StartModule.lastCareerEndSparks = CareerEndSparks(StartModule.lastCareerEndSeq,"

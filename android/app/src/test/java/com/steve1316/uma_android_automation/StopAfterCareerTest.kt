@@ -106,9 +106,9 @@ class StopAfterCareerTest {
             val recorded = start.indexOf("val runCareerEndSeq = recordRun(")
             val launch = start.indexOf("if (postCareerAction == PostCareerAction.LAUNCH_NEXT) {")
             assertTrue(recorded in 0 until launch, "the stop point follows recordRun")
-            val block = launchNext.substringAfter("if (careerFinished && stopAfterCareerRequested) {")
-            assertTrue(block.length < launchNext.length, "only after a finished career")
-            val finalize = block.indexOf("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true)")
+            val block = launchNext.substringAfter("if (runFinished && stopAfterCareerRequested) {")
+            assertTrue(block.length < launchNext.length, "only after a finished run")
+            val finalize = block.indexOf("navigateWithDeadline(reuseLastLaunchSetup, finalizeToHome = true, previousCareerComplete = careerFinished)")
             val paused = block.indexOf("stoppedAfterCareerRun = i")
             assertTrue(finalize in 0 until paused, "the career-end steps run before the pause")
             assertTrue(block.indexOf("attachCareerEndSparks(ledger, i, runCareerEndSeq)") in finalize until paused)
@@ -118,7 +118,7 @@ class StopAfterCareerTest {
         @Test
         fun `the saved state is the loop's own pre-launch save of the next run`() {
             val save = launchNext.indexOf("saveQueueState(context, active = true, currentRun = i, totalRuns = totalRuns, phase = PHASE_LAUNCHING, completedRuns = completedRuns)")
-            val stop = launchNext.indexOf("if (careerFinished && stopAfterCareerRequested) {")
+            val stop = launchNext.indexOf("if (runFinished && stopAfterCareerRequested) {")
             assertTrue(save in 0 until stop, "PHASE_LAUNCHING for run i is saved before the stop")
             assertFalse(launchNext.substring(stop).contains("saveQueueState"), "no second save")
             assertFalse(launchNext.substring(stop).contains("clearQueueState"))
@@ -138,8 +138,8 @@ class StopAfterCareerTest {
 
         @Test
         fun `a career-end navigation that fails is the between-runs halt, not a pause`() {
-            val block = launchNext.substringAfter("if (careerFinished && stopAfterCareerRequested) {")
-            val failed = block.substringAfter("if (!navResult.success) {").substringBefore("stoppedAfterCareerRun = i")
+            val block = launchNext.substringAfter("if (runFinished && stopAfterCareerRequested) {")
+            val failed = block.substringAfter("if (!finalFinalizeReachedHome(navResult.success, navResult.lastDetectedState)) {").substringBefore("stoppedAfterCareerRun = i")
             assertTrue(failed.contains("ledger.haltEnd = SessionEnd.NAVIGATION_FAILED_BETWEEN_RUNS"))
             assertTrue(failed.contains("if (navResult.lastDetectedState != \"STOPPED\")"), "a Stop during it is a Stop")
             assertTrue(failed.indexOf("break") > failed.indexOf("ledger.haltEnd = SessionEnd.NAVIGATION_FAILED_BETWEEN_RUNS"), "it leaves the loop without pausing")

@@ -171,7 +171,7 @@ class GrandConcertFanDeferredTurnTest {
     fun raceDayPrepClearsTheDeferral() {
         val process = body("process", source("bot/Campaign.kt"))
         val prep = process.indexOf("} else if (checkMandatoryRacePrepScreen()) {")
-        val race = process.indexOf("if (!handleRaceEvents() && racing.detectedMandatoryRaceCheck) {", prep)
+        val race = process.indexOf("if (!handleRaceEvents()) {", prep)
         val reset = process.indexOf("racing.fanRequirementDeferred = false", prep)
         assertTrue(prep >= 0 && reset in prep until race, "prep $prep, reset $reset, race $race")
         assertTrue(process.indexOf("if (handleMainScreen()) {") in 0 until prep, "the Main screen, where decisions run, is handled first")
