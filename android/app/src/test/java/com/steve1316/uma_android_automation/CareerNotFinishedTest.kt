@@ -219,6 +219,21 @@ class CareerNotFinishedTest {
             val tapContinueHandler = body(navigator, "private fun handleTapToContinue(): TransitionResult {")
             assertTrue(tapContinueHandler.contains("if (!finalizeToHomeMode &&"))
 
+            val betweenDialogHandler = body(navigator, "private fun handleBetweenRunDialog(): TransitionResult {")
+            assertTrue(
+                betweenDialogHandler.contains("val allowAlarmClockPurchase =\n            !finalizeToHomeMode &&"),
+                "finalizeToHomeMode (career finalize and misc recovery) must never allow Alarm Clock Carat purchases",
+            )
+
+            val sparkConfirmBlock =
+                navigator.substringAfter("if (sparkConfirmationStructurePresent(sparkSampler, bitmap.width, bitmap.height)) {")
+                    .substringBefore("val pill = SparkTextNorm.confirmationPill(")
+            assertTrue(
+                sparkConfirmBlock.contains("if (finalizeToHomeMode && !followsFinishedCareer)") &&
+                    sparkConfirmBlock.contains("return LaunchScreenState.SPARK_SELECTION_CONFIRMATION"),
+                "misc finalizeToHome must route every Spark confirmation dialog (including Original Sparks) to refusal instead of falling through to POST_RUN_RESULTS",
+            )
+
             val miscTask = source("$main/bot/misc/MiscTask.kt")
             assertTrue(miscTask.contains("it.navigate(reuseLastLaunchSetup = true, finalizeToHome = true, previousCareerComplete = false)"))
             assertTrue(miscTask.contains("if (!StartModule.finalFinalizeReachedHome(home.success, home.lastDetectedState))"))

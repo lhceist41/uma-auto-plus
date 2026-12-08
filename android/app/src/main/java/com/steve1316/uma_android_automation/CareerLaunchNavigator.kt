@@ -2323,6 +2323,9 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             val sparkSampler = SparkPixelSampler { x, y -> bitmap.getPixel(x, y) }
             val sparkDrivable = sparkSelectionDrivable(sparkTransaction, System.currentTimeMillis())
             if (sparkConfirmationStructurePresent(sparkSampler, bitmap.width, bitmap.height)) {
+                if (finalizeToHomeMode && !followsFinishedCareer) {
+                    return LaunchScreenState.SPARK_SELECTION_CONFIRMATION
+                }
                 // Three live pill variants share this dialog chrome: "Original Sparks" and
                 // "Rerolled Sparks" belong to the post-reroll selection, while a plain "Sparks"
                 // pill is the ORDINARY keep confirmation every no-reroll career ends on. The
@@ -2836,7 +2839,8 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         pendingBetweenRunDialog = null
         val msBeforeDeadline = StartModule.NAV_DEADLINE_MS - (System.currentTimeMillis() - navigationStartedAtMs)
         val allowAlarmClockPurchase =
-            !SettingsHelper.getBooleanSetting("racing", "disableRaceRetries", false) &&
+            !finalizeToHomeMode &&
+                !SettingsHelper.getBooleanSetting("racing", "disableRaceRetries", false) &&
                 com.steve1316.uma_android_automation.bot.Racing.alarmClockPurchaseAllowed(
                     SettingsHelper.getStringSetting("racing", "alarmClockPolicy", "Never"),
                     grade = null,
