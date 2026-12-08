@@ -306,6 +306,10 @@ internal class RaceScreenAbortGuard(
     }
 
     fun syncRestartAttempts(restartAttempts: Int) {
+        if (restartAttempts < lastSeenRestartAttempts) {
+            lastSeenRestartAttempts = restartAttempts
+            return
+        }
         if (restartAttempts > lastSeenRestartAttempts) {
             lastSeenRestartAttempts = restartAttempts
             if (isExhausted() && postRestartRetriesGranted < maxPostRestartRetries) {

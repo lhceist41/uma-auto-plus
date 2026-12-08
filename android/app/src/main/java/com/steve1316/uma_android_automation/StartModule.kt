@@ -2799,6 +2799,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                 reportCareerInFlight = leftCareer,
             )
         }
+        if (navResult.careerLaunched) runCatching { clearPersistedCareerEndKey(context) }
         val relaunchedCareerInFlight = navResult.careerLaunched || navResult.careerResumed
         duplicateCareerEndInterruptResult(queueStopRequested || !BotService.isRunning, queueSkipRequested, queueStopReason)?.let { interrupted ->
             val (baseline, inFlight) =
@@ -2826,7 +2827,6 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         }
         if (rotation.enabled) reapplyLiveRotationSlot(runIndex)
         nextRunCareerLaunched = navResult.careerLaunched
-        if (navResult.careerLaunched) runCatching { clearPersistedCareerEndKey(context) }
         nextRunScenarioPicked = navResult.scenarioPicked
         nextRunPickedScenario = navResult.pickedScenario
         nextRunCareerInFlight = navResult.careerResumed

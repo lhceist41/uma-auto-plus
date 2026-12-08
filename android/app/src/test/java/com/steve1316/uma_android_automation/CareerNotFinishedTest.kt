@@ -333,7 +333,7 @@ class CareerNotFinishedTest {
             val singleBranch = finalize.substringAfter("} else if (enableRunQueue && finalizeResult.reasonKey == \"CAREER_NOT_FINISHED\") {").substringAfter("} else {")
             assertTrue(singleBranch.contains("if (finalizeResult.reasonKey == \"CAREER_NOT_FINISHED\") {"))
             assertTrue(singleBranch.contains("completedRuns = (completedRuns - 1).coerceAtLeast(0)"))
-            assertTrue(singleBranch.contains("clearPersistedCareerEndCredit(context, currentRunCareerEndKey)"))
+            assertTrue(singleBranch.contains("clearPersistedCareerEndCredit(context, currentRunCareerEndKey, i)"))
             assertTrue(singleBranch.contains("ledger.markFinishLost(i)"))
 
             // Scoped SQLite credit marking and revocation: if the current run wrote no CareerEndKey
@@ -363,7 +363,7 @@ class CareerNotFinishedTest {
             val markHelper = body(start, "internal fun markPersistedCareerEndCredited(")
             val clearHelper = body(start, "internal fun clearPersistedCareerEndCredit(")
             assertTrue(markHelper.contains("markCareerEndKeyCreditedIfMatches(saved, expectedKey, creditedRun)"))
-            assertTrue(clearHelper.contains("clearCareerEndKeyCreditIfMatches(saved, expectedKey)"))
+            assertTrue(clearHelper.contains("clearCareerEndKeyCreditIfMatches(saved, expectedKey, expectedCreditedRun)"))
         }
     }
 

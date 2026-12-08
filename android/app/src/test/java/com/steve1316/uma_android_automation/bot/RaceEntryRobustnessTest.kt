@@ -993,19 +993,22 @@ class RaceEntryRobustnessTest {
         fun `repeated mandatory or standalone race failures yield to recovery and skip finalize when race did not complete`() {
             val guard = RaceScreenAbortGuard(maxConsecutiveAborts = 2, maxPostRestartRetries = 1)
             assertFalse(guard.isExhausted())
-            // Unrelated prior restart while consecutiveAborts == 0 must not inflate aborts or burn the post-restart retry.
+            // Unrelated prior restart while consecutiveAborts == 0 must not inflate aborts or burn
+            // the post-restart retry, including across a 1 -> 0 -> 1 restart-counter reset.
             guard.syncRestartAttempts(1)
             assertEquals(0, guard.consecutiveAborts)
             assertFalse(guard.isExhausted())
+            guard.syncRestartAttempts(0)
             assertFalse(guard.recordAbort(), "first abort still allows one retry")
             assertTrue(guard.recordAbort(), "second consecutive abort exhausts guard so Campaign recovery escalates")
             assertTrue(guard.isExhausted())
-            // A subsequent game restart grants one bounded post-restart retry.
-            guard.syncRestartAttempts(2)
-            assertFalse(guard.isExhausted(), "restart while exhausted grants one post-restart retry")
+            // A subsequent game restart grants one bounded post-restart retry even when counter restarted from 0 -> 1.
+            guard.syncRestartAttempts(1)
+            assertFalse(guard.isExhausted(), "restart while exhausted grants one post-restart retry across 1 -> 0 -> 1")
             assertTrue(guard.recordAbort(), "failing again immediately returns to recovery escalation")
-            guard.syncRestartAttempts(3)
-            assertTrue(guard.isExhausted(), "post-restart allowance is bounded to one per episode")
+            guard.syncRestartAttempts(0)
+            guard.syncRestartAttempts(1)
+            assertTrue(guard.isExhausted(), "post-restart allowance is bounded to one per episode even across counter resets")
             guard.reset()
             assertEquals(0, guard.consecutiveAborts)
             assertFalse(guard.isExhausted())

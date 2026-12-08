@@ -80,18 +80,21 @@ class UnityCupRaceLoopTest {
         assertTrue(guard.isExhausted(), "post-restart showdown retry allowance is bounded to one per episode")
 
         // Unrelated prior restarts while consecutiveAborts == 0 must NOT inflate consecutiveAborts or
-        // burn the post-restart showdown retry allowance before any showdown has ever aborted.
+        // burn the post-restart showdown retry allowance before any showdown has ever aborted,
+        // including when performMiscChecks zeroes gameRestartAttemptsThisEpisode (1 -> 0 -> 1).
         val priorRestartGuard = UnityCupShowdownAbortGuard(maxConsecutiveAborts = 2)
         priorRestartGuard.syncRestartAttempts(1)
         assertEquals(0, priorRestartGuard.consecutiveAborts, "unrelated earlier restart must not inflate consecutiveAborts from 0")
         assertFalse(priorRestartGuard.isExhausted())
+        priorRestartGuard.syncRestartAttempts(0)
         assertFalse(priorRestartGuard.recordAbort(), "first showdown abort after an unrelated restart still allows one retry")
         assertTrue(priorRestartGuard.recordAbort(), "second consecutive abort exhausts the guard")
-        priorRestartGuard.syncRestartAttempts(2)
-        assertFalse(priorRestartGuard.isExhausted(), "post-restart retry allowance must survive an earlier unrelated restart")
+        priorRestartGuard.syncRestartAttempts(1)
+        assertFalse(priorRestartGuard.isExhausted(), "post-restart retry allowance must survive an earlier unrelated restart and 1 -> 0 -> 1 reset")
         assertTrue(priorRestartGuard.recordAbort(), "failing again after the granted post-restart retry re-exhausts the guard")
-        priorRestartGuard.syncRestartAttempts(3)
-        assertTrue(priorRestartGuard.isExhausted(), "at most one post-restart retry is granted per episode")
+        priorRestartGuard.syncRestartAttempts(0)
+        priorRestartGuard.syncRestartAttempts(1)
+        assertTrue(priorRestartGuard.isExhausted(), "at most one post-restart retry is granted per episode even after restart counter resets")
 
         // Reaching main screen, completing a showdown, or entering a non-showdown mandatory race resets the guard.
         guard.reset()

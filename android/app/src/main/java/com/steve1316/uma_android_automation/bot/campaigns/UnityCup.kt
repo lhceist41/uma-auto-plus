@@ -386,6 +386,7 @@ class UnityCup(game: Game) : Campaign(game) {
                 IconUnityCupRaceEndLogo.check(game.imageUtils, sourceBitmap = sourceBitmap) && ButtonNext.click(game.imageUtils, sourceBitmap = sourceBitmap) -> {
                     MessageLog.i(TAG, "[INFO] Race event completed.")
                     showdownAbortGuard.reset()
+                    resetRaceScreenAbortGuards()
                     return true
                 }
 
@@ -438,6 +439,10 @@ internal class UnityCupShowdownAbortGuard(
     }
 
     fun syncRestartAttempts(restartAttempts: Int) {
+        if (restartAttempts < lastSeenRestartAttempts) {
+            lastSeenRestartAttempts = restartAttempts
+            return
+        }
         if (restartAttempts > lastSeenRestartAttempts) {
             lastSeenRestartAttempts = restartAttempts
             if (isExhausted() && postRestartRetriesGranted < maxPostRestartRetries) {
