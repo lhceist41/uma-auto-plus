@@ -583,9 +583,11 @@ class Grandmasters(game: Game) : Campaign(game) {
                 persistRetryCount = {
                     val savedAttempt = racing.persistActiveRaceAttemptProgress()
                     val savedSpecial =
-                        if (inSpecialRace) {
+                        if (!savedAttempt) {
+                            false
+                        } else if (inSpecialRace) {
                             val ok = setPendingSpecialRace(true, retriesUsed = it)
-                            racing.resetForSpecialRace(preserveRetries = true)
+                            if (ok) racing.resetForSpecialRace(preserveRetries = true)
                             ok
                         } else {
                             true

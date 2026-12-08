@@ -706,6 +706,32 @@ class GrandmastersTurnLoopTest {
                 ),
                 "modern 4-part special-race row carries an explicit retry count",
             )
+
+            // Wiring: both init and restorePendingSpecialRaceForResumedCareer must gate hasActiveRaceContext
+            // on specialRaceMarkerCoversRetries, and handleScenarioTryAgain must wire persistRetryCount
+            // to both persistActiveRaceAttemptProgress and setPendingSpecialRace before tapping.
+            val gmText = gmFile.readText().replace("\r\n", "\n")
+            val initBlock = gmText.substringAfter("init {").substringBefore("internal fun resetSpecialRaceStateForFreshCareer()")
+            assertTrue(
+                initBlock.contains("specialRaceMarkerCoversRetries(") &&
+                    initBlock.indexOf("specialRaceMarkerCoversRetries(") < initBlock.indexOf("racing.attemptState.hasActiveRaceContext = true"),
+                "Grandmasters.init must gate hasActiveRaceContext on specialRaceMarkerCoversRetries",
+            )
+            val restoreFn = gmText.substringAfter("internal fun restorePendingSpecialRaceForResumedCareer()").substringBefore("private fun setPendingSpecialRace(")
+            assertTrue(
+                restoreFn.contains("specialRaceMarkerCoversRetries(") &&
+                    restoreFn.indexOf("specialRaceMarkerCoversRetries(") < restoreFn.indexOf("racing.attemptState.hasActiveRaceContext = true"),
+                "restorePendingSpecialRaceForResumedCareer must gate hasActiveRaceContext on specialRaceMarkerCoversRetries",
+            )
+            val tryAgainFn = gmText.substringAfter("override fun handleScenarioTryAgain(").substringBefore("companion object {")
+            assertTrue(
+                tryAgainFn.contains("persistRetryCount = {") &&
+                    tryAgainFn.contains("val savedAttempt = racing.persistActiveRaceAttemptProgress()") &&
+                    tryAgainFn.contains("if (!savedAttempt)") &&
+                    tryAgainFn.contains("setPendingSpecialRace(true, retriesUsed = it)") &&
+                    tryAgainFn.contains("savedAttempt && savedSpecial"),
+                "handleScenarioTryAgain must wire persistRetryCount to active-attempt and special-race writes before tapping",
+            )
         }
 
         @Test
