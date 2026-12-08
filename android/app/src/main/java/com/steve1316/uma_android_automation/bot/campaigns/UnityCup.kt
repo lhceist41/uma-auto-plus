@@ -20,6 +20,8 @@ import com.steve1316.uma_android_automation.components.ButtonUnityCupSeeAllRaceR
 import com.steve1316.uma_android_automation.components.ButtonUnityCupWatchMainRace
 import com.steve1316.uma_android_automation.components.DialogInterface
 import com.steve1316.uma_android_automation.components.IconDoubleCircle
+import com.steve1316.uma_android_automation.components.IconGoalRibbon
+import com.steve1316.uma_android_automation.components.IconRaceDayRibbon
 import com.steve1316.uma_android_automation.components.IconSingleCircle
 import com.steve1316.uma_android_automation.components.IconTrainingEventHorseshoe
 import com.steve1316.uma_android_automation.components.IconUnityCupRaceEndLogo
@@ -148,7 +150,18 @@ class UnityCup(game: Game) : Campaign(game) {
 
     override fun checkMandatoryRacePrepScreen(): Boolean {
         showdownAbortGuard.syncRestartAttempts(gameRestartAttemptsThisEpisode)
-        if (showdownAbortGuard.isExhausted()) return false
+        if (showdownAbortGuard.isExhausted()) {
+            val sourceBitmap = game.imageUtils.getSourceBitmap()
+            val showdownVisible =
+                ButtonUnityCupRace.check(game.imageUtils, sourceBitmap = sourceBitmap) ||
+                    ButtonUnityCupRaceFinal.check(game.imageUtils, sourceBitmap = sourceBitmap)
+            if (showdownVisible) return false
+            if (IconRaceDayRibbon.check(game.imageUtils, sourceBitmap = sourceBitmap) ||
+                IconGoalRibbon.check(game.imageUtils, sourceBitmap = sourceBitmap)
+            ) {
+                showdownAbortGuard.reset()
+            }
+        }
         return super.checkMandatoryRacePrepScreen()
     }
 
@@ -407,10 +420,12 @@ class UnityCup(game: Game) : Campaign(game) {
  */
 internal class UnityCupShowdownAbortGuard(
     val maxConsecutiveAborts: Int = 2,
+    val maxPostRestartRetries: Int = 1,
 ) {
     var consecutiveAborts: Int = 0
         private set
     private var lastSeenRestartAttempts: Int = 0
+    private var postRestartRetriesGranted: Int = 0
 
     fun isExhausted(): Boolean = consecutiveAborts >= maxConsecutiveAborts
 
@@ -420,17 +435,17 @@ internal class UnityCupShowdownAbortGuard(
     }
 
     fun syncRestartAttempts(restartAttempts: Int) {
-        if (restartAttempts > lastSeenRestartAttempts) {
+        if (restartAttempts > lastSeenRestartAttempts && postRestartRetriesGranted < maxPostRestartRetries) {
             lastSeenRestartAttempts = restartAttempts
-            // Grant one fresh post-restart attempt while staying one abort away from escalation.
+            postRestartRetriesGranted++
+            // Grant one bounded post-restart attempt while staying one abort away from escalation.
             consecutiveAborts = (maxConsecutiveAborts - 1).coerceAtLeast(0)
-        } else if (restartAttempts == 0 && lastSeenRestartAttempts > 0) {
-            lastSeenRestartAttempts = 0
         }
     }
 
     fun reset() {
         consecutiveAborts = 0
         lastSeenRestartAttempts = 0
+        postRestartRetriesGranted = 0
     }
 }

@@ -65,22 +65,34 @@ class UnityCupRaceLoopTest {
         assertTrue(guard.recordAbort(), "second consecutive abort must exhaust guard so Campaign recovery escalates")
         assertTrue(guard.isExhausted())
 
-        // After recoverFromUnknownScreen restarts the game once, guard grants one post-restart retry.
+        // After recoverFromUnknownScreen restarts the game once, guard grants one bounded post-restart retry.
         guard.syncRestartAttempts(1)
         assertFalse(guard.isExhausted(), "post-restart sync must grant one fresh showdown attempt")
         assertTrue(guard.recordAbort(), "a failure after restart immediately returns to recovery escalation")
         assertTrue(guard.isExhausted())
 
-        // Reaching main screen or completing a showdown resets the guard completely.
+        // Even if performMiscChecks taps Back/Next and resets gameRestartAttemptsThisEpisode back to 0,
+        // a later restart must NOT grant unlimited fresh showdown retries until an explicit reset().
+        guard.syncRestartAttempts(0)
+        guard.syncRestartAttempts(1)
+        assertTrue(guard.isExhausted(), "zeroing restartAttempts between aborts must not reopen fresh showdown retries")
+        guard.syncRestartAttempts(2)
+        assertTrue(guard.isExhausted(), "post-restart showdown retry allowance is bounded to one per episode")
+
+        // Reaching main screen, completing a showdown, or entering a non-showdown mandatory race resets the guard.
         guard.reset()
         assertEquals(0, guard.consecutiveAborts)
         assertFalse(guard.isExhausted())
 
-        // Wiring: UnityCup guards checkMandatoryRacePrepScreen, handleRaceEvents, and checkCampaignSpecificConditions,
-        // records aborts on all three failure exits (including short opponent list), resets opponent selection on short
-        // opponent list, and Campaign does not reset consecutiveUnknownScreenCount when handleRaceEvents returns false.
+        // Wiring: UnityCup guards checkMandatoryRacePrepScreen (only suppressing when a showdown button is
+        // visible and resetting when a non-showdown mandatory race day is detected), handleRaceEvents, and
+        // checkCampaignSpecificConditions, records aborts on all three failure exits (including short
+        // opponent list), resets opponent selection on short opponent list, and Campaign does not reset
+        // consecutiveUnknownScreenCount when handleRaceEvents returns false.
         val prepCheck = unityCup.substringAfter("override fun checkMandatoryRacePrepScreen(): Boolean {").substringBefore("override fun handleRaceEvents(")
         assertTrue(prepCheck.contains("showdownAbortGuard.isExhausted()"))
+        assertTrue(prepCheck.contains("ButtonUnityCupRace.check(") && prepCheck.contains("ButtonUnityCupRaceFinal.check("))
+        assertTrue(prepCheck.contains("IconRaceDayRibbon.check(") && prepCheck.contains("showdownAbortGuard.reset()"))
         val specificCheck = unityCup.substringAfter("override fun checkCampaignSpecificConditions(): Boolean {").substringBefore("private fun analyzeOpponentRacePrediction(")
         assertTrue(specificCheck.contains("showdownAbortGuard.isExhausted()"))
 
