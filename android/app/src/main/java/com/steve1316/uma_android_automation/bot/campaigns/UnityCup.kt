@@ -160,6 +160,7 @@ class UnityCup(game: Game) : Campaign(game) {
                 IconGoalRibbon.check(game.imageUtils, sourceBitmap = sourceBitmap)
             ) {
                 showdownAbortGuard.reset()
+                mandatoryRacePrepAbortGuard.reset()
             }
         }
         return super.checkMandatoryRacePrepScreen()

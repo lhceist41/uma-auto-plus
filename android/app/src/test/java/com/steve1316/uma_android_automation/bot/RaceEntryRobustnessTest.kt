@@ -988,6 +988,62 @@ class RaceEntryRobustnessTest {
             assertTrue(realStuckTracker.shouldRestartNow(nowMs = 35_000L), "real stuck dark letterboxed cutscene must still trigger strict 30s stall restart")
             assertFalse(realStuckTracker.shouldRestartOnBudgetExpiry(nowMs = 215_000L), "letterboxed cutscene stays off the 210s venue-camera expiry branch")
         }
+
+        @Test
+        fun `repeated mandatory or standalone race failures yield to recovery and skip finalize when race did not complete`() {
+            val guard = RaceScreenAbortGuard(maxConsecutiveAborts = 2, maxPostRestartRetries = 1)
+            assertFalse(guard.isExhausted())
+            // Unrelated prior restart while consecutiveAborts == 0 must not inflate aborts or burn the post-restart retry.
+            guard.syncRestartAttempts(1)
+            assertEquals(0, guard.consecutiveAborts)
+            assertFalse(guard.isExhausted())
+            assertFalse(guard.recordAbort(), "first abort still allows one retry")
+            assertTrue(guard.recordAbort(), "second consecutive abort exhausts guard so Campaign recovery escalates")
+            assertTrue(guard.isExhausted())
+            // A subsequent game restart grants one bounded post-restart retry.
+            guard.syncRestartAttempts(2)
+            assertFalse(guard.isExhausted(), "restart while exhausted grants one post-restart retry")
+            assertTrue(guard.recordAbort(), "failing again immediately returns to recovery escalation")
+            guard.syncRestartAttempts(3)
+            assertTrue(guard.isExhausted(), "post-restart allowance is bounded to one per episode")
+            guard.reset()
+            assertEquals(0, guard.consecutiveAborts)
+            assertFalse(guard.isExhausted())
+
+            // Wiring in Campaign.kt: both checkMandatoryRacePrepScreen and checkRacingScreen gate on their
+            // abort guards, failed handleRaceEvents and failed handleStandaloneRace record aborts and set
+            // detectedKnownScreen = false (preserving gameRestartAttemptsThisEpisode), and performMiscChecks
+            // does not reset the guards.
+            val campaignSrc = sourceFile("bot/Campaign.kt").readText().replace("\r\n", "\n")
+            val prepCheck = campaignSrc.substringAfter("open fun checkMandatoryRacePrepScreen(): Boolean {").substringBefore("open fun checkRacingScreen(): Boolean {")
+            assertTrue(prepCheck.contains("mandatoryRacePrepAbortGuard.syncRestartAttempts(gameRestartAttemptsThisEpisode)"))
+            assertTrue(prepCheck.contains("if (mandatoryRacePrepAbortGuard.isExhausted())"))
+            val racingCheck = campaignSrc.substringAfter("open fun checkRacingScreen(): Boolean {").substringBefore("open fun checkEndScreen(): Boolean {")
+            assertTrue(racingCheck.contains("standaloneRaceAbortGuard.syncRestartAttempts(gameRestartAttemptsThisEpisode)"))
+            assertTrue(racingCheck.contains("if (standaloneRaceAbortGuard.isExhausted())"))
+
+            val mandatoryBranch = campaignSrc.substringAfter("} else if (checkMandatoryRacePrepScreen()) {").substringBefore("} else if (checkRacingScreen()) {")
+            assertTrue(mandatoryBranch.contains("mandatoryRacePrepAbortGuard.recordAbort()"))
+            assertTrue(mandatoryBranch.contains("detectedKnownScreen = false"))
+            val standaloneBranch = campaignSrc.substringAfter("} else if (checkRacingScreen()) {").substringBefore("} else if (checkEndScreen()) {")
+            assertTrue(standaloneBranch.contains("if (!handleStandaloneRace()) {"), "standalone branch must inspect handleStandaloneRace() return value")
+            assertTrue(standaloneBranch.contains("standaloneRaceAbortGuard.recordAbort()"))
+            assertTrue(standaloneBranch.contains("detectedKnownScreen = false"), "failed standalone race must not reset gameRestartAttemptsThisEpisode")
+            val miscBranch = campaignSrc.substringAfter("} else if (performMiscChecks()) {").substringBefore("} else if (game.holdBlindInputForOwnUi()) {")
+            assertFalse(miscBranch.contains("resetRaceScreenAbortGuards()"), "misc checks must not reopen exhausted race abort guards")
+
+            // Wiring in Racing.kt: all five non-GM callers skip finalizeRaceResults when runRaceWithRetries returns false.
+            val standaloneFn = methodBody("fun handleStandaloneRace(): Boolean {", "private fun handleSelectedRace(): Boolean {")
+            val selectedFn = methodBody("private fun handleSelectedRace(): Boolean {", "private fun tapRaceDayButton(")
+            val mandatoryFn = mandatoryBody()
+            val maidenFn = methodBody("private fun handleMaidenRace(", "private fun handleExtraRace(")
+            val extraFn = methodBody("private fun handleExtraRace(", "private fun processSmartRacing(")
+            assertTrue(standaloneFn.contains("if (raceCompleted) finalizeRaceResults() else false"))
+            assertTrue(selectedFn.contains("if (raceCompleted) finalizeRaceResults(isExtra = true) else false"))
+            assertTrue(mandatoryFn.contains("if (completed) finalizeRaceResults() else false"))
+            assertTrue(maidenFn.contains("if (raceCompleted) finalizeRaceResults(isExtra = true) else false"))
+            assertTrue(extraFn.contains("if (raceCompleted) finalizeRaceResults(isExtra = true) else false"))
+        }
     }
 
     private fun mandatoryBody(): String = methodBody("private fun handleMandatoryRace(): Boolean {", "private fun selectMaidenRace(")

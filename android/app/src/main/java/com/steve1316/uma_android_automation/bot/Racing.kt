@@ -4829,7 +4829,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
 
         // Skip the race if possible, otherwise run it manually.
         val raceCompleted = runRaceWithRetries()
-        val resultsFinalized = finalizeRaceResults()
+        val resultsFinalized = if (raceCompleted) finalizeRaceResults() else false
         val succeeded = raceCompleted && resultsFinalized
 
         if (!succeeded) {
@@ -4868,7 +4868,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         // Skip the race if possible, otherwise run it manually.
         beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = campaign.date.bIsFinaleSeason)
         val raceCompleted = runRaceWithRetries()
-        val resultsFinalized = finalizeRaceResults(isExtra = true)
+        val resultsFinalized = if (raceCompleted) finalizeRaceResults(isExtra = true) else false
         val succeeded = raceCompleted && resultsFinalized
 
         if (!succeeded) {
@@ -5003,7 +5003,8 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         beginActiveRaceAttempt(runningGoalRace = true, finaleSeason = campaign.date.bIsFinaleSeason)
         val (raceCompleted, resultsFinalized) =
             try {
-                runRaceWithRetries() to finalizeRaceResults()
+                val completed = runRaceWithRetries()
+                completed to if (completed) finalizeRaceResults() else false
             } finally {
                 bRunningGoalRace = false
                 bRunningFinaleRace = false
@@ -5275,7 +5276,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         // Skip the race if possible, otherwise run it manually.
         beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = false, grade = lastRaceGrade ?: RaceGrade.MAIDEN)
         val raceCompleted = runRaceWithRetries()
-        val resultsFinalized = finalizeRaceResults(isExtra = true)
+        val resultsFinalized = if (raceCompleted) finalizeRaceResults(isExtra = true) else false
         val succeeded = raceCompleted && resultsFinalized
 
         if (!succeeded) {
@@ -5474,7 +5475,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         // Skip the race if possible, otherwise run it manually.
         beginActiveRaceAttempt(runningGoalRace = false, finaleSeason = campaign.date.bIsFinaleSeason)
         val raceCompleted = runRaceWithRetries()
-        val resultsFinalized = finalizeRaceResults(isExtra = true)
+        val resultsFinalized = if (raceCompleted) finalizeRaceResults(isExtra = true) else false
         val succeeded = raceCompleted && resultsFinalized
 
         if (!succeeded) {

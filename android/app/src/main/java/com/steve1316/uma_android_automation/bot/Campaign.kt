@@ -284,6 +284,44 @@ internal fun executeDisabledFreeRetry(
     return false
 }
 
+/**
+ * Bounds consecutive failed mandatory-prep or standalone-race entries before yielding to
+ * [Campaign]'s unknown-screen recovery ladder. After a game restart increments
+ * `gameRestartAttemptsThisEpisode` while exhausted, grants one bounded post-restart retry.
+ */
+internal class RaceScreenAbortGuard(
+    val maxConsecutiveAborts: Int = 2,
+    val maxPostRestartRetries: Int = 1,
+) {
+    var consecutiveAborts: Int = 0
+        private set
+    private var lastSeenRestartAttempts: Int = 0
+    private var postRestartRetriesGranted: Int = 0
+
+    fun isExhausted(): Boolean = consecutiveAborts >= maxConsecutiveAborts
+
+    fun recordAbort(): Boolean {
+        consecutiveAborts++
+        return isExhausted()
+    }
+
+    fun syncRestartAttempts(restartAttempts: Int) {
+        if (restartAttempts > lastSeenRestartAttempts) {
+            lastSeenRestartAttempts = restartAttempts
+            if (isExhausted() && postRestartRetriesGranted < maxPostRestartRetries) {
+                postRestartRetriesGranted++
+                consecutiveAborts = (maxConsecutiveAborts - 1).coerceAtLeast(0)
+            }
+        }
+    }
+
+    fun reset() {
+        consecutiveAborts = 0
+        lastSeenRestartAttempts = 0
+        postRestartRetriesGranted = 0
+    }
+}
+
 internal enum class SpecialRacePreCheckOutcome {
     PROCEED,
     STOP_BEFORE_FINALS,
@@ -1308,6 +1346,17 @@ abstract class Campaign(game: Game) : Task(game) {
 
     /** The group-event chain length as last read from the game's "X/Y" progress, or the configured fallback until the partner dialog is first read. */
     protected var recreationTotalOutingsKnown: Int = recreationTotalOutings
+
+    /** Bounds repeated failed mandatory-race prep entries so a stuck prep screen yields to unknown-screen recovery. */
+    internal val mandatoryRacePrepAbortGuard = RaceScreenAbortGuard()
+
+    /** Bounds repeated failed standalone-race entries so a stuck paddock or hanging race yields to unknown-screen recovery. */
+    private val standaloneRaceAbortGuard = RaceScreenAbortGuard()
+
+    protected fun resetRaceScreenAbortGuards() {
+        mandatoryRacePrepAbortGuard.reset()
+        standaloneRaceAbortGuard.reset()
+    }
 
     /** Backing out does not advance the game turn, so without this latch the decision loop would re-choose DATE and reopen the same dialog forever. */
     protected var recreationAttemptFailedThisTurn: Boolean = false
@@ -2547,6 +2596,11 @@ abstract class Campaign(game: Game) : Task(game) {
      * @return True if the bot is at the Race Preparation screen for a mandatory race, false otherwise.
      */
     open fun checkMandatoryRacePrepScreen(): Boolean {
+        mandatoryRacePrepAbortGuard.syncRestartAttempts(gameRestartAttemptsThisEpisode)
+        if (mandatoryRacePrepAbortGuard.isExhausted()) {
+            MessageLog.w(TAG, "[WARN] checkMandatoryRacePrepScreen:: Skipping mandatory race prep re-entry after repeated aborts so unknown-screen recovery can escalate.")
+            return false
+        }
         MessageLog.i(TAG, "\n[INFO] Checking if the bot is sitting on the Race Preparation screen for a mandatory race.")
         val sourceBitmap = game.imageUtils.getSourceBitmap()
         return if (IconRaceDayRibbon.check(game.imageUtils, sourceBitmap = sourceBitmap)) {
@@ -2595,6 +2649,11 @@ abstract class Campaign(game: Game) : Task(game) {
      * @return True if the bot is at the Racing screen, false otherwise.
      */
     open fun checkRacingScreen(): Boolean {
+        standaloneRaceAbortGuard.syncRestartAttempts(gameRestartAttemptsThisEpisode)
+        if (standaloneRaceAbortGuard.isExhausted()) {
+            MessageLog.w(TAG, "[WARN] checkRacingScreen:: Skipping standalone race re-entry after repeated aborts so unknown-screen recovery can escalate.")
+            return false
+        }
         MessageLog.i(TAG, "\n[INFO] Checking if the bot is sitting on the Racing screen.")
         return if (ButtonChangeRunningStyle.check(game.imageUtils) || ButtonViewResults.check(game.imageUtils)) {
             MessageLog.v(TAG, "[INFO] Bot is at the Racing screen waiting to be skipped or done manually.")
@@ -4945,6 +5004,7 @@ abstract class Campaign(game: Game) : Task(game) {
 
             if (handleMainScreen()) {
                 consecutiveUnknownScreenCount = 0
+                resetRaceScreenAbortGuards()
                 careerScreenObservedThisTask = true
                 endDataDownloadWait()
                 onTurnBoundary()
@@ -4957,6 +5017,7 @@ abstract class Campaign(game: Game) : Task(game) {
 
             if (checkTrainingEventScreen()) {
                 // If the bot is at the Training Event screen, that means there are selectable options for rewards.
+                resetRaceScreenAbortGuards()
                 StatusBoard.action("event", null)
                 handleTrainingEvent()
             } else if (checkMandatoryRacePrepScreen()) {
@@ -4983,13 +5044,22 @@ abstract class Campaign(game: Game) : Task(game) {
                     }
                     // A failed race/showdown handler must not reset consecutiveUnknownScreenCount
                     // or mask recovery escalation on repeated aborts.
+                    mandatoryRacePrepAbortGuard.recordAbort()
                     detectedKnownScreen = false
+                } else {
+                    mandatoryRacePrepAbortGuard.reset()
                 }
             } else if (checkRacingScreen()) {
                 // If the bot is already at the Racing screen, then complete this standalone race.
                 careerScreenObservedThisTask = true
-                handleStandaloneRace()
+                if (!handleStandaloneRace()) {
+                    standaloneRaceAbortGuard.recordAbort()
+                    detectedKnownScreen = false
+                } else {
+                    resetRaceScreenAbortGuards()
+                }
             } else if (checkEndScreen()) {
+                resetRaceScreenAbortGuards()
                 // Stop when the bot has reached the screen where it details the overall result of the run.
                 if (!bCareerEndSkillsHandled && (skillPlan.skillPlans["careerComplete"]?.bIsEnabled ?: false)) {
                     // Open the Learn screen, then hand off: the next tick runs the plan once the screen is present (an inline buy after a fixed 1s wait failed when
@@ -5209,6 +5279,7 @@ abstract class Campaign(game: Game) : Task(game) {
                     "Bot has reached end of run. Stopping bot...",
                 )
             } else if (checkCareerEndSkillListScreen()) {
+                resetRaceScreenAbortGuards()
                 if (!bCareerEndSkillsHandled) {
                     // Started directly on the career-end Learn screen: buy per the plan; the End screen branch above does the final bookkeeping on a later tick.
                     MessageLog.i(TAG, "[INFO] Bot is on the career-end skill purchase screen. Running the careerComplete skill plan...")
@@ -5238,6 +5309,7 @@ abstract class Campaign(game: Game) : Task(game) {
                 MessageLog.i(TAG, "[INFO] Campaign-specific checks complete.")
             } else if (handleInheritanceEvent()) {
                 // If the bot is at the Inheritance screen, then accept the inheritance.
+                resetRaceScreenAbortGuards()
             } else if (performMiscChecks()) {
                 MessageLog.i(TAG, "[INFO] Misc checks complete.")
             } else if (game.holdBlindInputForOwnUi()) {

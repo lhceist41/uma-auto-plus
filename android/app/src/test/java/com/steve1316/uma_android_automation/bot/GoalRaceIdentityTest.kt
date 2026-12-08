@@ -204,9 +204,10 @@ class GoalRaceIdentityTest {
         fun `the goal race window marks the force-end and closes after the results`() {
             val mandatory = body(source("$botDir/Racing.kt"), "private fun handleMandatoryRace(): Boolean {", "private fun selectMaidenRace(")
             val set = mandatory.indexOf("bRunningGoalRace = true")
-            val race = mandatory.indexOf("runRaceWithRetries() to finalizeRaceResults()")
+            val race = mandatory.indexOf("val completed = runRaceWithRetries()")
+            val finalize = mandatory.indexOf("if (completed) finalizeRaceResults() else false")
             val cleared = mandatory.indexOf("} finally {\n                bRunningGoalRace = false")
-            assertTrue(set in 0 until race && race < cleared, "the flag spans the race and its results")
+            assertTrue(set in 0 until race && race < finalize && finalize < cleared, "the flag spans the race and its results")
             val tryAgain = body(source("$botDir/Campaign.kt"), "private fun handleTryAgainDialog(", "open fun onAfterTurnStartUpdates()")
             assertTrue(tryAgain.contains("if (Racing.declinedRetryFailsGoal(racing.bRunningGoalRace, date.bIsFinaleSeason || racing.bRunningFinaleRace)) markCareerForceEnded(\"MANDATORY_RACE_LOST\")"))
         }
