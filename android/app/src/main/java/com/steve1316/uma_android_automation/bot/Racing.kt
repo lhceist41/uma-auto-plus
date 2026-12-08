@@ -1064,6 +1064,17 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         internal fun gameInFrontForStallRestart(ownUiInFront: Boolean, otherAppInFront: Boolean): Boolean =
             !ownUiInFront && !otherAppInFront
 
+        /**
+         * True when the fallback tap must hold for another foreground app rather than tapping the
+         * screen. Re-checks live foreground state whenever our own UI is not currently resumed so
+         * an own-UI -> foreign-app transition or a switch during photo OCR never dispatches a blind tap.
+         */
+        internal fun shouldHoldForOtherAppBeforeFallbackTap(
+            otherAppBeforeTap: Boolean,
+            ownUiInFrontNow: Boolean,
+            otherAppInFrontNow: () -> Boolean,
+        ): Boolean = otherAppBeforeTap || (!ownUiInFrontNow && otherAppInFrontNow())
+
         /** Clears both in-memory and persisted stall-restart budget when a career launches or completes. */
         internal fun resetStallRestartBudget(context: android.content.Context) {
             stallRestartTurnBudget.reset()
@@ -3652,8 +3663,9 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         return false
                     }
                     val nowMs = System.currentTimeMillis()
-                    val ownUiInFront = ownUiInFrontBeforeCapture || OwnUiForeground.resumed
-                    val otherAppInFront = otherAppInFrontBeforeCapture || (!ownUiInFront && game.otherAppInFront())
+                    val ownUiInFrontNow = OwnUiForeground.resumed
+                    val ownUiInFront = ownUiInFrontBeforeCapture || ownUiInFrontNow
+                    val otherAppInFront = otherAppInFrontBeforeCapture || (!ownUiInFrontNow && game.otherAppInFront())
                     val gameInFront = gameInFrontForStallRestart(ownUiInFront = ownUiInFront, otherAppInFront = otherAppInFront)
                     val letterboxed =
                         gameInFront &&
@@ -3720,7 +3732,11 @@ class Racing(private val game: Game, private val campaign: Campaign) {
                         }
                     }
                     val beforeHoldMs = System.currentTimeMillis()
-                    if (otherAppInFront) {
+                    val otherAppInFrontForTap =
+                        shouldHoldForOtherAppBeforeFallbackTap(otherAppInFront, OwnUiForeground.resumed) {
+                            game.otherAppInFront()
+                        }
+                    if (otherAppInFrontForTap) {
                         // Keep the 210s race budget ticking in case the game crashed to the launcher, while
                         // never feeding foreign-app frames into stillness or sending blind taps into another app.
                         game.wait(1.5, skipWaitingForLoading = true)

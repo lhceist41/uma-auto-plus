@@ -579,6 +579,7 @@ class GoalRaceIdentityTest {
             assertTrue(startSrc.contains("fun setQueueStateValue(context: Context, key: String, value: String): Boolean {"))
 
             val skippedBody = body(campaignSrc, "fun markAlarmClockPolicySkipped()", "open fun updateDate(")
+            assertTrue(skippedBody.contains("if (racing.hasActiveRaceContext)"))
             assertTrue(skippedBody.contains("racing.persistActiveRaceAttemptProgress()"))
 
             val gameSrc = source("$botDir/Game.kt")

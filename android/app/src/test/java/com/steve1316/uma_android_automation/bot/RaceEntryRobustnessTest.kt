@@ -726,8 +726,37 @@ class RaceEntryRobustnessTest {
             assertFalse(foreignTransitionTracker.shouldRestartNow(52_000L), "returning from another app must not immediately restart a healthy race")
             assertFalse(foreignTransitionTracker.shouldRestartOnBudgetExpiry(52_000L))
 
-            // Wiring: foreign-app branch skips blind game.tap(...) and calls onOtherAppHold without shifting raceStartMs.
-            val foreignHoldBlock = loop.substringAfter("if (otherAppInFront) {").substringBefore("} else if (!game.holdBlindInputForOwnUi()) {")
+            // Wiring: foreign-app branch re-checks live foreground state (covering own-UI -> foreign-app
+            // transitions and switches during photo OCR), skips blind game.tap(...), and calls onOtherAppHold
+            // without shifting raceStartMs.
+            assertTrue(
+                Racing.shouldHoldForOtherAppBeforeFallbackTap(
+                    otherAppBeforeTap = false,
+                    ownUiInFrontNow = false,
+                    otherAppInFrontNow = { true },
+                ),
+                "switching from own UI or during photo OCR to another app must hold instead of tapping",
+            )
+            assertFalse(
+                Racing.shouldHoldForOtherAppBeforeFallbackTap(
+                    otherAppBeforeTap = false,
+                    ownUiInFrontNow = true,
+                    otherAppInFrontNow = { true },
+                ),
+                "while own UI is resumed, control passes to holdBlindInputForOwnUi instead of foreign-app hold",
+            )
+            assertFalse(
+                Racing.shouldHoldForOtherAppBeforeFallbackTap(
+                    otherAppBeforeTap = false,
+                    ownUiInFrontNow = false,
+                    otherAppInFrontNow = { false },
+                ),
+                "when the game is in front, fallback tap is allowed",
+            )
+            assertTrue(loop.contains("val ownUiInFrontNow = OwnUiForeground.resumed"))
+            assertTrue(loop.contains("val otherAppInFront = otherAppInFrontBeforeCapture || (!ownUiInFrontNow && game.otherAppInFront())"))
+            assertTrue(loop.contains("shouldHoldForOtherAppBeforeFallbackTap(otherAppInFront, OwnUiForeground.resumed)"))
+            val foreignHoldBlock = loop.substringAfter("if (otherAppInFrontForTap) {").substringBefore("} else if (!game.holdBlindInputForOwnUi()) {")
             assertFalse(foreignHoldBlock.contains("game.tap("), "foreign-app branch must never send blind taps into another app")
             assertFalse(foreignHoldBlock.contains("raceStartMs +="), "foreign-app branch must keep 210s race budget ticking if the game crashed to launcher")
             assertTrue(foreignHoldBlock.contains("stallTracker.onOtherAppHold("), "foreign-app branch must clear stillness and shift lastControlMs")

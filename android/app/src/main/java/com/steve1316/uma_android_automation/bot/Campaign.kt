@@ -2863,7 +2863,9 @@ abstract class Campaign(game: Game) : Task(game) {
     /** Lets [DialogHandler]'s purchase_alarm_clock branch set Racing's protected skipped flag; reset in Racing's post-race cleanup. */
     fun markAlarmClockPolicySkipped() {
         racing.bAlarmClockPolicySkippedThisRace = true
-        racing.persistActiveRaceAttemptProgress()
+        if (racing.hasActiveRaceContext) {
+            racing.persistActiveRaceAttemptProgress()
+        }
     }
 
     /**
