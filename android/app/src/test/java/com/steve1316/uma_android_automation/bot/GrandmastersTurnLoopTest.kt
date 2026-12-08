@@ -3,6 +3,7 @@ package com.steve1316.uma_android_automation.bot
 import com.steve1316.uma_android_automation.CareerLaunchNavigator
 import com.steve1316.uma_android_automation.bot.campaigns.Grandmasters
 import com.steve1316.uma_android_automation.components.ButtonTryAgain
+import com.steve1316.uma_android_automation.components.ButtonViewResults
 import com.steve1316.uma_android_automation.bot.campaigns.PostAbsorbTreeCloseOutcome
 import com.steve1316.uma_android_automation.bot.campaigns.SpecialRaceEntryGuard
 import com.steve1316.uma_android_automation.bot.campaigns.applySpecialRaceStateOnInit
@@ -1402,6 +1403,29 @@ class GrandmastersTurnLoopTest {
             assertTrue(
                 activeMenuDetect.contains("ButtonTryAgain.check(iu, sourceBitmap = bitmap)"),
                 "CareerLaunchNavigator must classify an open Try Again dialog as ACTIVE_TRAINING_MENU so startup hands it to Campaign/Grandmasters",
+            )
+            assertTrue(
+                activeMenuDetect.contains("ButtonChangeRunningStyle.check(iu, sourceBitmap = bitmap)") &&
+                    activeMenuDetect.contains("ButtonViewResults.check(iu, sourceBitmap = bitmap)"),
+                "CareerLaunchNavigator must classify race paddock screens as ACTIVE_TRAINING_MENU for direct standalone handoff",
+            )
+            val viewResultsTemplate =
+                findSourceFile("android/app/src/main/assets/images/${ButtonViewResults.template.path}.png")
+                    .inputStream()
+                    .use { FixturePng.read(it) }
+            for (paddockName in listOf("paddock_gr_unlocked", "paddock_wbc_locked", "paddock_swbc_locked", "paddock_gm_locked")) {
+                val paddockScore = bestBottomHalfNcc(loadFixture("grandmasters", paddockName), viewResultsTemplate)
+                assertTrue(paddockScore >= 0.80, "ButtonViewResults must match $paddockName.png (>= 0.80), got $paddockScore")
+            }
+            assertTrue(
+                bestBottomHalfNcc(nonTryAgainFixture, viewResultsTemplate) < 0.60,
+                "ButtonViewResults must stay negative on main_turn_predebut.png",
+            )
+            val campaignSrcForRacing = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Campaign.kt").readText().replace("\r\n", "\n")
+            val checkRacingBody = campaignSrcForRacing.substringAfter("open fun checkRacingScreen(): Boolean {").substringBefore("open fun checkEndScreen(): Boolean {")
+            assertTrue(
+                checkRacingBody.contains("ButtonChangeRunningStyle.check(game.imageUtils) || ButtonViewResults.check(game.imageUtils)"),
+                "Campaign.checkRacingScreen must accept both Change Running Style and View Results paddock anchors",
             )
 
             val gameSrc = findSourceFile("android/app/src/main/java/com/steve1316/uma_android_automation/bot/Game.kt").readText().replace("\r\n", "\n")

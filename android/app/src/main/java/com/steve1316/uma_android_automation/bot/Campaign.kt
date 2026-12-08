@@ -66,6 +66,7 @@ import com.steve1316.uma_android_automation.components.ButtonTraining
 import com.steve1316.uma_android_automation.components.ButtonTryAgain
 import com.steve1316.uma_android_automation.components.ButtonUnityCupRace
 import com.steve1316.uma_android_automation.components.ButtonUnityCupRaceFinal
+import com.steve1316.uma_android_automation.components.ButtonViewResults
 import com.steve1316.uma_android_automation.components.DialogInterface
 import com.steve1316.uma_android_automation.components.DialogUtils
 import com.steve1316.uma_android_automation.components.IconGoalRibbon
@@ -2557,7 +2558,7 @@ abstract class Campaign(game: Game) : Task(game) {
      */
     open fun checkRacingScreen(): Boolean {
         MessageLog.i(TAG, "\n[INFO] Checking if the bot is sitting on the Racing screen.")
-        return if (ButtonChangeRunningStyle.check(game.imageUtils)) {
+        return if (ButtonChangeRunningStyle.check(game.imageUtils) || ButtonViewResults.check(game.imageUtils)) {
             MessageLog.v(TAG, "[INFO] Bot is at the Racing screen waiting to be skipped or done manually.")
             true
         } else if (ButtonRace.check(game.imageUtils) || ButtonRaceExclamation.check(game.imageUtils)) {

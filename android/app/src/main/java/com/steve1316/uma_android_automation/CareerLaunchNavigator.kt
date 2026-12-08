@@ -2131,16 +2131,18 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         // it. The ribbon appears only in-career, never on a between-run/launch screen, so treating
         // it as the success/exit state cannot misfire on the launch path.
         //
-        // ButtonRace / ButtonRaceExclamation catch the next screen in that flow - the race lineup
-        // (entrant roster + green "Race!") a Continue-Career resume lands on when the career was
-        // interrupted deeper into a race. ButtonTryAgain catches an already-open post-race Try
-        // Again dialog after a crash, restart, or queue retry so startup navigation hands off to
-        // the campaign's dialog handler instead of failing UNKNOWN. All three appear only in-career.
+        // ButtonRace / ButtonRaceExclamation catch the race lineup (entrant roster + green "Race!"),
+        // ButtonChangeRunningStyle / ButtonViewResults catch the race paddock (both unlocked and
+        // skip-locked), and ButtonTryAgain catches an already-open post-race Try Again dialog after
+        // a crash, restart, or queue retry so startup navigation hands off directly to the campaign
+        // instead of failing UNKNOWN. All appear only in-career.
         if (ButtonTraining.check(iu, sourceBitmap = bitmap) ||
             ButtonRest.check(iu, sourceBitmap = bitmap) ||
             IconRaceDayRibbon.check(iu, sourceBitmap = bitmap) ||
             ButtonRace.check(iu, sourceBitmap = bitmap) ||
             ButtonRaceExclamation.check(iu, sourceBitmap = bitmap) ||
+            ButtonChangeRunningStyle.check(iu, sourceBitmap = bitmap) ||
+            ButtonViewResults.check(iu, sourceBitmap = bitmap) ||
             ButtonTryAgain.check(iu, sourceBitmap = bitmap)
         ) {
             return LaunchScreenState.ACTIVE_TRAINING_MENU
