@@ -450,7 +450,36 @@ class GoalRaceIdentityTest {
             // (d) stops via CampaignBreakpointException (never IllegalStateException, which Task.start catches and retries 5x).
             assertEquals(
                 DisabledRetriesTryAgainAction.USE_FREE_RETRY,
-                decideDisabledRetriesTryAgainAction(enableFreeRaceRetry = true, freeRetryShown = true, runningGoalRace = false, enableCompleteCareerOnFailure = false),
+                decideDisabledRetriesTryAgainAction(
+                    enableFreeRaceRetry = true,
+                    freeRetryShown = true,
+                    runningGoalRace = false,
+                    enableCompleteCareerOnFailure = false,
+                    alarmClockPolicySkipped = false,
+                    raceRetriesRemaining = 3,
+                ),
+            )
+            assertEquals(
+                DisabledRetriesTryAgainAction.CANCEL_ORDINARY_RACE,
+                decideDisabledRetriesTryAgainAction(
+                    enableFreeRaceRetry = true,
+                    freeRetryShown = true,
+                    runningGoalRace = false,
+                    enableCompleteCareerOnFailure = false,
+                    alarmClockPolicySkipped = true,
+                    raceRetriesRemaining = 3,
+                ),
+            )
+            assertEquals(
+                DisabledRetriesTryAgainAction.CANCEL_ORDINARY_RACE,
+                decideDisabledRetriesTryAgainAction(
+                    enableFreeRaceRetry = true,
+                    freeRetryShown = true,
+                    runningGoalRace = false,
+                    enableCompleteCareerOnFailure = false,
+                    alarmClockPolicySkipped = false,
+                    raceRetriesRemaining = 0,
+                ),
             )
             assertEquals(
                 DisabledRetriesTryAgainAction.CANCEL_ORDINARY_RACE,
@@ -468,10 +497,78 @@ class GoalRaceIdentityTest {
             val disabledBlock = standardTryAgainBody.substringAfter("if (racing.disableRaceRetries) {").substringBefore("// The game offers Try Again")
             assertFalse(disabledBlock.contains("throw IllegalStateException"), "mandatory stop must throw CampaignBreakpointException, not IllegalStateException")
             assertTrue(disabledBlock.contains("throw CampaignBreakpointException(reason)"))
-            assertTrue(disabledBlock.contains("if (dialog.ok(game.imageUtils))"), "free retry arm must check dialog.ok result before decrementing raceRetries")
+            assertTrue(disabledBlock.contains("executeDisabledFreeRetry("), "free retry arm must verify dialog closure before counting a retry")
+            assertTrue(disabledBlock.contains("alarmClockPolicySkipped = racing.bAlarmClockPolicySkippedThisRace"))
+            assertTrue(disabledBlock.contains("raceRetriesRemaining = racing.raceRetries"))
             val stopArm = disabledBlock.substringAfter("DisabledRetriesTryAgainAction.STOP_AT_DIALOG -> {")
             assertFalse(stopArm.contains("markCareerForceEnded("), "stopping with dialog open must not mark the still-live career force-ended")
             assertFalse(stopArm.contains("dialog.close("), "stopping with dialog open must not tap Cancel")
+
+            // Behavioral disabled free-retry test:
+            // (a) stuck dialog after tap does not increment retriesThisRace or persist, so the 210s race budget stays bounded;
+            // (b) missed tap does not increment retriesThisRace;
+            // (c) closed dialog counts once and persists.
+            var freeRaceRetries = 3
+            var freeRetriesThisRace = 0
+            var freePersistCalls = 0
+            repeat(5) {
+                assertFalse(
+                    executeDisabledFreeRetry(
+                        getRaceRetries = { freeRaceRetries },
+                        setRaceRetries = { freeRaceRetries = it },
+                        getRetriesThisRace = { freeRetriesThisRace },
+                        setRetriesThisRace = { freeRetriesThisRace = it },
+                        tapFreeRetryOk = { true },
+                        waitAfterTap = {},
+                        isTryAgainStillOpen = { true },
+                        persistProgress = {
+                            freePersistCalls++
+                            true
+                        },
+                    ),
+                )
+            }
+            assertEquals(3, freeRaceRetries, "stuck free-retry dialog must not burn raceRetries")
+            assertEquals(0, freeRetriesThisRace, "stuck free-retry dialog must not grow retriesThisRace or extend the race budget")
+            assertEquals(0, freePersistCalls)
+
+            assertFalse(
+                executeDisabledFreeRetry(
+                    getRaceRetries = { freeRaceRetries },
+                    setRaceRetries = { freeRaceRetries = it },
+                    getRetriesThisRace = { freeRetriesThisRace },
+                    setRetriesThisRace = { freeRetriesThisRace = it },
+                    tapFreeRetryOk = { false },
+                    waitAfterTap = {},
+                    isTryAgainStillOpen = { false },
+                    persistProgress = {
+                        freePersistCalls++
+                        true
+                    },
+                ),
+            )
+            assertEquals(3, freeRaceRetries)
+            assertEquals(0, freeRetriesThisRace)
+            assertEquals(0, freePersistCalls)
+
+            assertTrue(
+                executeDisabledFreeRetry(
+                    getRaceRetries = { freeRaceRetries },
+                    setRaceRetries = { freeRaceRetries = it },
+                    getRetriesThisRace = { freeRetriesThisRace },
+                    setRetriesThisRace = { freeRetriesThisRace = it },
+                    tapFreeRetryOk = { true },
+                    waitAfterTap = {},
+                    isTryAgainStillOpen = { false },
+                    persistProgress = {
+                        freePersistCalls++
+                        true
+                    },
+                ),
+            )
+            assertEquals(2, freeRaceRetries)
+            assertEquals(1, freeRetriesThisRace)
+            assertEquals(1, freePersistCalls)
 
             // Behavioral standard retry persistence test:
             // (a) healthy write persists strictly before tapping Try Again;

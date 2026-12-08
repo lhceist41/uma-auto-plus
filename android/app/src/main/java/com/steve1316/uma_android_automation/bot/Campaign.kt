@@ -188,9 +188,12 @@ internal fun decideDisabledRetriesTryAgainAction(
     freeRetryShown: Boolean,
     runningGoalRace: Boolean,
     enableCompleteCareerOnFailure: Boolean,
+    alarmClockPolicySkipped: Boolean = false,
+    raceRetriesRemaining: Int = 1,
 ): DisabledRetriesTryAgainAction =
     when {
-        enableFreeRaceRetry && freeRetryShown -> DisabledRetriesTryAgainAction.USE_FREE_RETRY
+        enableFreeRaceRetry && freeRetryShown && !alarmClockPolicySkipped && raceRetriesRemaining > 0 ->
+            DisabledRetriesTryAgainAction.USE_FREE_RETRY
         !runningGoalRace -> DisabledRetriesTryAgainAction.CANCEL_ORDINARY_RACE
         enableCompleteCareerOnFailure -> DisabledRetriesTryAgainAction.COMPLETE_CAREER_ON_FAILURE
         else -> DisabledRetriesTryAgainAction.STOP_AT_DIALOG
@@ -253,6 +256,32 @@ internal fun executeStandardTryAgainRetry(
         onTapMissed()
     }
     return true
+}
+
+/**
+ * Executes the daily free retry when `disableRaceRetries` is enabled.
+ * Counts the retry only after the dialog closes so a stuck free-retry dialog or
+ * ineffective tap never inflates [retriesThisRace] (which scales the race timeout budget).
+ */
+internal fun executeDisabledFreeRetry(
+    getRaceRetries: () -> Int,
+    setRaceRetries: (Int) -> Unit,
+    getRetriesThisRace: () -> Int,
+    setRetriesThisRace: (Int) -> Unit,
+    tapFreeRetryOk: () -> Boolean,
+    waitAfterTap: () -> Unit,
+    isTryAgainStillOpen: () -> Boolean,
+    persistProgress: () -> Boolean,
+): Boolean {
+    val tapped = tapFreeRetryOk()
+    waitAfterTap()
+    if (tapped && !isTryAgainStillOpen()) {
+        setRaceRetries((getRaceRetries() - 1).coerceAtLeast(0))
+        setRetriesThisRace(getRetriesThisRace() + 1)
+        persistProgress()
+        return true
+    }
+    return false
 }
 
 internal enum class SpecialRacePreCheckOutcome {
@@ -2181,16 +2210,22 @@ abstract class Campaign(game: Game) : Task(game) {
                     freeRetryShown = freeRetryShown,
                     runningGoalRace = racing.bRunningGoalRace,
                     enableCompleteCareerOnFailure = racing.enableCompleteCareerOnFailure,
+                    alarmClockPolicySkipped = racing.bAlarmClockPolicySkippedThisRace,
+                    raceRetriesRemaining = racing.raceRetries,
                 )
             ) {
                 DisabledRetriesTryAgainAction.USE_FREE_RETRY -> {
                     MessageLog.i(TAG, "[RACE] Failed race with retries disabled. Using daily free race retry...")
-                    if (dialog.ok(game.imageUtils)) {
-                        racing.raceRetries = (racing.raceRetries - 1).coerceAtLeast(0)
-                        racing.retriesThisRace++
-                        racing.persistActiveRaceAttemptProgress()
-                    }
-                    game.wait(0.5)
+                    executeDisabledFreeRetry(
+                        getRaceRetries = { racing.raceRetries },
+                        setRaceRetries = { racing.raceRetries = it },
+                        getRetriesThisRace = { racing.retriesThisRace },
+                        setRetriesThisRace = { racing.retriesThisRace = it },
+                        tapFreeRetryOk = { dialog.ok(game.imageUtils) },
+                        waitAfterTap = { game.wait(0.5) },
+                        isTryAgainStillOpen = { DialogUtils.getDialog(game.imageUtils)?.name == "try_again" },
+                        persistProgress = { racing.persistActiveRaceAttemptProgress() },
+                    )
                     return DialogHandlerResult.Handled(dialog)
                 }
                 DisabledRetriesTryAgainAction.CANCEL_ORDINARY_RACE -> {

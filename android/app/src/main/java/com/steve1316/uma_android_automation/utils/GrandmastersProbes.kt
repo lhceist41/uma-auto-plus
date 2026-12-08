@@ -693,7 +693,7 @@ fun decideGrandmastersTryAgain(
 ): GrandmastersTryAgainAction {
     if (!isNonFatalScenarioRace) return GrandmastersTryAgainAction.DEFER_TO_STANDARD
     if (disableRaceRetries) {
-        return if (enableFreeRaceRetry && freeRetryShown) {
+        return if (enableFreeRaceRetry && freeRetryShown && !alarmClockPolicySkipped && raceRetriesRemaining > 0) {
             GrandmastersTryAgainAction.USE_FREE_RETRY
         } else {
             GrandmastersTryAgainAction.CANCEL_AND_CONTINUE

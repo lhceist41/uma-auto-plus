@@ -199,7 +199,7 @@ class GrandmastersTurnLoopTest {
         }
 
         @Test
-        fun `uses daily free retry only when both enabled and shown`() {
+        fun `uses daily free retry only when enabled, shown, and within remaining budget`() {
             assertEquals(
                 GrandmastersTryAgainAction.USE_FREE_RETRY,
                 decideGrandmastersTryAgain(
@@ -210,6 +210,32 @@ class GrandmastersTurnLoopTest {
                     alarmClockPolicySkipped = false,
                     retriesThisRace = 0,
                     raceRetriesRemaining = 3,
+                    maxRetriesPerRace = 2,
+                ),
+            )
+            assertEquals(
+                GrandmastersTryAgainAction.CANCEL_AND_CONTINUE,
+                decideGrandmastersTryAgain(
+                    isNonFatalScenarioRace = true,
+                    disableRaceRetries = true,
+                    enableFreeRaceRetry = true,
+                    freeRetryShown = true,
+                    alarmClockPolicySkipped = true,
+                    retriesThisRace = 0,
+                    raceRetriesRemaining = 3,
+                    maxRetriesPerRace = 2,
+                ),
+            )
+            assertEquals(
+                GrandmastersTryAgainAction.CANCEL_AND_CONTINUE,
+                decideGrandmastersTryAgain(
+                    isNonFatalScenarioRace = true,
+                    disableRaceRetries = true,
+                    enableFreeRaceRetry = true,
+                    freeRetryShown = true,
+                    alarmClockPolicySkipped = false,
+                    retriesThisRace = 0,
+                    raceRetriesRemaining = 0,
                     maxRetriesPerRace = 2,
                 ),
             )
