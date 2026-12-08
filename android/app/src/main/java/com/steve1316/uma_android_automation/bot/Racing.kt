@@ -717,6 +717,7 @@ class Racing(private val game: Game, private val campaign: Campaign) {
     internal fun clearActiveRaceAttempt() {
         clearActiveRaceAttemptState(attemptState)
         preserveRetriesOnNextStandaloneRun = false
+        preselectedRaceStaged = false
         runCatching { resetActiveRaceAttempt(game.myContext) }
     }
 
@@ -757,8 +758,12 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         if (line != null) MessageLog.i(TAG, line)
     }
 
+    /** True only right after [stageTrackblazerRaceLine] staged a pre-selected race for [handleSelectedRace]. */
+    private var preselectedRaceStaged: Boolean = false
+
     /** Stages the line for a Trackblazer pick that [handleSelectedRace] then confirms. */
     fun stageTrackblazerRaceLine(race: RaceData, consecutiveRaces: Int) {
+        preselectedRaceStaged = true
         stageRaceLine(race.name, race.grade, race.fans, plainTrackblazerReason(race.isRival, consecutiveRaces, if (requirementActive) requirementReason() else null))
     }
 
@@ -1305,6 +1310,22 @@ class Racing(private val game: Game, private val campaign: Campaign) {
             state.bRetryingLostGoalRace = false
             state.bAlarmClockPolicySkippedThisRace = false
             state.retriesThisRace = 0
+        }
+
+        /**
+         * Resets per-race attempt flags on [handleRaceEvents] entry. Always clears retry/goal/finale
+         * flags and active context; preserves [RaceAttemptState.lastRaceGrade] and
+         * [RaceAttemptState.lastRaceFans] only when a caller explicitly staged a pre-selected race.
+         */
+        internal fun resetAttemptStateForHandleRaceEvents(
+            state: RaceAttemptState,
+            preservePreselected: Boolean,
+        ) {
+            if (!preservePreselected) {
+                state.lastRaceGrade = null
+                state.lastRaceFans = 0
+            }
+            clearActiveRaceAttemptState(state)
         }
 
         internal fun resetStateForSpecialRace(state: RaceAttemptState, preserveRetries: Boolean = false) {
@@ -4721,18 +4742,15 @@ class Racing(private val game: Game, private val campaign: Campaign) {
      * @return True if a race event was handled successfully, false otherwise.
      */
     fun handleRaceEvents(isScheduledRace: Boolean = false): Boolean {
-        // If the bot is already at the Race List screen and a race has already been selected,
-        // we should not reset the flags as they may have been set somewhere else.
+        // Preserve a pre-selected race's grade and staged line only when a caller explicitly staged
+        // it right before entering on the Race List; an un-staged Race List entry must clear any
+        // prior race's lastRaceGrade so it cannot authorize a G1-only Carat purchase.
         val atRaceList = ButtonRace.check(game.imageUtils)
-        if (!atRaceList) {
-            lastRaceGrade = null
-            lastRaceFans = 0
-            bAlarmClockPolicySkippedThisRace = false
-            retriesThisRace = 0
-            bRetryingLostGoalRace = false
-            bRunningGoalRace = false
-            bRunningFinaleRace = false
-            preserveRetriesOnNextStandaloneRun = false
+        val preservePreselected = atRaceList && preselectedRaceStaged
+        preselectedRaceStaged = false
+        resetAttemptStateForHandleRaceEvents(attemptState, preservePreselected = preservePreselected)
+        preserveRetriesOnNextStandaloneRun = false
+        if (!preservePreselected) {
             pendingRaceLine = null
         }
         MessageLog.v(TAG, "\n********************")
@@ -4858,7 +4876,11 @@ class Racing(private val game: Game, private val campaign: Campaign) {
         logPendingRaceLine(PLAIN_OPEN_RACE_REASON)
 
         // Confirm the selection and the resultant popup and then wait for the game to load.
-        ButtonRace.click(game.imageUtils, tries = 30)
+        if (!ButtonRace.click(game.imageUtils, tries = 30)) {
+            MessageLog.w(TAG, "[WARN] handleSelectedRace:: Failed to click the Race button. Aborting selected race.")
+            MessageLog.v(TAG, "********************")
+            return false
+        }
         game.wait(1.0)
         ButtonRace.click(game.imageUtils, tries = 10)
         game.wait(2.0)

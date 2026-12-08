@@ -154,7 +154,23 @@ class GoalRaceRetryTest {
                 racing.contains("if (!preserveRetries) {\n            retriesThisRace = 0\n        }\n        bRetryingLostGoalRace = false"),
                 "reset when the race loop starts (preserving retriesThisRace only for a resumed special race)",
             )
-            assertTrue(racing.contains("retriesThisRace = 0\n            bRetryingLostGoalRace = false"), "reset with the other per-race flags")
+            val handleRaceEvents = body(racing, "fun handleRaceEvents(isScheduledRace: Boolean = false): Boolean {", "fun handleStandaloneRace(): Boolean {")
+            assertTrue(
+                handleRaceEvents.contains("resetAttemptStateForHandleRaceEvents(attemptState, preservePreselected = preservePreselected)"),
+                "handleRaceEvents resets per-race flags through resetAttemptStateForHandleRaceEvents",
+            )
+            val state =
+                Racing.RaceAttemptState(
+                    retriesThisRace = 2,
+                    bRetryingLostGoalRace = true,
+                    bRunningGoalRace = true,
+                    bRunningFinaleRace = true,
+                    bAlarmClockPolicySkippedThisRace = true,
+                    hasActiveRaceContext = true,
+                )
+            Racing.resetAttemptStateForHandleRaceEvents(state, preservePreselected = true)
+            assertEquals(0, state.retriesThisRace, "resetAttemptStateForHandleRaceEvents resets retriesThisRace")
+            assertFalse(state.bRetryingLostGoalRace, "resetAttemptStateForHandleRaceEvents resets bRetryingLostGoalRace")
         }
 
         @Test

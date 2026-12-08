@@ -735,6 +735,33 @@ class GoalRaceIdentityTest {
             val standaloneBody = body(racingSrc, "fun handleStandaloneRace(): Boolean {", "private fun handleSelectedRace(): Boolean {")
             assertTrue(standaloneBody.contains("restoreActiveRaceAttemptIfPresent(preserveOnNextStandalone = true)"))
             assertTrue(tryAgainBody.contains("racing.restoreActiveRaceAttemptIfPresent(preserveOnNextStandalone = false)"))
+
+            // 8. Un-staged Race List entry clears any retained lastRaceGrade from an earlier G1/Finale so
+            //    handleSelectedRace cannot authorize a G1Only/G1AndFinale Carat spend for an unidentified race;
+            //    staged Trackblazer picks preserve their grade once, and a missed Race button click aborts.
+            val staleG1State = Racing.RaceAttemptState(lastRaceGrade = RaceGrade.G1, lastRaceFans = 30_000, hasActiveRaceContext = false)
+            Racing.resetAttemptStateForHandleRaceEvents(staleG1State, preservePreselected = false)
+            assertNull(staleG1State.lastRaceGrade, "un-staged Race List entry must clear stale G1 grade")
+            assertEquals(0, staleG1State.lastRaceFans)
+            assertFalse(staleG1State.hasActiveRaceContext)
+
+            val stagedG1State = Racing.RaceAttemptState(lastRaceGrade = RaceGrade.G1, lastRaceFans = 30_000, retriesThisRace = 1, bRunningGoalRace = true)
+            Racing.resetAttemptStateForHandleRaceEvents(stagedG1State, preservePreselected = true)
+            assertEquals(RaceGrade.G1, stagedG1State.lastRaceGrade, "staged Trackblazer pre-selection keeps its grade")
+            assertEquals(30_000, stagedG1State.lastRaceFans)
+            assertEquals(0, stagedG1State.retriesThisRace, "per-race retry flags still clear even when grade is preserved")
+            assertFalse(stagedG1State.bRunningGoalRace)
+
+            val handleRaceEventsBody = body(racingSrc, "fun handleRaceEvents(isScheduledRace: Boolean = false): Boolean {", "fun handleStandaloneRace(): Boolean {")
+            assertTrue(handleRaceEventsBody.contains("val preservePreselected = atRaceList && preselectedRaceStaged"))
+            assertTrue(handleRaceEventsBody.contains("preselectedRaceStaged = false"))
+            assertTrue(handleRaceEventsBody.contains("resetAttemptStateForHandleRaceEvents(attemptState, preservePreselected = preservePreselected)"))
+            val selectedBody = body(racingSrc, "private fun handleSelectedRace(): Boolean {", "private fun tapRaceDayButton(")
+            assertTrue(selectedBody.contains("if (!ButtonRace.click(game.imageUtils, tries = 30)) {"), "handleSelectedRace must abort when the Race button click fails")
+            assertTrue(selectedBody.indexOf("if (!ButtonRace.click(game.imageUtils, tries = 30))") < selectedBody.indexOf("beginActiveRaceAttempt("))
+            val stageBody = body(racingSrc, "fun stageTrackblazerRaceLine(", "fun logPlainRace(")
+            assertTrue(stageBody.contains("preselectedRaceStaged = true"))
+            assertTrue(clearBody.contains("preselectedRaceStaged = false"))
         }
 
         @Test
