@@ -254,12 +254,15 @@ class UnityCup(game: Game) : Campaign(game) {
         // as "unknown" until the 25-cycle career abort - the exact death seen on 2026-07-08.
         val hasUnityCupRace = ButtonUnityCupRace.check(game.imageUtils)
         val hasUnityCupFinal = ButtonUnityCupRaceFinal.check(game.imageUtils)
-        if (!hasUnityCupRace &&
-            !hasUnityCupFinal &&
-            !ButtonSelectOpponent.check(game.imageUtils) &&
-            !ButtonUnityCupSeeAllRaceResults.check(game.imageUtils) &&
-            !ButtonUnityCupWatchMainRace.check(game.imageUtils) &&
-            !IconUnityCupRaceEndLogo.check(game.imageUtils)
+        if (!isUnityCupShowdownEntry(
+                unityCupRace = hasUnityCupRace,
+                unityCupFinal = hasUnityCupFinal,
+                selectOpponent = { ButtonSelectOpponent.check(game.imageUtils) },
+                opponentLaurel = { LabelUnityCupOpponentSelectionLaurel.check(game.imageUtils) },
+                seeAllResults = { ButtonUnityCupSeeAllRaceResults.check(game.imageUtils) },
+                watchMainRace = { ButtonUnityCupWatchMainRace.check(game.imageUtils) },
+                raceEndLogo = { IconUnityCupRaceEndLogo.check(game.imageUtils) },
+            )
         ) {
             return false
         }
@@ -495,3 +498,24 @@ internal fun decideUnityCupMatchupAction(
         watchMainRaceMatched -> UnityCupMatchupAction.WATCH_MAIN_RACE
         else -> UnityCupMatchupAction.NONE
     }
+
+/**
+ * Pure entry gate for [UnityCup.handleRaceEventsUnityCup]. Requires the Unity Cup opponent
+ * selection laurel alongside [ButtonSelectOpponent] so Team Trials' shared opponent-selection
+ * screen cannot pass the gate or mark a career observed, while admitting post-showdown standings.
+ */
+internal fun isUnityCupShowdownEntry(
+    unityCupRace: Boolean,
+    unityCupFinal: Boolean,
+    selectOpponent: () -> Boolean,
+    opponentLaurel: () -> Boolean,
+    seeAllResults: () -> Boolean,
+    watchMainRace: () -> Boolean,
+    raceEndLogo: () -> Boolean,
+): Boolean =
+    unityCupRace ||
+        unityCupFinal ||
+        (selectOpponent() && opponentLaurel()) ||
+        seeAllResults() ||
+        watchMainRace() ||
+        raceEndLogo()

@@ -4,6 +4,7 @@ import com.steve1316.uma_android_automation.CareerLaunchNavigator
 import com.steve1316.uma_android_automation.bot.campaigns.UnityCupMatchupAction
 import com.steve1316.uma_android_automation.bot.campaigns.UnityCupShowdownAbortGuard
 import com.steve1316.uma_android_automation.bot.campaigns.decideUnityCupMatchupAction
+import com.steve1316.uma_android_automation.bot.campaigns.isUnityCupShowdownEntry
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -292,6 +293,69 @@ class UnityCupRaceLoopTest {
         assertTrue(
             markIdx > gateReturnIdx,
             "handleRaceEventsUnityCup must call markCareerScreenObserved() after passing its screen gate and before while (true)",
+        )
+    }
+
+    @Test
+    fun `showdown entry gate rejects bare Select Opponent without Unity Cup laurel before marking career observed`() {
+        assertFalse(
+            isUnityCupShowdownEntry(
+                unityCupRace = false,
+                unityCupFinal = false,
+                selectOpponent = { true },
+                opponentLaurel = { false },
+                seeAllResults = { false },
+                watchMainRace = { false },
+                raceEndLogo = { false },
+            ),
+            "bare ButtonSelectOpponent without the Unity Cup laurel must not pass the showdown entry gate",
+        )
+        assertTrue(
+            isUnityCupShowdownEntry(
+                unityCupRace = false,
+                unityCupFinal = false,
+                selectOpponent = { true },
+                opponentLaurel = { true },
+                seeAllResults = { false },
+                watchMainRace = { false },
+                raceEndLogo = { false },
+            ),
+            "ButtonSelectOpponent paired with the Unity Cup laurel passes the showdown entry gate",
+        )
+        var laurelChecked = false
+        assertFalse(
+            isUnityCupShowdownEntry(
+                unityCupRace = false,
+                unityCupFinal = false,
+                selectOpponent = { false },
+                opponentLaurel = {
+                    laurelChecked = true
+                    true
+                },
+                seeAllResults = { false },
+                watchMainRace = { false },
+                raceEndLogo = { false },
+            ),
+        )
+        assertFalse(laurelChecked, "opponent laurel check short-circuits when Select Opponent is absent")
+        assertTrue(
+            isUnityCupShowdownEntry(
+                unityCupRace = false,
+                unityCupFinal = false,
+                selectOpponent = { false },
+                opponentLaurel = { false },
+                seeAllResults = { false },
+                watchMainRace = { false },
+                raceEndLogo = { true },
+            ),
+            "post-showdown standings still pass the showdown entry gate",
+        )
+
+        val entryGate = unityCup.substringAfter("private fun handleRaceEventsUnityCup(): Boolean {").substringBefore("return false")
+        assertTrue(entryGate.contains("isUnityCupShowdownEntry("), "handleRaceEventsUnityCup must delegate its entry gate to isUnityCupShowdownEntry")
+        assertTrue(
+            entryGate.contains("opponentLaurel = { LabelUnityCupOpponentSelectionLaurel.check(game.imageUtils) }"),
+            "showdown entry gate must require LabelUnityCupOpponentSelectionLaurel alongside ButtonSelectOpponent",
         )
     }
 
