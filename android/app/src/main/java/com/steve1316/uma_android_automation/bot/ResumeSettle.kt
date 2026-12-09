@@ -25,8 +25,9 @@ internal enum class ResumeSettleAction(val button: String) {
 
 internal data class ResumeSettleStep(val action: ResumeSettleAction, val screen: String)
 
-/** Confirmations whose OK spends the turn, enters a race or uses items. */
-internal val TURN_COMMIT_DIALOG_TITLES: Set<String> = setOf("Rest", "Rest & Recreation", "Recreation", "Infirmary", "Race Details", "Confirm Use")
+/** Confirmations whose OK spends the turn, enters a race or uses items, plus partner selection above Recreation. */
+internal val TURN_COMMIT_DIALOG_TITLES: Set<String> =
+    setOf("Rest", "Rest & Recreation", "Recreation", "Choose Recreation Partner", "Infirmary", "Race Details", "Confirm Use")
 
 internal fun resumeSettleStep(screen: ResumeScreen): ResumeSettleStep? =
     when {

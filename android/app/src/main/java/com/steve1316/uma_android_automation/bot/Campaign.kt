@@ -1992,9 +1992,11 @@ abstract class Campaign(game: Game) : Task(game) {
             }
 
             "choose_recreation_partner" -> {
-                // The recreation was opened but the outing is being held (reserved for the Pure Passion turn), leaving this dialog up. Close it.
+                // Close both Choose Recreation Partner and the outer Recreation popup underneath it;
+                // a single Cancel exposes the outer popup on the next tryHandleAllDialogs() pass,
+                // where DialogHandler would tap the trainee outing and spend the turn.
                 MessageLog.i(TAG, "[RECREATION_DATE] Choose Recreation Partner dialog left open. Closing it.")
-                result.dialog.close(game.imageUtils)
+                cancelPartnerDialog()
             }
 
             "continue_career" -> {
@@ -3327,12 +3329,13 @@ abstract class Campaign(game: Game) : Task(game) {
      */
     private fun cancelPartnerDialog(): Boolean =
         dismissPartnerDialog(
-            clickCancel = { ButtonCancel.click(game.imageUtils) },
+            clickCancel = { ButtonCancel.click(game.imageUtils, tries = 3) },
             waitAfterCancel = {
                 game.waitForLoading()
                 game.wait(game.dialogWaitDelay)
             },
             isOuterRecreationOpen = { LabelRecreationUmamusume.check(game.imageUtils, tries = 3) },
+            isPartnerPickerOpen = { DialogUtils.getDialog(game.imageUtils)?.name == "choose_recreation_partner" },
         )
 
     /** Whether the final chain outing may be taken right now - only on the Pure Passion turn (or when the schedule or Pure Passion turn is off). */

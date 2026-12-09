@@ -22,7 +22,7 @@ class ResumeSettleTest {
     inner class Decision {
         @Test
         fun `every turn-committing confirmation with a Cancel is cancelled`() {
-            for (title in listOf("Rest", "Rest & Recreation", "Recreation", "Infirmary", "Race Details", "Confirm Use")) {
+            for (title in listOf("Rest", "Rest & Recreation", "Recreation", "Choose Recreation Partner", "Infirmary", "Race Details", "Confirm Use")) {
                 assertEquals(ResumeSettleAction.CANCEL, step(ResumeScreen(dialogTitle = title, cancel = true)), title)
             }
         }
@@ -116,6 +116,16 @@ class ResumeSettleTest {
         @Test
         fun `one press that returns the training menu ends it`() {
             assertEquals(1 to listOf(ResumeSettleAction.CANCEL), settle(mutableListOf(rest, null)))
+        }
+
+        @Test
+        fun `resuming on Choose Recreation Partner cancels both partner picker and outer Recreation`() {
+            val partnerPicker = ResumeScreen(dialogTitle = "Choose Recreation Partner", cancel = true)
+            val outerRecreation = ResumeScreen(dialogTitle = "Recreation", cancel = true)
+            assertEquals(
+                2 to listOf(ResumeSettleAction.CANCEL, ResumeSettleAction.CANCEL),
+                settle(mutableListOf(partnerPicker, outerRecreation, null)),
+            )
         }
 
         @Test

@@ -446,9 +446,83 @@ class EnergyRecoveryTest {
                     campaign.indexOf("protected fun allowFinalOutingNow()"),
                 )
             assertTrue(cancelHelper.contains("dismissPartnerDialog("), "cancelPartnerDialog delegates to dismissPartnerDialog")
-            assertTrue(cancelHelper.contains("ButtonCancel.click(game.imageUtils)"), "cancels through ButtonCancel")
+            assertTrue(cancelHelper.contains("ButtonCancel.click(game.imageUtils, tries = 3)"), "cancels through ButtonCancel with retries")
             assertTrue(cancelHelper.contains("game.wait(game.dialogWaitDelay)"), "waits for close animation before re-checking")
             assertTrue(cancelHelper.contains("LabelRecreationUmamusume.check("), "checks whether the outer Recreation popup is still visible")
+            assertTrue(cancelHelper.contains("isPartnerPickerOpen ="), "verifies Choose Recreation Partner actually closed")
+
+            val openPartnerDialogCase =
+                campaign.substringAfter("\"choose_recreation_partner\" -> {").substringBefore("\"continue_career\" -> {")
+            assertTrue(
+                openPartnerDialogCase.contains("cancelPartnerDialog()"),
+                "Campaign.handleDialogs must close both layers via cancelPartnerDialog so tryHandleAllDialogs never hits Recreation",
+            )
+            assertFalse(
+                openPartnerDialogCase.contains("result.dialog.close("),
+                "single-layer dialog.close would expose the outer Recreation popup to DialogHandler",
+            )
+        }
+
+        @Test
+        fun `dismissPartnerDialog retries a dropped first or second Cancel until the Main screen returns`() {
+            // Simulate a dropped first Cancel (partner picker stays open on try 1) AND a missed
+            // second Cancel (outer Recreation stays open on try 1) before both close cleanly.
+            var dialogDepth = 2
+            var firstLayerDrops = 1
+            var outerLayerDrops = 1
+            var cancels = 0
+
+            val started =
+                dismissPartnerDialog(
+                    clickCancel = {
+                        cancels++
+                        when (dialogDepth) {
+                            2 -> {
+                                if (firstLayerDrops > 0) {
+                                    firstLayerDrops--
+                                    false
+                                } else {
+                                    dialogDepth = 1
+                                    true
+                                }
+                            }
+                            1 -> {
+                                if (outerLayerDrops > 0) {
+                                    outerLayerDrops--
+                                    true // tap fired mid-animation and dropped
+                                } else {
+                                    dialogDepth = 0
+                                    true
+                                }
+                            }
+                            else -> true
+                        }
+                    },
+                    waitAfterCancel = {},
+                    isOuterRecreationOpen = { dialogDepth == 1 },
+                    isPartnerPickerOpen = { dialogDepth == 2 },
+                )
+
+            assertFalse(started)
+            assertEquals(0, dialogDepth, "both layers close despite dropped Cancel taps on each layer")
+            assertEquals(4, cancels, "two tries for partner picker plus two tries for outer Recreation")
+        }
+
+        @Test
+        fun `dismissPartnerDialog bounds retries when Cancel can never close a stuck dialog`() {
+            var cancels = 0
+            assertFalse(
+                dismissPartnerDialog(
+                    clickCancel = {
+                        cancels++
+                        false
+                    },
+                    waitAfterCancel = {},
+                    isOuterRecreationOpen = { true },
+                    isPartnerPickerOpen = { true },
+                ),
+            )
+            assertEquals(MAX_PARTNER_DIALOG_CANCEL_ATTEMPTS * 2, cancels)
         }
 
         @Test

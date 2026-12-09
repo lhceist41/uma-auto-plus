@@ -99,10 +99,14 @@ internal fun recoverEnergyAndConfirmTurn(
     return moved == null
 }
 
+/** Bounded retry cap per dialog layer when backing out of Choose Recreation Partner -> Recreation. */
+internal const val MAX_PARTNER_DIALOG_CANCEL_ATTEMPTS = 3
+
 /**
  * Dismisses the Choose Recreation Partner dialog and, if the outer Recreation popup stays open
- * underneath it (trainee row still visible), taps Cancel a second time so the caller returns to
- * the Main screen instead of missing Rest and letting DialogHandler run a trainee outing.
+ * underneath it (trainee row still visible), taps Cancel until that outer popup also closes (up to
+ * [maxAttemptsPerLayer] per layer) so the caller returns to the Main screen instead of missing
+ * Rest and letting DialogHandler run a trainee outing.
  *
  * @return Always false ("did not start an outing").
  */
@@ -110,12 +114,21 @@ internal fun dismissPartnerDialog(
     clickCancel: () -> Boolean,
     waitAfterCancel: () -> Unit,
     isOuterRecreationOpen: () -> Boolean,
+    isPartnerPickerOpen: () -> Boolean = { false },
+    maxAttemptsPerLayer: Int = MAX_PARTNER_DIALOG_CANCEL_ATTEMPTS,
 ): Boolean {
-    clickCancel()
-    waitAfterCancel()
-    if (isOuterRecreationOpen()) {
+    var firstLayerAttempts = 0
+    while (firstLayerAttempts < maxAttemptsPerLayer) {
+        val clicked = clickCancel()
+        waitAfterCancel()
+        firstLayerAttempts++
+        if (clicked && !isPartnerPickerOpen()) break
+    }
+    var outerLayerAttempts = 0
+    while (outerLayerAttempts < maxAttemptsPerLayer && isOuterRecreationOpen()) {
         clickCancel()
         waitAfterCancel()
+        outerLayerAttempts++
     }
     return false
 }
