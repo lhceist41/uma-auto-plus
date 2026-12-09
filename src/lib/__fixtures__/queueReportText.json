@@ -964,6 +964,28 @@
             }
         },
         {
+            "name": "halted in a run: error left an unfinished career in the slot",
+            "report": {
+                "kind": "RUN_HALTED",
+                "queueEnabled": true,
+                "totalRuns": 5,
+                "runReached": 2,
+                "resumable": true,
+                "reasonKey": "CAREER_RUN_ERROR",
+                "runs": [
+                    {
+                        "run": 2,
+                        "resultCode": "TASK_RESULT_TIMED_OUT"
+                    }
+                ]
+            },
+            "text": {
+                "title": "Queue paused",
+                "reason": "The queue stopped during run 2 of 5: the run ended with an error while its career was still in progress. The career is kept, and Start continues it.",
+                "nextAction": "Press Start in UMA Auto+ within 24 hours, with Run Queue on and the same number of runs, to continue the queue."
+            }
+        },
+        {
             "name": "halted in a run: taps changed nothing, cause not proven",
             "report": {
                 "kind": "RUN_HALTED",

@@ -429,6 +429,8 @@ internal val REPORT_REASON_KEYS =
         "SCENARIO_UNSUPPORTED" to KeyText("the selected scenario is not one this version of UMA Auto+ plays.", "Select another preset on Home, or check for an UMA Auto+ update"),
         CAREER_NOT_FINISHED to
             KeyText("the game's daily reset or another interruption stopped the career's Finish. The career is kept, and Start finishes it.", null),
+        "CAREER_RUN_ERROR" to
+            KeyText("the run ended with an error while its career was still in progress. The career is kept, and Start continues it.", null),
         "CONNECTION_LOST" to KeyText("the game lost its connection to its server and did not reconnect in time.", "Check the device's internet connection and clear the error in the game"),
         "DOWNLOAD_FAILED" to KeyText("the game could not finish downloading its data.", "Check the device's internet connection and let the game finish its download"),
         "DATA_DOWNLOAD_PROMPT" to

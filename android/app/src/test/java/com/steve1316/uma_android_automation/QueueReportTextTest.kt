@@ -198,6 +198,29 @@ class QueueReportTextTest {
         }
 
         @Test
+        fun `an error leaving a career in flight keeps the career and asks only to press Start`() {
+            val report =
+                JSONObject()
+                    .put("kind", "RUN_HALTED")
+                    .put("queueEnabled", true)
+                    .put("totalRuns", 5)
+                    .put("runReached", 2)
+                    .put("resumable", true)
+                    .put("reasonKey", "CAREER_RUN_ERROR")
+                    .put("runs", JSONArray().put(JSONObject().put("run", 2).put("resultCode", "TASK_RESULT_TIMED_OUT")))
+            val text = queueReportText(report)
+            assertEquals("Queue paused", text.title)
+            assertEquals(
+                "The queue stopped during run 2 of 5: the run ended with an error while its career was still in progress. The career is kept, and Start continues it.",
+                text.reason,
+            )
+            assertFalse(text.reason.contains("could not get past"), "must not fall back to the stuck-screen text")
+            assertEquals(pressStart(true).replaceFirstChar { it.uppercase() }, text.nextAction)
+            assertFalse(text.nextAction!!.contains("clear the screen"), "no manual screen-clear step is needed")
+            assertNull(REPORT_REASON_KEYS.getValue("CAREER_RUN_ERROR").fix, "no separate fix step before pressing Start")
+        }
+
+        @Test
         fun `the words never carry codes, raw values or the library's success line`() {
             val code = Regex("[A-Z]{2,}_[A-Z]")
             for (report in sweep()) {

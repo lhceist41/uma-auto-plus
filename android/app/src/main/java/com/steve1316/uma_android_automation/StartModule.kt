@@ -3904,6 +3904,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                     )
                                     queueHaltReason = "run $i ended with ${effectiveResult.code} while its career is still in progress"
                                     ledger.haltEnd = SessionEnd.RUN_HALTED
+                                    ledger.reasonKey = "CAREER_RUN_ERROR"
                                     queueHaltResultCode = effectiveResult.code.name
                                     queueHaltRun = i
                                     queueHaltCareerInFlight = true

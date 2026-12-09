@@ -102,6 +102,26 @@ class QueueLedgerWiringTest {
         }
 
         @Test
+        fun `every RUN_HALTED site sets a reason key right beside it`() {
+            val reasons =
+                setOf(
+                    "ledger.reasonKey = \"CAREER_NOT_FINISHED\"",
+                    "ledger.reasonKey = accessibilityKey",
+                    "ledger.reasonKey = \"GAME_LOADING_STALLED\"",
+                    "ledger.reasonKey = \"CAREER_RUN_ERROR\"",
+                )
+            val sites = Regex(Regex.escape("ledger.haltEnd = SessionEnd.RUN_HALTED")).findAll(session).toList()
+            assertEquals(5, sites.size, "all five RUN_HALTED sites")
+            val observed =
+                sites.map { site ->
+                    val next = session.substring(site.range.last).lineSequence().drop(1).first().trim()
+                    assertTrue(next in reasons, "RUN_HALTED must set ledger.reasonKey on the next line, found: $next")
+                    next
+                }
+            assertEquals(reasons, observed.toSet(), "each expected RUN_HALTED reason key is wired")
+        }
+
+        @Test
         fun `the halt bookkeeping is handed over after the loop, before the queue's own halt branch`() {
             val loop = session.indexOf("for (i in startFromRun..totalRuns) {")
             val copy = session.indexOf("ledger.haltCareerInFlight = queueHaltCareerInFlight")
