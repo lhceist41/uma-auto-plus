@@ -129,6 +129,63 @@ class ResumeSettleTest {
         }
 
         @Test
+        fun `Training and Rest visible behind a modal dialog do not end resume settle early`() {
+            val screens =
+                mutableListOf<ResumeScreen?>(
+                    ResumeScreen(dialogTitle = "Choose Recreation Partner", cancel = true),
+                    ResumeScreen(dialogTitle = "Recreation", cancel = true),
+                    null,
+                )
+            val pressed = mutableListOf<ResumeSettleAction>()
+            val presses =
+                settleResumedCareer(
+                    readScreen = { screens.first() ?: ResumeScreen() },
+                    press = {
+                        pressed += it.action
+                        screens.removeAt(0)
+                        true
+                    },
+                    settle = {},
+                    onTrainingMenu = {
+                        // Even when Training and Rest match through the modal scrim on Simple
+                        // graphics, an open dialog banner must keep settling until both layers close.
+                        isUnobstructedTrainingMenu(
+                            dialogVisible = screens.first()?.dialogTitle != null,
+                            trainingVisible = { true },
+                            restVisible = { true },
+                            raceDayRibbonVisible = { false },
+                        )
+                    },
+                )
+            assertEquals(2, presses, "settle must cancel both Choose Recreation Partner and outer Recreation")
+            assertEquals(listOf(ResumeSettleAction.CANCEL, ResumeSettleAction.CANCEL), pressed)
+            assertNull(screens.first(), "both modal layers closed before returning to the Main screen")
+
+            var checkedBehindModal = false
+            assertEquals(
+                false,
+                isUnobstructedTrainingMenu(
+                    dialogVisible = true,
+                    trainingVisible = {
+                        checkedBehindModal = true
+                        true
+                    },
+                    restVisible = { true },
+                    raceDayRibbonVisible = { true },
+                ),
+            )
+            assertEquals(false, checkedBehindModal, "dialog banner short-circuits backdrop button checks")
+            assertTrue(
+                isUnobstructedTrainingMenu(
+                    dialogVisible = false,
+                    trainingVisible = { false },
+                    restVisible = { true },
+                    raceDayRibbonVisible = { false },
+                ),
+            )
+        }
+
+        @Test
         fun `a dialog over a list is cancelled, then the list is backed out of`() {
             assertEquals(2 to listOf(ResumeSettleAction.CANCEL, ResumeSettleAction.BACK), settle(mutableListOf(raceDetails, raceList, null)))
         }
@@ -318,6 +375,16 @@ class ResumeSettleTest {
                     read.contains("alarmClockPolicy = SettingsHelper.getStringSetting(\"racing\", \"alarmClockPolicy\", \"Never\")") &&
                     read.contains("allowAlarmClockPurchase = allowAlarmClockPurchase"),
                 "readResumeScreen must guard allowAlarmClockPurchase with disableRaceRetries via allowsResumedAlarmClockPurchase",
+            )
+        }
+
+        @Test
+        fun `isOnTrainingMenu rejects frames covered by a modal dialog banner`() {
+            val body = game.substringAfter("private fun isOnTrainingMenu(): Boolean {").substringBefore("\n    }\n")
+            assertTrue(body.contains("isUnobstructedTrainingMenu("), "isOnTrainingMenu must delegate to isUnobstructedTrainingMenu")
+            assertTrue(
+                body.contains("DialogUtils.check(imageUtils, sourceBitmap = bitmap, customConfidence = DialogUtils.HOME_DIALOG_BANNER_CONFIDENCE)"),
+                "isOnTrainingMenu must reject frames with a dialog banner over the training menu",
             )
         }
 

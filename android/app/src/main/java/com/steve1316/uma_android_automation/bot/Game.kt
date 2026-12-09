@@ -815,12 +815,15 @@ class Game(
         return pressed
     }
 
-    /** On the in-career main screen: a normal training turn (Training/Rest buttons) or a mandatory race day (ribbon). Keep in sync with CareerLaunchNavigator's ACTIVE_TRAINING_MENU detection. */
+    /** On the in-career main screen with no modal dialog covering it: a normal training turn (Training/Rest buttons) or a mandatory race day (ribbon). */
     private fun isOnTrainingMenu(): Boolean {
         val bitmap = imageUtils.getSourceBitmap()
-        return ButtonTraining.check(imageUtils, sourceBitmap = bitmap) ||
-            ButtonRest.check(imageUtils, sourceBitmap = bitmap) ||
-            IconRaceDayRibbon.check(imageUtils, sourceBitmap = bitmap)
+        return isUnobstructedTrainingMenu(
+            dialogVisible = DialogUtils.check(imageUtils, sourceBitmap = bitmap, customConfidence = DialogUtils.HOME_DIALOG_BANNER_CONFIDENCE),
+            trainingVisible = { ButtonTraining.check(imageUtils, sourceBitmap = bitmap) },
+            restVisible = { ButtonRest.check(imageUtils, sourceBitmap = bitmap) },
+            raceDayRibbonVisible = { IconRaceDayRibbon.check(imageUtils, sourceBitmap = bitmap) },
+        )
     }
 
     /** Log-only warning when key racing-plan settings deviate from the last-applied preset snapshot; a stray toggle can silently reshape racing for the whole career. */

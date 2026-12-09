@@ -45,6 +45,18 @@ internal fun resumeSettleStep(screen: ResumeScreen): ResumeSettleStep? =
 
 internal const val MAX_RESUME_SETTLE_ACTIONS = 3
 
+/**
+ * Pure gate for an unobstructed in-career training menu. A translucent modal dialog scrim over the
+ * Main screen can leave Training and Rest visible underneath, so an open dialog banner must keep
+ * [settleResumedCareer] from breaking early while a turn-committing dialog is still on screen.
+ */
+internal fun isUnobstructedTrainingMenu(
+    dialogVisible: Boolean,
+    trainingVisible: () -> Boolean,
+    restVisible: () -> Boolean,
+    raceDayRibbonVisible: () -> Boolean,
+): Boolean = !dialogVisible && (trainingVisible() || restVisible() || raceDayRibbonVisible())
+
 internal fun settleResumedCareer(readScreen: () -> ResumeScreen, press: (ResumeSettleStep) -> Boolean, settle: () -> Unit, onTrainingMenu: () -> Boolean): Int {
     var presses = 0
     while (presses < MAX_RESUME_SETTLE_ACTIONS) {
