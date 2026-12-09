@@ -958,6 +958,10 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         const val CAREER_NOT_FINISHED_NEXT =
             "The career is still in progress in the game. Press Start in UMA Auto+ and the bot finishes it; finishing it by hand instead can make the queue play an extra career."
 
+        /** Start re-enters the halted run's open career, so neither log nor Discord tells the player to abandon or finish it in-game. */
+        const val CAREER_IN_FLIGHT_NEXT =
+            "The career is kept; press Start in UMA Auto+ to continue it."
+
         /** Endings that leave the run's career unfinished in the game's slot after an error inside it. */
         private val RETRYABLE_RUN_RESULTS =
             setOf(TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION, TaskResultCode.TASK_RESULT_CONNECTION_ERROR, TaskResultCode.TASK_RESULT_TIMED_OUT)
@@ -2227,7 +2231,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         if (finishLost) {
                             CAREER_NOT_FINISHED_NEXT
                         } else if (careerInFlight) {
-                            "The career slot is occupied; no further run can start until this is handled in-game."
+                            CAREER_IN_FLIGHT_NEXT
                         } else {
                             "No career is in flight; clear whatever screen the game is parked on, then restart to resume."
                         }
@@ -4235,8 +4239,8 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     val pausedAfterRun = stoppedAfterCareerRun?.takeIf { !queueStopRequested && BotService.isRunning }
                     if (halt != null) {
                         // Do NOT clear the persisted queue state: the queue did not finish, and the
-                        // remaining runs are still owed. The career occupying the game's one slot has
-                        // to be dealt with by hand before any of them can start.
+                        // remaining runs are still owed. When a career is still in progress, the
+                        // saved PHASE_CAREER record keeps it so Start continues that career.
                         // Count from the halted run index, not this session's completions: runs
                         // before startFromRun finished in an earlier session and are still done.
                         val reachedRuns = if (queueHaltRun > 0) queueHaltRun else completedRuns
@@ -4259,7 +4263,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         if (queueHaltFinishLost) {
                             MessageLog.e(TAG, "[QUEUE] $CAREER_NOT_FINISHED_NEXT")
                         } else if (queueHaltCareerInFlight) {
-                            MessageLog.e(TAG, "[QUEUE] A career is still occupying the game's single slot; no further run can start until it is finished or abandoned in-game.")
+                            MessageLog.e(TAG, "[QUEUE] $CAREER_IN_FLIGHT_NEXT")
                         } else {
                             MessageLog.e(TAG, "[QUEUE] No career is in flight; the game is parked on whatever screen the queue stopped at. Clear that screen, then restart to resume.")
                         }

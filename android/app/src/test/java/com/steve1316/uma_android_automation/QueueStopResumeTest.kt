@@ -245,11 +245,21 @@ class QueueStopResumeTest {
         fun `tells the player to press Start, not to handle the career by hand`() {
             assertTrue(StartModule.CAREER_NOT_FINISHED_NEXT.contains("Press Start in UMA Auto+ and the bot finishes it"))
             assertFalse(StartModule.CAREER_NOT_FINISHED_NEXT.contains("in-game"))
+            assertTrue(StartModule.CAREER_IN_FLIGHT_NEXT.contains("The career is kept"))
+            assertTrue(StartModule.CAREER_IN_FLIGHT_NEXT.contains("press Start in UMA Auto+ to continue it"))
+            assertFalse(StartModule.CAREER_IN_FLIGHT_NEXT.contains("in-game"))
+            assertFalse(StartModule.CAREER_IN_FLIGHT_NEXT.contains("abandon"))
+
             val notify = body(start, "private fun notifyQueueHalted(")
-            assertTrue(notify.indexOf("CAREER_NOT_FINISHED_NEXT") in 0 until notify.indexOf("handled in-game"), "a lost Finish is decided first")
+            assertTrue(notify.indexOf("CAREER_NOT_FINISHED_NEXT") in 0 until notify.indexOf("CAREER_IN_FLIGHT_NEXT"), "a lost Finish is decided before careerInFlight")
+            assertFalse(notify.contains("handled in-game"), "Discord alert must not tell the player to handle the kept career in-game")
             assertTrue(start.contains("notifyQueueHalted(doneRuns, totalRuns, unrun, halt, queueHaltCareerInFlight, queueHaltFinishLost)"))
-            val log = start.indexOf("MessageLog.e(TAG, \"[QUEUE] \$CAREER_NOT_FINISHED_NEXT\")")
-            assertTrue(log in start.indexOf("if (queueHaltFinishLost) {") until start.indexOf("no further run can start until it is finished or abandoned in-game"))
+
+            val haltBlock = start.substringAfter("if (queueHaltFinishLost) {").substringBefore("notifyQueueHalted(doneRuns")
+            val finishLostLog = haltBlock.indexOf("MessageLog.e(TAG, \"[QUEUE] \$CAREER_NOT_FINISHED_NEXT\")")
+            val inFlightLog = haltBlock.indexOf("MessageLog.e(TAG, \"[QUEUE] \$CAREER_IN_FLIGHT_NEXT\")")
+            assertTrue(finishLostLog in 0 until inFlightLog, "lost Finish log precedes in-flight career log")
+            assertFalse(haltBlock.contains("abandoned in-game"), "queue halt log must not tell the player to abandon the kept career in-game")
         }
     }
 
