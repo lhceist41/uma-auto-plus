@@ -100,6 +100,27 @@ internal fun recoverEnergyAndConfirmTurn(
 }
 
 /**
+ * Dismisses the Choose Recreation Partner dialog and, if the outer Recreation popup stays open
+ * underneath it (trainee row still visible), taps Cancel a second time so the caller returns to
+ * the Main screen instead of missing Rest and letting DialogHandler run a trainee outing.
+ *
+ * @return Always false ("did not start an outing").
+ */
+internal fun dismissPartnerDialog(
+    clickCancel: () -> Boolean,
+    waitAfterCancel: () -> Unit,
+    isOuterRecreationOpen: () -> Boolean,
+): Boolean {
+    clickCancel()
+    waitAfterCancel()
+    if (isOuterRecreationOpen()) {
+        clickCancel()
+        waitAfterCancel()
+    }
+    return false
+}
+
+/**
  * Whether an outing really started, so energy must not judge the recovery: the handler said so, or, after a back-out, the main screen did not come
  * back (its event is on screen). A declined outing (already completed, the held final outing, a partner back-out, a budget gate) leaves the main
  * screen, and the Rest that follows keeps its energy proof.

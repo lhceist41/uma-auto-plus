@@ -436,6 +436,103 @@ class EnergyRecoveryTest {
             assertTrue(partnerFailure.contains("cancelPartnerDialog()"))
             val missingTraineeFailure = partnerBranch.substringAfter("Could not find the trainee recreation option.").substringBefore("} else {")
             assertTrue(missingTraineeFailure.contains("recreationAttemptFailedThisTurn = true"), "missing trainee option must latch failure for recoverMood fallback")
+
+            // Closing Choose Recreation Partner returns to the outer Recreation popup; cancelPartnerDialog
+            // must also dismiss that outer popup when the trainee row is still visible, or recoverEnergy
+            // misses Rest and DialogHandler spends the turn on a normal trainee recreation instead.
+            val cancelHelper =
+                campaign.substring(
+                    campaign.indexOf("private fun cancelPartnerDialog(): Boolean"),
+                    campaign.indexOf("protected fun allowFinalOutingNow()"),
+                )
+            assertTrue(cancelHelper.contains("dismissPartnerDialog("), "cancelPartnerDialog delegates to dismissPartnerDialog")
+            assertTrue(cancelHelper.contains("ButtonCancel.click(game.imageUtils)"), "cancels through ButtonCancel")
+            assertTrue(cancelHelper.contains("game.wait(game.dialogWaitDelay)"), "waits for close animation before re-checking")
+            assertTrue(cancelHelper.contains("LabelRecreationUmamusume.check("), "checks whether the outer Recreation popup is still visible")
+        }
+
+        @Test
+        fun `dismissPartnerDialog closes the outer Recreation popup so energy recovery reaches Rest instead of trainee recreation`() {
+            // 2 = Choose Recreation Partner, 1 = outer Recreation popup (trainee row visible), 0 = Main screen.
+            var dialogDepth = 2
+            var cancels = 0
+            var waits = 0
+            var restTapped = false
+            val warnings = mutableListOf<String>()
+
+            val recovered =
+                recoverEnergyAndConfirmTurn(
+                    day = 60,
+                    unmoved = UnmovedEnergyRecoveries(),
+                    tryOuting = {
+                        dismissPartnerDialog(
+                            clickCancel = {
+                                cancels++
+                                if (dialogDepth > 0) dialogDepth--
+                                true
+                            },
+                            waitAfterCancel = { waits++ },
+                            isOuterRecreationOpen = { dialogDepth == 1 },
+                        )
+                    },
+                    rest = {
+                        if (dialogDepth == 0) {
+                            restTapped = true
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                    raceDay = { false },
+                    turnMoved = {
+                        confirmTurnMoved(
+                            day = 60,
+                            energyBefore = 25,
+                            moodBefore = Mood.GREAT,
+                            read = {
+                                if (dialogDepth > 0) {
+                                    TurnScreen(mainScreen = false, dialog = true)
+                                } else {
+                                    TurnScreen(mainScreen = true, day = 61, energy = 75, mood = Mood.GREAT)
+                                }
+                            },
+                            wait = {},
+                        )
+                    },
+                    warn = { warnings.add(it) },
+                    reopenFrozenGame = { false },
+                    stop = { throw AssertionError("unexpected stop: $it") },
+                )
+
+            assertTrue(recovered, "energy recovery completes cleanly via Rest after closing both dialogs")
+            assertEquals(0, dialogDepth, "both inner partner picker and outer Recreation popup are closed")
+            assertEquals(2, cancels, "Cancel is tapped twice when the outer Recreation popup stays open")
+            assertEquals(2, waits)
+            assertTrue(restTapped, "Rest runs on the Main screen instead of missing and leaving DialogHandler to run Recreation")
+            assertTrue(warnings.isEmpty(), "no unconfirmed-recovery warning when Main screen is restored before Rest")
+        }
+
+        @Test
+        fun `dismissPartnerDialog taps Cancel only once when the first Cancel already returns to the Main screen`() {
+            var dialogDepth = 1
+            var cancels = 0
+            var waits = 0
+
+            val started =
+                dismissPartnerDialog(
+                    clickCancel = {
+                        cancels++
+                        if (dialogDepth > 0) dialogDepth--
+                        true
+                    },
+                    waitAfterCancel = { waits++ },
+                    isOuterRecreationOpen = { dialogDepth > 0 },
+                )
+
+            assertFalse(started)
+            assertEquals(0, dialogDepth)
+            assertEquals(1, cancels, "no second Cancel tap when the outer Recreation popup is not shown")
+            assertEquals(1, waits)
         }
 
         @Test

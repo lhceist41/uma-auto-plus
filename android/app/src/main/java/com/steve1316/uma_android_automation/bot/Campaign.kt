@@ -3320,15 +3320,20 @@ abstract class Campaign(game: Game) : Task(game) {
     }
 
     /**
-     * Backs out of the open Choose Recreation Partner dialog and waits for the screen to settle.
+     * Backs out of the open Choose Recreation Partner dialog and, if the outer Recreation popup
+     * stays open underneath it, cancels that outer popup too so the Main screen is restored.
      *
      * @return Always false, so a caller can return it directly as the "did not start an outing" result.
      */
-    private fun cancelPartnerDialog(): Boolean {
-        ButtonCancel.click(game.imageUtils)
-        game.waitForLoading()
-        return false
-    }
+    private fun cancelPartnerDialog(): Boolean =
+        dismissPartnerDialog(
+            clickCancel = { ButtonCancel.click(game.imageUtils) },
+            waitAfterCancel = {
+                game.waitForLoading()
+                game.wait(game.dialogWaitDelay)
+            },
+            isOuterRecreationOpen = { LabelRecreationUmamusume.check(game.imageUtils, tries = 3) },
+        )
 
     /** Whether the final chain outing may be taken right now - only on the Pure Passion turn (or when the schedule or Pure Passion turn is off). */
     protected fun allowFinalOutingNow(): Boolean = DatingSchedule.allowFinalOuting(enableDatingSchedule, purePassionTurn, date.day)
