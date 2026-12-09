@@ -1191,6 +1191,10 @@ abstract class Campaign(game: Game) : Task(game) {
      * career for the wrong trainee. */
     private var careerScreenObservedThisTask: Boolean = false
 
+    protected fun markCareerScreenObserved() {
+        careerScreenObservedThisTask = true
+    }
+
     /** ~25 ticks is roughly a minute of being stuck. */
     private val maxUnknownScreenBeforeStop: Int = 25
 

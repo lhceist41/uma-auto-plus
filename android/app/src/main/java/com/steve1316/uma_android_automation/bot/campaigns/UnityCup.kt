@@ -264,6 +264,9 @@ class UnityCup(game: Game) : Campaign(game) {
             return false
         }
 
+        // Resuming directly onto a showdown screen bypasses handleMainScreen and
+        // checkMandatoryRacePrepScreen; arm lobby re-entry and game relaunch here.
+        markCareerScreenObserved()
         bHasCheckedDateThisTurn = false
         if ((enableStopBeforeFinals || enableStopAtDate) && !date.bIsFinaleSeason && (hasUnityCupRace || hasUnityCupFinal)) {
             updateDate(isOnMainScreen = false)

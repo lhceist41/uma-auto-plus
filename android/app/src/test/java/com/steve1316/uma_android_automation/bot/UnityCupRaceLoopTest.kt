@@ -260,6 +260,41 @@ class UnityCupRaceLoopTest {
         assertTrue(activeDetect.contains("LabelUnityCupOpponentSelectionLaurel.check(iu, sourceBitmap = bitmap)"))
     }
 
+    @Test
+    fun `entering Unity Cup showdown marks career observed for lobby re-entry and relaunch`() {
+        assertFalse(
+            shouldRelaunchGame(count = 22, threshold = 22, attemptsUsed = 0, maxAttempts = 3, careerObserved = false),
+            "relaunch stays blocked before any career screen is observed",
+        )
+        assertTrue(
+            shouldRelaunchGame(count = 22, threshold = 22, attemptsUsed = 0, maxAttempts = 3, careerObserved = true),
+            "relaunch arms once a career screen is observed",
+        )
+        assertFalse(
+            reopensUnresponsiveGame(GAME_NOT_RESPONDING, careerObserved = false, reopensThisRun = 0),
+            "unresponsive reopen stays blocked before any career screen is observed",
+        )
+        assertTrue(
+            reopensUnresponsiveGame(GAME_NOT_RESPONDING, careerObserved = true, reopensThisRun = 0),
+            "unresponsive reopen arms once a career screen is observed",
+        )
+
+        val helper = campaign.substringAfter("protected fun markCareerScreenObserved() {").substringBefore("\n    }\n")
+        assertTrue(
+            helper.contains("careerScreenObservedThisTask = true"),
+            "Campaign.markCareerScreenObserved must set careerScreenObservedThisTask",
+        )
+
+        val handler = unityCup.substringAfter("private fun handleRaceEventsUnityCup(): Boolean {").substringBefore("while (true) {")
+        val gateReturnIdx = handler.indexOf("return false")
+        val markIdx = handler.indexOf("markCareerScreenObserved()")
+        assertTrue(gateReturnIdx >= 0, "handleRaceEventsUnityCup must keep its screen gate before entering the loop")
+        assertTrue(
+            markIdx > gateReturnIdx,
+            "handleRaceEventsUnityCup must call markCareerScreenObserved() after passing its screen gate and before while (true)",
+        )
+    }
+
     private fun sourceFile(relative: String): File {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         repeat(8) {
