@@ -801,6 +801,24 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                 else -> false
             }
 
+        /**
+         * True when the cold-start probe landed on a pre-career setup screen that the game only
+         * opens when no career is occupying the slot (so a saved `PHASE_CAREER` record from an
+         * earlier pre-start interruption must not be treated as an open career in flight).
+         */
+        internal fun isPreCareerSetupState(state: LaunchScreenState?): Boolean =
+            when (state) {
+                LaunchScreenState.SCENARIO_SELECT,
+                LaunchScreenState.TRAINEE_SELECT_SCREEN,
+                LaunchScreenState.LEGACY_SELECT_SCREEN,
+                LaunchScreenState.SUPPORT_DECK_SCREEN,
+                LaunchScreenState.PRE_RUN_CONFIRMATION,
+                LaunchScreenState.TP_RESTORE_DIALOG,
+                LaunchScreenState.RECOVER_TP_QUANTITY,
+                -> true
+                else -> false
+            }
+
         internal enum class QuickModeDialogOutcome {
             NOT_QUICK_MODE_DIALOG,
             SELECTED_AND_CONFIRMED,

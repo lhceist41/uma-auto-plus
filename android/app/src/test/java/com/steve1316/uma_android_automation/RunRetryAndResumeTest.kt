@@ -352,27 +352,70 @@ class RunRetryAndResumeTest {
             val midCareerTimeout = TaskResult.Error(TaskResultCode.TASK_RESULT_TIMED_OUT, "timed out", careerStarted = true)
             val preStartOrMiscError = TaskResult.Error(TaskResultCode.TASK_RESULT_UNHANDLED_EXCEPTION, "misc failed", careerStarted = false)
             assertTrue(
-                StartModule.haltsQueueForInFlightCareerError(enableRunQueue = true, result = midCareerTimeout, enteredWithCareerInFlight = false),
+                StartModule.haltsQueueForInFlightCareerError(enableRunQueue = true, result = midCareerTimeout, enteredWithCareerInFlight = false, scenario = "URA Finale"),
                 "queued mid-career error must pause instead of advancing to i + 1 on the same open career",
             )
             assertTrue(
-                StartModule.haltsQueueForInFlightCareerError(enableRunQueue = true, result = preStartOrMiscError, enteredWithCareerInFlight = true),
+                StartModule.haltsQueueForInFlightCareerError(enableRunQueue = true, result = preStartOrMiscError, enteredWithCareerInFlight = true, scenario = "Grandmasters"),
                 "queued error while a prior career remained in flight must pause instead of advancing",
             )
             assertFalse(
-                StartModule.haltsQueueForInFlightCareerError(enableRunQueue = true, result = preStartOrMiscError, enteredWithCareerInFlight = false),
-                "queued pre-start or misc error with empty career slot still honors stopOnError = false",
+                StartModule.haltsQueueForInFlightCareerError(enableRunQueue = true, result = preStartOrMiscError, enteredWithCareerInFlight = false, scenario = "URA Finale"),
+                "queued pre-start error with empty career slot still honors stopOnError = false",
             )
+            for (miscScenario in listOf("Daily Races", "Team Trials")) {
+                assertFalse(
+                    StartModule.haltsQueueForInFlightCareerError(enableRunQueue = true, result = preStartOrMiscError, enteredWithCareerInFlight = true, scenario = miscScenario),
+                    "resumed $miscScenario daily task must never pause as an unfinished career",
+                )
+                assertFalse(
+                    StartModule.haltsQueueForInFlightCareerError(enableRunQueue = true, result = midCareerTimeout, enteredWithCareerInFlight = true, scenario = miscScenario),
+                    "$miscScenario never owns the career slot even if a resumed PHASE_CAREER flag was set",
+                )
+            }
             assertFalse(
-                StartModule.haltsQueueForInFlightCareerError(enableRunQueue = false, result = midCareerTimeout, enteredWithCareerInFlight = true),
+                StartModule.haltsQueueForInFlightCareerError(enableRunQueue = false, result = midCareerTimeout, enteredWithCareerInFlight = true, scenario = "URA Finale"),
                 "single-run mode does not emit a queue halt",
             )
             val continueBranch = loop.substringAfter("if (stopOnError) {").substringAfter("} else {").substringBefore("if (unplayable == UnplayableRunStep.SKIP)")
             assertTrue(
-                continueBranch.contains("if (haltsQueueForInFlightCareerError(enableRunQueue, effectiveResult, enteredWithCareerInFlight))"),
-                "stopOnError=false branch must halt queued errors that leave a career in flight",
+                continueBranch.contains("if (haltsQueueForInFlightCareerError(enableRunQueue, effectiveResult, enteredWithCareerInFlight, runScenario))"),
+                "stopOnError=false branch must pass runScenario to haltsQueueForInFlightCareerError",
             )
             assertTrue(continueBranch.contains("ledger.haltEnd = SessionEnd.RUN_HALTED"))
+
+            // Resumed daily tasks and pre-career setup screens must clear resumeReEntersCareer so a
+            // saved PHASE_CAREER record from a daily task or pre-start interruption does not mark
+            // the slot occupied or block pre-career error handling.
+            for (setup in listOf(
+                CareerLaunchNavigator.LaunchScreenState.SCENARIO_SELECT,
+                CareerLaunchNavigator.LaunchScreenState.TRAINEE_SELECT_SCREEN,
+                CareerLaunchNavigator.LaunchScreenState.LEGACY_SELECT_SCREEN,
+                CareerLaunchNavigator.LaunchScreenState.SUPPORT_DECK_SCREEN,
+                CareerLaunchNavigator.LaunchScreenState.PRE_RUN_CONFIRMATION,
+                CareerLaunchNavigator.LaunchScreenState.TP_RESTORE_DIALOG,
+                CareerLaunchNavigator.LaunchScreenState.RECOVER_TP_QUANTITY,
+            )) {
+                assertTrue(CareerLaunchNavigator.isPreCareerSetupState(setup), "$setup proves no career is in the slot")
+            }
+            for (nonSetup in listOf(
+                null,
+                CareerLaunchNavigator.LaunchScreenState.HOME_SCREEN,
+                CareerLaunchNavigator.LaunchScreenState.TITLE_SCREEN,
+                CareerLaunchNavigator.LaunchScreenState.UNKNOWN,
+                CareerLaunchNavigator.LaunchScreenState.GAME_LOADING,
+                CareerLaunchNavigator.LaunchScreenState.ACTIVE_TRAINING_MENU,
+            )) {
+                assertFalse(CareerLaunchNavigator.isPreCareerSetupState(nonSetup), "$nonSetup must not clear resumeReEntersCareer")
+            }
+            assertTrue(
+                startModule.contains("if (isMiscMode) resumeReEntersCareer = false"),
+                "resumed daily tasks clear resumeReEntersCareer before entering the loop",
+            )
+            assertTrue(
+                startModule.contains("if (CareerLaunchNavigator.isPreCareerSetupState(coldStartNavigator.lastHomeProbeState)) resumeReEntersCareer = false"),
+                "resuming on a pre-career setup screen clears resumeReEntersCareer",
+            )
 
             // Continue path (stopOnError = false -> LAUNCH_NEXT): previousRunLeftCareer and between-run nav use careerInSlot.
             val launchNext = loop.substringAfter("if (postCareerAction == PostCareerAction.LAUNCH_NEXT) {")
@@ -537,9 +580,9 @@ class RunRetryAndResumeTest {
                     .replace(", )", ")")
                     .replace(" )", ")")
             assertEquals(
-                "coldStartConfirmedCareer = CareerLaunchNavigator.isPositiveCareerSignalState(coldStartNavigator.lastHomeProbeState, coldStartNavigator.lastHomeProbeQuickModeDialog)",
+                "coldStartConfirmedCareer = CareerLaunchNavigator.isPositiveCareerSignalState(coldStartNavigator.lastHomeProbeState, coldStartNavigator.lastHomeProbeQuickModeDialog) if (CareerLaunchNavigator.isPreCareerSetupState(coldStartNavigator.lastHomeProbeState)) resumeReEntersCareer = false",
                 nonHomeCode,
-                "cold-start non-Home branch must assign coldStartConfirmedCareer strictly from isPositiveCareerSignalState",
+                "cold-start non-Home branch must assign coldStartConfirmedCareer strictly from isPositiveCareerSignalState and clear resumeReEntersCareer only on pre-career setup screens",
             )
             assertTrue(
                 startModule.contains("coldStartConfirmedCareer = navResult.careerLaunched || navResult.careerResumed"),

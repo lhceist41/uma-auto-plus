@@ -764,7 +764,11 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
             enableRunQueue: Boolean,
             result: TaskResult,
             enteredWithCareerInFlight: Boolean,
-        ): Boolean = enableRunQueue && runLeftCareerInFlight(result, enteredWithCareerInFlight)
+            scenario: String = "",
+        ): Boolean =
+            enableRunQueue &&
+                runsCareerFinalizeForScenario(scenario) &&
+                runLeftCareerInFlight(result, enteredWithCareerInFlight)
 
         /**
          * True when run [runIndex] entered with a career already in the game's slot, including a
@@ -3411,7 +3415,10 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     )
                 } else if (enableRunQueue && startFromRun <= totalRuns && BotService.isRunning && !queueStopRequested) {
                     val scenarioSetting = SettingsHelper.getStringSetting("general", "scenario")
-                    val isMiscMode = scenarioSetting == "Daily Races" || scenarioSetting == "Team Trials"
+                    val isMiscMode = !runsCareerFinalizeForScenario(scenarioSetting)
+                    // Daily Races and Team Trials never own the career slot, so a resumed
+                    // PHASE_CAREER record for a daily task must not claim a career is in flight.
+                    if (isMiscMode) resumeReEntersCareer = false
                     // Reuse the probe's navigator for the launch - its Game/CV initialisation is
                     // the expensive part, and navigate() resets all session-scoped flags itself.
                     val coldStartNavigator = if (isMiscMode) null else CareerLaunchNavigator(context)
@@ -3463,6 +3470,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                     coldStartNavigator.lastHomeProbeState,
                                     coldStartNavigator.lastHomeProbeQuickModeDialog,
                                 )
+                            if (CareerLaunchNavigator.isPreCareerSetupState(coldStartNavigator.lastHomeProbeState)) resumeReEntersCareer = false
                         }
                     } catch (e: InterruptedException) {
                         // A bot stop while the probe builds its Game: the loop's first stop check exits and the post-loop branch reports it.
@@ -3897,7 +3905,7 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                                 queueHaltCareerInFlight = runLeftCareerInFlight(effectiveResult, enteredWithCareerInFlight)
                                 break
                             } else {
-                                if (haltsQueueForInFlightCareerError(enableRunQueue, effectiveResult, enteredWithCareerInFlight)) {
+                                if (haltsQueueForInFlightCareerError(enableRunQueue, effectiveResult, enteredWithCareerInFlight, runScenario)) {
                                     MessageLog.e(
                                         TAG,
                                         "[QUEUE] Run $i ended with ${effectiveResult.code} while its career is still in progress. Pausing the queue so this career stays intact and no following run consumes another slot.",
