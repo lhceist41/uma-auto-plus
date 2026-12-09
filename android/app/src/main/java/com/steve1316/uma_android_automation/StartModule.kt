@@ -954,13 +954,42 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
         /** Retries a queue may spend per Start: enough to ride out a one-off error, too few to loop on a career that keeps failing. */
         const val RUN_RETRY_BUDGET = 2
 
-        /** Start re-enters the halted run, so a career finished by hand meanwhile is followed by a fresh one under that run. */
-        const val CAREER_NOT_FINISHED_NEXT =
-            "The career is still in progress in the game. Press Start in UMA Auto+ and the bot finishes it; finishing it by hand instead can make the queue play an extra career."
+        /**
+         * Builds the player-facing body for a queue halt log line and Discord alert through the
+         * same [QueueReport] / [queueReportText] pipeline as the saved session report so log,
+         * Discord, and saved report stay identical across every halt kind.
+         */
+        internal fun queueHaltReportBody(
+            ledger: SessionLedger,
+            stopRequested: Boolean,
+            stopByBot: Boolean,
+            serviceRunning: Boolean,
+            queueStateActive: Boolean,
+            now: Long = System.currentTimeMillis(),
+        ): String {
+            val facts =
+                ledger.facts(
+                    stopRequested = stopRequested,
+                    stopByBot = stopByBot,
+                    serviceRunning = serviceRunning,
+                    queueStateActive = queueStateActive,
+                )
+            val report = ledger.report(classifySessionEnd(facts), now)
+            return queueReportText(report.toJson()).body
+        }
 
-        /** Start re-enters the halted run's open career, so neither log nor Discord tells the player to abandon or finish it in-game. */
-        const val CAREER_IN_FLIGHT_NEXT =
-            "The career is kept; press Start in UMA Auto+ to continue it."
+        internal fun formatQueueHaltLogLine(reportBody: String): String = "[QUEUE] $reportBody"
+
+        internal fun formatQueueHaltDiscordAlert(
+            time: String,
+            completedRuns: Int,
+            totalRuns: Int,
+            unrun: Int,
+            reason: String,
+            reportBody: String,
+        ): String =
+            "```diff\n- $time QUEUE HALTED after $completedRuns of ${runsPhrase(totalRuns)} " +
+                "($unrun not started).\n- Reason: $reason\n- $reportBody\n```"
 
         /** Endings that leave the run's career unfinished in the game's slot after an error inside it. */
         private val RETRYABLE_RUN_RESULTS =
@@ -2221,22 +2250,10 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
      * opt-in and best-effort: a failure here must never mask the halt itself, which is already on
      * the log above this call.
      */
-    private fun notifyQueueHalted(completedRuns: Int, totalRuns: Int, unrun: Int, reason: String, careerInFlight: Boolean, finishLost: Boolean) {
+    private fun notifyQueueHalted(completedRuns: Int, totalRuns: Int, unrun: Int, reason: String, reportBody: String) {
         if (!DiscordUtils.enableDiscordNotifications) return
         try {
-            DiscordUtils.queue.add(
-                "```diff\n- ${MessageLog.getSystemTimeString()} QUEUE HALTED after $completedRuns of ${runsPhrase(totalRuns)} " +
-                    "($unrun not started).\n- Reason: $reason\n- " +
-                    (
-                        if (finishLost) {
-                            CAREER_NOT_FINISHED_NEXT
-                        } else if (careerInFlight) {
-                            CAREER_IN_FLIGHT_NEXT
-                        } else {
-                            "No career is in flight; clear whatever screen the game is parked on, then restart to resume."
-                        }
-                    ) + "\n```",
-            )
+            DiscordUtils.queue.add(formatQueueHaltDiscordAlert(MessageLog.getSystemTimeString(), completedRuns, totalRuns, unrun, reason, reportBody))
         } catch (e: Exception) {
             Log.e(TAG, "[ERROR] notifyQueueHalted:: Could not queue the Discord alert: ${e.message}")
         }
@@ -4238,14 +4255,22 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                     // A Stop or the service going away after the pause point wins over the pause.
                     val pausedAfterRun = stoppedAfterCareerRun?.takeIf { !queueStopRequested && BotService.isRunning }
                     if (halt != null) {
-                        // Do NOT clear the persisted queue state: the queue did not finish, and the
-                        // remaining runs are still owed. When a career is still in progress, the
-                        // saved PHASE_CAREER record keeps it so Start continues that career.
+                        // Do NOT clear the persisted queue state: the queue did not finish, and any
+                        // saved record tells Start where to pick up (PHASE_CAREER continues the
+                        // interrupted run; PHASE_LAUNCHING starts the next owed run).
                         // Count from the halted run index, not this session's completions: runs
                         // before startFromRun finished in an earlier session and are still done.
                         val reachedRuns = if (queueHaltRun > 0) queueHaltRun else completedRuns
                         val doneRuns = if (queueHaltFinishLost) completedRuns else reachedRuns
                         val unrun = (totalRuns - reachedRuns).coerceAtLeast(0)
+                        val haltBody =
+                            queueHaltReportBody(
+                                ledger = ledger,
+                                stopRequested = queueStopRequested,
+                                stopByBot = queueStopReason != null,
+                                serviceRunning = BotService.isRunning,
+                                queueStateActive = loadQueueState(context) != null,
+                            )
                         // The JS-facing message is queueHaltDetail (only ever set, and only ever
                         // safe, for a breakpoint) or a plain numeric summary - never $halt, which
                         // can carry raw navigation-exception text and is for MessageLog/Discord
@@ -4260,15 +4285,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         MessageLog.e(TAG, "\n[QUEUE] ========================================")
                         MessageLog.e(TAG, "[QUEUE] Queue HALTED after $doneRuns of ${runsPhrase(totalRuns)} ($unrun not started).")
                         MessageLog.e(TAG, "[QUEUE] Reason: $halt")
-                        if (queueHaltFinishLost) {
-                            MessageLog.e(TAG, "[QUEUE] $CAREER_NOT_FINISHED_NEXT")
-                        } else if (queueHaltCareerInFlight) {
-                            MessageLog.e(TAG, "[QUEUE] $CAREER_IN_FLIGHT_NEXT")
-                        } else {
-                            MessageLog.e(TAG, "[QUEUE] No career is in flight; the game is parked on whatever screen the queue stopped at. Clear that screen, then restart to resume.")
-                        }
+                        MessageLog.e(TAG, formatQueueHaltLogLine(haltBody))
                         MessageLog.e(TAG, "[QUEUE] ========================================\n")
-                        notifyQueueHalted(doneRuns, totalRuns, unrun, halt, queueHaltCareerInFlight, queueHaltFinishLost)
+                        notifyQueueHalted(doneRuns, totalRuns, unrun, halt, haltBody)
                     } else if (pausedAfterRun != null) {
                         // Paused at the player's request after a finished career. Keep the resume
                         // record saved at the launch point: Start continues with the next run.

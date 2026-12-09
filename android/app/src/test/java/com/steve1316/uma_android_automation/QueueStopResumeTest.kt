@@ -239,27 +239,202 @@ class QueueStopResumeTest {
     }
 
     @Nested
-    @DisplayName("an unfinished Finish's halt")
-    inner class CareerNotFinishedWords {
+    @DisplayName("queue halt log and Discord text match the saved report")
+    inner class QueueHaltReportBodyWords {
+        private fun newLedger(
+            haltEnd: SessionEnd,
+            haltRun: Int,
+            totalRuns: Int = 3,
+            completedRuns: Int = 1,
+            reasonKey: String = "",
+            haltCareerInFlight: Boolean = true,
+            breakpointDetail: String? = null,
+        ): SessionLedger =
+            SessionLedger("s-halt", 1_700_000_000_000L, "1.10.0", 42).apply {
+                queueEnabled = true
+                this.totalRuns = totalRuns
+                startFromRun = 1
+                this.completedRuns = completedRuns
+                this.haltEnd = haltEnd
+                this.haltRun = haltRun
+                this.reasonKey = reasonKey
+                this.haltCareerInFlight = haltCareerInFlight
+                this.breakpointDetail = breakpointDetail
+            }
+
+        private fun assertMatchesSavedReport(
+            ledger: SessionLedger,
+            queueStateActive: Boolean = true,
+            expectedSubstrings: List<String>,
+            forbiddenSubstrings: List<String> = emptyList(),
+        ) {
+            val now = 1_700_000_005_000L
+            val savedFacts = ledger.facts(stopRequested = false, stopByBot = false, serviceRunning = true, queueStateActive = queueStateActive)
+            val savedBody = queueReportText(ledger.report(classifySessionEnd(savedFacts), now).toJson()).body
+            val haltBody =
+                StartModule.queueHaltReportBody(
+                    ledger = ledger,
+                    stopRequested = false,
+                    stopByBot = false,
+                    serviceRunning = true,
+                    queueStateActive = queueStateActive,
+                    now = now,
+                )
+            assertEquals(savedBody, haltBody, "halt body must equal the saved report body")
+
+            val logLine = StartModule.formatQueueHaltLogLine(haltBody)
+            assertEquals("[QUEUE] $savedBody", logLine, "log line must print the saved report body")
+
+            val unrun = (ledger.totalRuns - ledger.haltRun).coerceAtLeast(0)
+            val discord = StartModule.formatQueueHaltDiscordAlert("12:00:00", ledger.completedRuns, ledger.totalRuns, unrun, "raw reason", haltBody)
+            assertTrue(discord.contains("\n- $savedBody\n```"), "Discord alert must print the saved report body, got: $discord")
+
+            for (needle in expectedSubstrings) {
+                assertTrue(savedBody.contains(needle), "expected '$needle' in '$savedBody'")
+            }
+            for (needle in forbiddenSubstrings) {
+                assertFalse(savedBody.contains(needle), "did not expect '$needle' in '$savedBody'")
+            }
+        }
+
         @Test
-        fun `tells the player to press Start, not to handle the career by hand`() {
-            assertTrue(StartModule.CAREER_NOT_FINISHED_NEXT.contains("Press Start in UMA Auto+ and the bot finishes it"))
-            assertFalse(StartModule.CAREER_NOT_FINISHED_NEXT.contains("in-game"))
-            assertTrue(StartModule.CAREER_IN_FLIGHT_NEXT.contains("The career is kept"))
-            assertTrue(StartModule.CAREER_IN_FLIGHT_NEXT.contains("press Start in UMA Auto+ to continue it"))
-            assertFalse(StartModule.CAREER_IN_FLIGHT_NEXT.contains("in-game"))
-            assertFalse(StartModule.CAREER_IN_FLIGHT_NEXT.contains("abandon"))
+        fun `BREAKPOINT halt prints the saved report body with in-game finish instructions`() {
+            assertMatchesSavedReport(
+                newLedger(
+                    haltEnd = SessionEnd.BREAKPOINT,
+                    haltRun = 1,
+                    completedRuns = 0,
+                    breakpointDetail = "Mandatory race detected. Stopping bot...",
+                ),
+                expectedSubstrings = listOf("Mandatory race detected. Stopping bot...", "Finish that screen in the game"),
+                forbiddenSubstrings = listOf("The career is kept"),
+            )
+        }
 
+        @Test
+        fun `GAME_UNRECOVERABLE halt prints the saved report body with close-game guidance`() {
+            assertMatchesSavedReport(
+                newLedger(
+                    haltEnd = SessionEnd.GAME_UNRECOVERABLE,
+                    haltRun = 2,
+                    reasonKey = "GAME_UNRECOVERABLE",
+                ),
+                expectedSubstrings = listOf("Close the game fully", "press Start in UMA Auto+"),
+                forbiddenSubstrings = listOf("The career is kept"),
+            )
+        }
+
+        @Test
+        fun `RUN_HALTED with CAREER_RUN_ERROR prints the saved report body without in-game abandon wording`() {
+            assertMatchesSavedReport(
+                newLedger(
+                    haltEnd = SessionEnd.RUN_HALTED,
+                    haltRun = 2,
+                    reasonKey = "CAREER_RUN_ERROR",
+                ),
+                expectedSubstrings = listOf("The career is kept, and Start continues it.", "Press Start in UMA Auto+"),
+                forbiddenSubstrings = listOf("in-game", "abandon"),
+            )
+        }
+
+        @Test
+        fun `RUN_HALTED with an accessibility key prints the saved report body with repair steps`() {
+            assertMatchesSavedReport(
+                newLedger(
+                    haltEnd = SessionEnd.RUN_HALTED,
+                    haltRun = 2,
+                    reasonKey = "A11Y_INPUT_DEAD",
+                ),
+                expectedSubstrings = listOf("Restart MuMu or the device", "press Start in UMA Auto+"),
+                forbiddenSubstrings = listOf("The career is kept"),
+            )
+            assertMatchesSavedReport(
+                newLedger(
+                    haltEnd = SessionEnd.RUN_HALTED,
+                    haltRun = 2,
+                    reasonKey = "A11Y_GRANT_MISSING",
+                ),
+                expectedSubstrings = listOf("Settings > Accessibility", "press Start in UMA Auto+"),
+                forbiddenSubstrings = listOf("The career is kept"),
+            )
+        }
+
+        @Test
+        fun `NAVIGATION_FAILED_BETWEEN_RUNS with UNSPENT_SKILL_POINTS prints the saved report body`() {
+            assertMatchesSavedReport(
+                newLedger(
+                    haltEnd = SessionEnd.NAVIGATION_FAILED_BETWEEN_RUNS,
+                    haltRun = 1,
+                    reasonKey = "UNSPENT_SKILL_POINTS",
+                ),
+                expectedSubstrings = listOf("Spend the points (or press Finish yourself)", "press Start in UMA Auto+"),
+                forbiddenSubstrings = listOf("The career is kept"),
+            )
+        }
+
+        @Test
+        fun `NEXT_SNAPSHOT_MISSING prints the saved report body even when careerInFlight was flagged`() {
+            assertMatchesSavedReport(
+                newLedger(
+                    haltEnd = SessionEnd.NEXT_SNAPSHOT_MISSING,
+                    haltRun = 0,
+                    completedRuns = 0,
+                    haltCareerInFlight = true,
+                ),
+                queueStateActive = false,
+                expectedSubstrings = listOf("saved setup for the next trainee in the rotation was missing", "Start prepares the rotation's trainee setups before launching."),
+                forbiddenSubstrings = listOf("The career is kept"),
+            )
+            assertMatchesSavedReport(
+                newLedger(
+                    haltEnd = SessionEnd.NEXT_SNAPSHOT_MISSING,
+                    haltRun = 1,
+                    completedRuns = 1,
+                    haltCareerInFlight = true,
+                ),
+                queueStateActive = true,
+                expectedSubstrings = listOf("saved setup for the next trainee in the rotation was missing", "Start prepares the rotation's trainee setups before launching."),
+                forbiddenSubstrings = listOf("The career is kept"),
+            )
+        }
+
+        @Test
+        fun `RUN_HALTED with CAREER_NOT_FINISHED and WAIT_INTERRUPTED print their saved report bodies`() {
+            assertMatchesSavedReport(
+                newLedger(
+                    haltEnd = SessionEnd.RUN_HALTED,
+                    haltRun = 1,
+                    completedRuns = 0,
+                    reasonKey = "CAREER_NOT_FINISHED",
+                ),
+                expectedSubstrings = listOf("The career is kept, and Start finishes it."),
+                forbiddenSubstrings = listOf("in-game"),
+            )
+            assertMatchesSavedReport(
+                newLedger(
+                    haltEnd = SessionEnd.WAIT_INTERRUPTED,
+                    haltRun = 1,
+                    completedRuns = 1,
+                    haltCareerInFlight = true,
+                ),
+                expectedSubstrings = listOf("Leave the screen on while the bot runs"),
+                forbiddenSubstrings = listOf("The career is kept"),
+            )
+        }
+
+        @Test
+        fun `StartModule wires both the halt log and Discord alert to queueHaltReportBody`() {
             val notify = body(start, "private fun notifyQueueHalted(")
-            assertTrue(notify.indexOf("CAREER_NOT_FINISHED_NEXT") in 0 until notify.indexOf("CAREER_IN_FLIGHT_NEXT"), "a lost Finish is decided before careerInFlight")
-            assertFalse(notify.contains("handled in-game"), "Discord alert must not tell the player to handle the kept career in-game")
-            assertTrue(start.contains("notifyQueueHalted(doneRuns, totalRuns, unrun, halt, queueHaltCareerInFlight, queueHaltFinishLost)"))
+            assertTrue(notify.contains("formatQueueHaltDiscordAlert("), "Discord alert must format the shared report body")
+            assertFalse(notify.contains("careerInFlight") || notify.contains("finishLost"), "Discord alert must not branch on finishLost or careerInFlight")
 
-            val haltBlock = start.substringAfter("if (queueHaltFinishLost) {").substringBefore("notifyQueueHalted(doneRuns")
-            val finishLostLog = haltBlock.indexOf("MessageLog.e(TAG, \"[QUEUE] \$CAREER_NOT_FINISHED_NEXT\")")
-            val inFlightLog = haltBlock.indexOf("MessageLog.e(TAG, \"[QUEUE] \$CAREER_IN_FLIGHT_NEXT\")")
-            assertTrue(finishLostLog in 0 until inFlightLog, "lost Finish log precedes in-flight career log")
-            assertFalse(haltBlock.contains("abandoned in-game"), "queue halt log must not tell the player to abandon the kept career in-game")
+            val haltBlock = start.substringAfter("if (halt != null) {").substringBefore("} else if (pausedAfterRun != null) {")
+            assertTrue(haltBlock.contains("val haltBody ="), "halt block must build haltBody once from the session ledger")
+            assertTrue(haltBlock.contains("queueHaltReportBody("), "halt block must derive haltBody through queueHaltReportBody")
+            assertTrue(haltBlock.contains("MessageLog.e(TAG, formatQueueHaltLogLine(haltBody))"), "halt log must print haltBody")
+            assertTrue(haltBlock.contains("notifyQueueHalted(doneRuns, totalRuns, unrun, halt, haltBody)"), "Discord alert must receive the same haltBody")
+            assertFalse(haltBlock.contains("if (queueHaltFinishLost) {"), "halt log must not carry a separate three-way text branch")
+            assertFalse(haltBlock.contains("abandoned in-game") || haltBlock.contains("handled in-game"))
         }
     }
 
