@@ -359,6 +359,23 @@ describe("Preferred Race Distances", () => {
     })
 })
 
+describe("Stop Queue on Error", () => {
+    const page = fs.readFileSync(path.join(PAGES_DIR, "RunQueueSettings", "index.tsx"), "utf8")
+    const entry = searchConfig.find((item) => item.id === "run-queue-stop-on-error")!
+    const block = page.match(/searchId="run-queue-stop-on-error"[\s\S]*?\/>/)?.[0] ?? ""
+    const descriptionProp = block.match(/description="([^"]+)"/)?.[1] ?? ""
+
+    it("states that an unfinished career pauses the queue even when Stop Queue on Error is off", () => {
+        expect(descriptionProp.length).toBeGreaterThan(0)
+        expect(entry.description).toBe(descriptionProp)
+        for (const text of [descriptionProp, entry.description]) {
+            expect(text).toMatch(/ends with its career still unfinished/i)
+            expect(text).toMatch(/before starting a career/i)
+            expect(text).not.toMatch(/moves on to the next run after an error or timeout/i)
+        }
+    })
+})
+
 describe("search result section names", () => {
     const header = fs.readFileSync(path.join(__dirname, "..", "..", "components", "PageHeader", "index.tsx"), "utf8")
     const start = header.indexOf("const pageNameMapping")

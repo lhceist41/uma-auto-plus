@@ -217,9 +217,10 @@ abstract class Task(game: Game) : DialogHandler(game) {
     /**
      * Run the task's main loop until completion, manual stop, or per-run timeout.
      *
-     * The timeout exists as a safety net for queue runs - we never want a single career to
-     * stall forever and prevent later runs in the queue from starting. Default is 180 minutes
-     * (3 hours), configurable per run via the `runQueue.maxRuntimePerRunMinutes` setting.
+     * The timeout exists as a safety net for queue runs so a stalled career ends cleanly
+     * instead of running forever (the queue then retries the slot or pauses with the
+     * unfinished career intact rather than starting another slot over it). Default is 180
+     * minutes (3 hours), configurable per run via the `runQueue.maxRuntimePerRunMinutes` setting.
      *
      * @param maxRuntimeMinutes Per-run safety timeout in minutes. Default 180.
      * @return The final [TaskResult] of the task's execution.

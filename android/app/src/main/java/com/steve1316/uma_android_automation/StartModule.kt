@@ -4003,12 +4003,12 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                             break
                         }
 
-                        // Phase LAUNCHING only after a finished career: run i is done and the launch
+                        // Phase LAUNCHING only after a finished run: run i is done and the launch
                         // of run i+1 is starting, so a kill from here resumes at run i+1 and (under
-                        // rotation) i+1's snapshot is the correct one. A run that ended without
-                        // finishing its career (skipped, or errored with Stop Queue on Error off)
-                        // leaves that career in the slot: the saved phase stays CAREER for run i, so
-                        // a kill resumes by re-entering it under run i's own snapshot.
+                        // rotation) i+1's snapshot is the correct one. An errored run that never
+                        // opened a career (or a failed daily task) keeps phase CAREER until the
+                        // next run starts; an error with a career still open already paused the
+                        // queue above.
                         val runFinished = effectiveResult.code == TaskResultCode.TASK_RESULT_COMPLETE
                         var careerFinished = completedCareerForScenario(effectiveResult.code, runScenario)
                         if (runFinished) {
@@ -4023,8 +4023,9 @@ class StartModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                         // The player's stop after this career: run i finished and the resume record
                         // above already points Start at run i+1, so finish the career-end steps (as
                         // the last run does) and leave the loop without launching. Only after a
-                        // finished run: an unfinished one plays on under the usual rules, and the
-                        // request waits for the next finished run.
+                        // finished run: an error with a career in flight already paused the queue
+                        // above, and a pre-start or daily error leaves the request waiting for the
+                        // next finished run.
                         if (runFinished && stopAfterCareerRequested) {
                             if (careerFinished) {
                                 MessageLog.i(TAG, "[QUEUE] Stop after this career: run $i finished. Finishing its career-end flow, then pausing the queue.")

@@ -188,7 +188,7 @@ const RunQueueSettings = () => {
                                     checked={runQueueSettings.stopOnError}
                                     onCheckedChange={(checked) => updateSetting("stopOnError", checked)}
                                     label="Stop Queue on Error"
-                                    description="When enabled, the queue stops if any run ends in an error or timeout. When disabled (recommended), the queue moves on to the next run after an error or timeout. Either way, the queue stops if a run reaches a breakpoint, needs you to finish a screen by hand, cannot get back to career start, or cannot recover the game."
+                                    description="When enabled, the queue stops if any run ends in an error or timeout. When disabled (recommended), the queue moves on to the next run if a run fails before starting a career (or during a daily task). Either way, the queue stops if a run reaches a breakpoint, needs you to finish a screen by hand, ends with its career still unfinished, cannot get back to career start, or cannot recover the game."
                                     className="mt-4"
                                 />
 
