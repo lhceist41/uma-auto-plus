@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UMA Auto+: free training bot for Umamusume: Pretty Derby on Android</title>
+<meta name="description" content="UMA Auto+ is a free Android bot that plays whole Umamusume: Pretty Derby careers for you, from URA Finale to Grandmasters. No ads, no account. Press Start. Walk away.">
+<link rel="canonical" href="https://lhceist41.github.io/uma-auto-plus/">
+<meta name="theme-color" content="#0D1218">
+<meta name="color-scheme" content="dark">
+<!-- Google Search Console: paste the site verification tag here, for example
+<meta name="google-site-verification" content="TOKEN">
+-->
+<!-- Bing Webmaster Tools: paste the site verification tag here, for example
+<meta name="msvalidate.01" content="TOKEN">
+-->
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="UMA Auto+">
+<meta property="og:title" content="UMA Auto+: free training bot for Umamusume: Pretty Derby">
+<meta property="og:description" content="Plays whole careers in URA Finale, Unity Cup, Trackblazer, Grand Concert and Grandmasters, and queues them back to back. Free, no ads, no account. Press Start. Walk away.">
+<meta property="og:url" content="https://lhceist41.github.io/uma-auto-plus/">
+<meta property="og:image" content="https://lhceist41.github.io/uma-auto-plus/assets/img/og-1280x640.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The UMA Auto+ logo, the line Press Start. Walk away. and the scenario names from URA Finale to Grandmasters over a racecourse at night.">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="UMA Auto+: free training bot for Umamusume: Pretty Derby">
+<meta name="twitter:description" content="Plays whole careers in every scenario and queues them back to back. Free, no ads, no account. Press Start. Walk away.">
+<meta name="twitter:image" content="https://lhceist41.github.io/uma-auto-plus/assets/img/og-1280x640.png">
+<meta name="twitter:image:alt" content="The UMA Auto+ logo, the line Press Start. Walk away. and the scenario names from URA Finale to Grandmasters over a racecourse at night.">
+
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+
+<link rel="preload" href="assets/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://lhceist41.github.io/uma-auto-plus/#website",
+      "url": "https://lhceist41.github.io/uma-auto-plus/",
+      "name": "UMA Auto+",
+      "inLanguage": "en"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://lhceist41.github.io/uma-auto-plus/#app",
+      "name": "UMA Auto+",
+      "description": "A free, open-source Android app that plays whole Umamusume: Pretty Derby careers in URA Finale, Unity Cup, Trackblazer, Grand Concert and Grandmasters, and can queue several in a row.",
+      "url": "https://lhceist41.github.io/uma-auto-plus/",
+      "applicationCategory": "GameApplication",
+      "operatingSystem": "Android 7.0 or newer",
+      "downloadUrl": "https://github.com/lhceist41/uma-auto-plus/releases/latest",
+      "image": "https://lhceist41.github.io/uma-auto-plus/assets/img/og-1280x640.png",
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "sameAs": ["https://github.com/lhceist41/uma-auto-plus"],
+      "isBasedOn": "https://github.com/steve1316/uma-android-automation"
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://lhceist41.github.io/uma-auto-plus/#source",
+      "name": "UMA Auto+ source code",
+      "codeRepository": "https://github.com/lhceist41/uma-auto-plus",
+      "programmingLanguage": ["Kotlin", "TypeScript"],
+      "runtimePlatform": "Android",
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "targetProduct": { "@id": "https://lhceist41.github.io/uma-auto-plus/#app" }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://lhceist41.github.io/uma-auto-plus/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Is UMA Auto+ really free?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. UMA Auto+ is free: no ads, no account, no key and no paid version."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What do I get for free?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Everything: whole careers in all five scenarios, queues of 2 to 20 careers, 590 ready-made builds, trainee rotation and the overnight recovery. There is no paid version, no ads and no account."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How long does a career take?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "One career takes roughly 40 minutes in URA Finale, 50 in Unity Cup, 70 in Trackblazer, an hour in Grand Concert and 45 in Grandmasters."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I see what UMA Auto+ does?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. All of the UMA Auto+ code is public on GitHub. It is built on steve1316's uma-android-automation."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which emulator should I use for UMA Auto+?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "UMA Auto+ is tested on MuMu Player 12 and BlueStacks 5, with the x86_64 download. Set the emulator to portrait, 1080 x 1920 at 240 DPI. On MuMu, do the one-time repair step from the setup guide, so the bot can switch itself back on if MuMu turns it off mid-run."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I use UMA Auto+ on a phone?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. UMA Auto+ runs on Android 7 or newer phones. The screen should be 1080 pixels wide. If yours is not, the setup guide shows how to switch, for example to FHD+."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I get banned for using UMA Auto+?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes, it can happen. The Terms of Use of Umamusume: Pretty Derby (Article 11) forbid \"external tools and bots\", and the publisher can take items or suspend or delete accounts for it. It has also warned players about bots. Using UMA Auto+ breaks those terms. No bot can promise you won't be caught. Use it at your own risk."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Will UMA Auto+ touch my deck or my Carats?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "When UMA Auto+ starts a career it presses the game's own Auto-Fill, which can swap out support cards you placed yourself. You can turn that off. Anything that spends items, Carats or extra TP stays off until you turn it on."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What if the bot gets stuck?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The UMA Auto+ troubleshooting guide covers the common stops and how to report a bug. For questions and career results, join the UMA Auto+ Discord."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap top__in">
+    <a class="brand" href="./" aria-label="UMA Auto+ home">
+      <img src="assets/img/mark-96.png" width="36" height="36" alt="">
+      <span class="brand__word">UMA Auto<b>+</b></span>
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#features">What you get</a>
+      <a href="#scenarios">Scenarios</a>
+      <a href="#how">How it works</a>
+      <a href="#requirements">Requirements</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="top__gh" href="https://github.com/lhceist41/uma-auto-plus">GitHub</a>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero__sky" aria-hidden="true">
+    <svg class="hero__lights" viewBox="0 0 120 60" width="120" height="60">
+      <g fill="#F2F2EE">
+        <circle cx="20" cy="20" r="3"/><circle cx="34" cy="20" r="3"/><circle cx="48" cy="20" r="3"/><circle cx="62" cy="20" r="3"/>
+        <circle cx="20" cy="34" r="3"/><circle cx="34" cy="34" r="3"/><circle cx="48" cy="34" r="3"/><circle cx="62" cy="34" r="3"/>
+      </g>
+    </svg>
+  </div>
+  <svg class="hero__track" viewBox="0 0 1600 420" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="turf" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#5ED39A" stop-opacity="0"/>
+        <stop offset=".45" stop-color="#5ED39A" stop-opacity=".16"/>
+        <stop offset="1" stop-color="#5ED39A" stop-opacity=".05"/>
+      </linearGradient>
+    </defs>
+    <path d="M-40 420 C 420 300, 900 210, 1640 150 L 1640 420 Z" fill="url(#turf)"/>
+    <path class="rail" d="M-40 360 C 420 250, 900 170, 1640 118" fill="none" stroke="#F2F2EE" stroke-opacity=".55" stroke-width="2"/>
+    <path class="posts" d="M-40 376 C 420 266, 900 186, 1640 134" fill="none" stroke="#F2F2EE" stroke-opacity=".16" stroke-width="14" stroke-dasharray="2 46"/>
+  </svg>
+
+  <div class="wrap hero__grid">
+    <div class="hero__copy">
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Free <span aria-hidden="true">·</span> No ads <span aria-hidden="true">·</span> No account</p>
+      <h1 id="hero-title">
+        <span class="hero__display">Press Start.<br><em>Walk away.</em></span>
+        <span class="hero__sub">UMA Auto+: the hands-off career bot for Umamusume: Pretty Derby</span>
+      </h1>
+      <p class="lead">UMA Auto+ plays whole careers for you, from the first training turn to the final race, in URA Finale, Unity Cup, Trackblazer, Grand Concert and Grandmasters. Queue several and it starts the next one by itself.</p>
+      <div class="cta">
+        <a class="btn btn--go" href="https://github.com/lhceist41/uma-auto-plus/releases/latest">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Download the latest release
+        </a>
+        <a class="btn btn--ghost" href="https://github.com/lhceist41/uma-auto-plus">View on GitHub</a>
+      </div>
+      <p class="fine">Works on MuMu, BlueStacks or an Android phone. Read the <a href="#faq-risk">ban question</a> before you start.</p>
+    </div>
+
+    <figure class="phone-stage">
+      <div class="phone">
+        <video class="phone__screen" data-loop muted loop playsinline preload="none" width="432" height="768" poster="assets/img/career-poster.webp" aria-label="A Unity Cup career played by the bot, sped up, from the first turns to the game's own result screen.">
+          <source data-src="assets/video/career-loop.webm" type="video/webm">
+          <source data-src="assets/video/career-loop.mp4" type="video/mp4">
+        </video>
+        <button class="phone__toggle" type="button" data-loop-toggle aria-pressed="false" hidden>
+          <span class="sr">Play the career loop</span>
+          <svg class="i-play" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>
+          <svg class="i-pause" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>
+        </button>
+      </div>
+      <figcaption><span class="cap-tag">Real capture</span> One Unity Cup career played by the bot, sped up, ending on the game's own result screen.</figcaption>
+    </figure>
+  </div>
+
+  <div class="wrap">
+    <ul class="racecard" aria-label="Supported scenarios">
+      <li><span>01</span>URA Finale</li>
+      <li><span>02</span>Unity Cup</li>
+      <li><span>03</span>Trackblazer</li>
+      <li><span>04</span>Grand Concert</li>
+      <li><span>05</span>Grandmasters</li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec sec--panel" id="features" aria-labelledby="features-title">
+  <div class="wrap">
+    <header class="sec__head">
+      <p class="kicker">What you get</p>
+      <h2 id="features-title">You press Start. It does the rest.</h2>
+      <p class="sec__lead">Everything a career asks of you, the bot does, in all five scenarios. Then it starts the next one.</p>
+    </header>
+    <div class="gets">
+      <div class="gets__col">
+        <h3>In every career</h3>
+        <ul>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Picks the training each turn, and rests when every option is too risky</span></li>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Answers every training event</span></li>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Enters the goal races and the extra races that fit the build</span></li>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Buys skills from a skill plan as points come in</span></li>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Handles each scenario: Unity Cup opponents, the Trackblazer shop and items, Grand Concert lessons, Grandmasters Wisdom and special races</span></li>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Plays on to the final race and the result screen</span></li>
+        </ul>
+      </div>
+      <div class="gets__col">
+        <h3>Around it</h3>
+        <ul>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Starts the next career itself: trainee, deck, borrowed card, Start Career</span></li>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Queues 2 to 20 careers back to back</span></li>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>590 ready-made builds: every trainee card, every scenario</span></li>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Rotates trainees through one queue, each with her own build</span></li>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Restarts a frozen game, rides out the daily reset and lost connections</span></li>
+          <li><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Does your dailies too if you want them: Daily Races, Team Trials, Missions, Presents and more</span></li>
+        </ul>
+      </div>
+    </div>
+    <div class="freeband">
+      <p class="freeband__word">Free</p>
+      <div>
+        <p>No ads, no account, no key, no paid version. The code is open on GitHub.</p>
+        <p class="freeband__note">No Carats are spent unless you turn on TP restore or allow Alarm Clock purchases, and every finished career is logged with its estimated rank and sparks.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="decides" aria-labelledby="decides-title">
+  <div class="wrap">
+    <header class="sec__head">
+      <p class="kicker">How it decides</p>
+      <h2 id="decides-title">It decides. It does not follow a script.</h2>
+      <p class="sec__lead">Goal races and the game's must-dos come first. Everything else it works out fresh every turn, from what is on the screen.</p>
+    </header>
+    <ul class="feats">
+      <li><h3>Training</h3><p>Reads all five trainings every turn: stat gains toward the build's targets, failure risk, rainbows, support bonds close to max, skill hints and stat caps.</p></li>
+      <li><h3>Rest and recovery</h3><p>Watches energy, mood and injuries. It rests when every training is too risky, and fixes a bad mood before it costs training gains.</p></li>
+      <li><h3>Races</h3><p>Checks each race's grade, fans, surface and distance against the trainee's aptitudes and her race prediction, and skips races that do not fit.</p></li>
+      <li><h3>Skills</h3><p>Keeps to the trainee's aptitudes and ranks skills by value. At the end of the career it buys the best set for the points it has, never a skill and its own upgrade.</p></li>
+      <li><h3>Events</h3><p>Weighs every option's rewards against the moment: energy counts more when energy is low, mood counts more when mood is low.</p></li>
+      <li><h3>Scenarios</h3><p>Scores Unity Cup opponents, plans Trackblazer items and holds red Wisdom for a special race up to four turns away in Grandmasters.</p></li>
+    </ul>
+    <figure class="turn">
+      <figcaption>Example turn: Classic Year, early September, every training at 0% risk</figcaption>
+      <table>
+        <tbody>
+          <tr class="is-pick"><th scope="row">Speed</th><td>+58 Speed, +10 Power, rainbow</td><td>Trained</td></tr>
+          <tr><th scope="row">Wit</th><td>+53 Wit, +42 Speed</td><td></td></tr>
+          <tr><th scope="row">Guts</th><td>+27 Speed, +15 Guts, +3 Power</td><td></td></tr>
+          <tr><th scope="row">Power</th><td>+18 Power, +7 Stamina, nudged up because Power was low</td><td></td></tr>
+          <tr><th scope="row">Stamina</th><td>+12 Stamina, +8 Guts</td><td></td></tr>
+        </tbody>
+      </table>
+      <p>It scored all five and trained Speed. Its goal race was two turns away and no extra race was due, so it did not race.</p>
+    </figure>
+    <p class="fine">The decision engine is steve1316's. UMA Auto+ adds its own skill plan, race prediction reading and scenario play on top.</p>
+  </div>
+</section>
+
+<section class="sec" id="scenarios" aria-labelledby="scenarios-title">
+  <div class="wrap">
+    <header class="sec__head">
+      <p class="kicker">The field</p>
+      <h2 id="scenarios-title">Every scenario, start to finish</h2>
+      <p class="sec__lead">Every scenario gets its own logic, and every trainee preset comes with a build for every scenario.</p>
+    </header>
+    <ol class="scen">
+      <li class="scen__card">
+        <img src="assets/img/scenario-ura.webp" width="432" height="768" loading="lazy" decoding="async" alt="URA Finale training screen in the game, with the Rest, Training, Skills and Races buttons.">
+        <div class="scen__body">
+          <span class="cloth" aria-hidden="true">1</span>
+          <h3>URA Finale</h3>
+          <p>The classic career: training, events, goal races and the finals.</p>
+        </div>
+      </li>
+      <li class="scen__card">
+        <img src="assets/img/scenario-uc.webp" width="432" height="768" loading="lazy" decoding="async" alt="Unity Cup career screen in the game, with team rank and training options.">
+        <div class="scen__body">
+          <span class="cloth" aria-hidden="true">2</span>
+          <h3>Unity Cup</h3>
+          <p>Team training and the Unity Cup races. It picks its own opponents.</p>
+        </div>
+      </li>
+      <li class="scen__card">
+        <img src="assets/img/scenario-tb.webp" width="432" height="768" loading="lazy" decoding="async" alt="Trackblazer shop screen in the game, listing training items to buy.">
+        <div class="scen__body">
+          <span class="cloth" aria-hidden="true">3</span>
+          <h3>Trackblazer</h3>
+          <p>The shop, the items and the long race calendar, turn by turn.</p>
+        </div>
+      </li>
+      <li class="scen__card">
+        <img src="assets/img/scenario-gc.webp" width="432" height="768" loading="lazy" decoding="async" alt="Grand Concert lessons screen in the game, with performance points and lessons to learn.">
+        <div class="scen__body">
+          <span class="cloth" aria-hidden="true">4</span>
+          <h3>Grand Concert</h3>
+          <p>Lessons, the lesson shop and all five concerts, end to end.</p>
+        </div>
+      </li>
+      <li class="scen__card scen__card--wide">
+        <img src="assets/img/scenario-gm.webp" width="432" height="768" loading="lazy" decoding="async" alt="Grandmasters race result in the game: 1st place on Tokyo Turf 2000m, with the class pyramid and the fans earned.">
+        <div class="scen__body">
+          <span class="cloth" aria-hidden="true">5</span>
+          <h3>Grandmasters</h3>
+          <p>Training, the special races after Late December, Wisdom from the Tree and the Grandmasters finale.</p>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="sec" id="how" aria-labelledby="how-title">
+  <div class="wrap how">
+    <div class="how__copy">
+      <header class="sec__head">
+        <p class="kicker">How it works</p>
+        <h2 id="how-title">Four steps to the starting gate</h2>
+      </header>
+      <ol class="steps">
+        <li>
+          <span class="cloth cloth--lg" aria-hidden="true">1</span>
+          <div>
+            <h3>Install the app</h3>
+            <p>Grab it from the latest release. Most phones take the <code>arm64-v8a</code> file, MuMu and other PC emulators take <code>x86_64</code>.</p>
+          </div>
+        </li>
+        <li>
+          <span class="cloth cloth--lg" aria-hidden="true">2</span>
+          <div>
+            <h3>Set up MuMu or a phone</h3>
+            <p>Portrait, 1080 pixels wide (1080 x 1920 at 240 DPI on MuMu), and the game's graphics on Standard.</p>
+          </div>
+        </li>
+        <li>
+          <span class="cloth cloth--lg" aria-hidden="true">3</span>
+          <div>
+            <h3>Pick a preset</h3>
+            <p>Tap the trainee card in the app, choose a trainee and the scenario you want.</p>
+          </div>
+        </li>
+        <li>
+          <span class="cloth cloth--lg" aria-hidden="true">4</span>
+          <div>
+            <h3>Press Start</h3>
+            <p>Allow the permissions once, open the game's Home screen and tap the bot's floating button. It starts the career itself.</p>
+          </div>
+        </li>
+      </ol>
+      <p class="fine">Stuck on a step? The <a href="https://github.com/lhceist41/uma-auto-plus#instructions">full setup guide</a> walks through every setting.</p>
+    </div>
+    <figure class="phone-stage phone-stage--sm">
+      <div class="phone">
+        <img class="phone__screen" src="assets/img/app-presets.webp" width="432" height="768" loading="lazy" decoding="async" alt="The UMA Auto+ trainee picker: a list of trainees, each with URA, UC, TB and GC scenario badges.">
+      </div>
+      <figcaption>The trainee picker in UMA Auto+.</figcaption>
+    </figure>
+  </div>
+  <div class="wrap wrap--flow">
+    <figure class="flow">
+      <h3 class="flow__title">After you press Start</h3>
+      <div class="flow__scroll" tabindex="0" role="region" aria-label="Career diagram, scrolls sideways on small screens">
+        <img src="assets/img/career-loop.svg" width="1125" height="565" loading="lazy" decoding="async" alt="Diagram of a career. The bot launches a career, then reads the game screen over and over. Pop-ups come first, then training events and race screens. On the Home screen it reads the date, stats, energy and mood, checks skill points and stop dates, picks the turn by fixed rules, and races, trains, rests or goes on an outing. At the career end it buys skills, reads sparks and returns Home, then launches the next queued run or ends the queue. An unknown screen it cannot clear after 25 checks, or a freeze the stall watchdog cannot reset after about 2 minutes, stops that run with the reason shown.">
+      </div>
+      <figcaption>Each check handles one screen, then reads again. The usual turn order, in short: goal and scheduled races, then fan or trophy needs, mood recovery when mood is low, extra races when they fit, otherwise the best training, or rest when every training is too risky. Trackblazer puts a few rules of its own first, such as training in summer and in the Finale. <a href="assets/img/career-loop.svg">Open full size</a> or read <a href="https://github.com/lhceist41/uma-auto-plus/blob/main/HOW_IT_WORKS.md">How it works</a> for every detail.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="sec sec--panel" id="dashboard" aria-labelledby="dash-title">
+  <div class="wrap dash">
+    <figure class="browser">
+      <div class="browser__bar" aria-hidden="true"><i></i><i></i><i></i><span>localhost:9000</span></div>
+      <img src="assets/img/dashboard.webp" width="914" height="1040" loading="lazy" decoding="async" alt="The UMA Auto+ dashboard in a desktop browser: the current action, the career date and turn, energy, mood and stat bars.">
+    </figure>
+    <div class="dash__copy">
+      <p class="kicker">Optional</p>
+      <h2 id="dash-title">Watch the queue from your PC</h2>
+      <p>Switch on Remote Log Viewer in the app's settings and watch from your PC's browser: which run it is on, what it is doing, the stats, energy and mood, and how each run ended.</p>
+      <p>It only opens on your own device or a PC connected to it. Its one button is <strong>Stop after this career</strong>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="requirements" aria-labelledby="req-title">
+  <div class="wrap">
+    <header class="sec__head">
+      <p class="kicker">Before you start</p>
+      <h2 id="req-title">Requirements</h2>
+    </header>
+    <dl class="card-table">
+      <div><dt>Android</dt><dd>7.0 or newer, on a phone or an emulator</dd></div>
+      <div><dt>Display</dt><dd>Portrait, 1080 pixels wide and at least 1920 tall, such as 1080 x 1920 at 240 DPI</dd></div>
+      <div><dt>Emulators</dt><dd>MuMu Player 12 or BlueStacks 5, with 4 CPU cores and 4 GB of memory</dd></div>
+      <div><dt>Game graphics</dt><dd>Standard, not Basic</dd></div>
+      <div><dt>Permissions</dt><dd>Overlay, Accessibility and screen capture. Android asks once, the first time you press Start</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="sec sec--panel" id="faq" aria-labelledby="faq-title">
+  <div class="wrap faq">
+    <header class="sec__head">
+      <p class="kicker">Questions</p>
+      <h2 id="faq-title">FAQ</h2>
+    </header>
+    <div class="faq__list">
+      <details>
+        <summary>Is UMA Auto+ really free?</summary>
+        <p>Yes. UMA Auto+ is free: no ads, no account, no key and no paid version.</p>
+      </details>
+      <details>
+        <summary>What do I get for free?</summary>
+        <p>Everything: whole careers in all five scenarios, queues of 2 to 20 careers, 590 ready-made builds, trainee rotation and the overnight recovery. There is no paid version, no ads and no account.</p>
+      </details>
+      <details>
+        <summary>How long does a career take?</summary>
+        <p>One career takes roughly 40 minutes in URA Finale, 50 in Unity Cup, 70 in Trackblazer, an hour in Grand Concert and 45 in Grandmasters.</p>
+      </details>
+      <details>
+        <summary>Can I see what UMA Auto+ does?</summary>
+        <p>Yes. All of the UMA Auto+ code is public on <a href="https://github.com/lhceist41/uma-auto-plus">GitHub</a>. It is built on steve1316's <a href="https://github.com/steve1316/uma-android-automation">uma-android-automation</a>.</p>
+      </details>
+      <details>
+        <summary>Which emulator should I use for UMA Auto+?</summary>
+        <p>UMA Auto+ is tested on MuMu Player 12 and BlueStacks 5, with the <code>x86_64</code> download. Set the emulator to portrait, 1080 x 1920 at 240 DPI. On MuMu, do the one-time repair step from the setup guide, so the bot can switch itself back on if MuMu turns it off mid-run.</p>
+      </details>
+      <details>
+        <summary>Can I use UMA Auto+ on a phone?</summary>
+        <p>Yes. UMA Auto+ runs on Android 7 or newer phones. The screen should be 1080 pixels wide. If yours is not, the setup guide shows how to switch, for example to FHD+.</p>
+      </details>
+      <details id="faq-risk">
+        <summary>Can I get banned for using UMA Auto+?</summary>
+        <p>Yes, it can happen. The Terms of Use of Umamusume: Pretty Derby (Article 11) forbid "external tools and bots", and the publisher can take items or suspend or delete accounts for it. It has also warned players about bots. Using UMA Auto+ breaks those terms.</p>
+        <p>No bot can promise you won't be caught. Use it at your own risk.</p>
+      </details>
+      <details>
+        <summary>Will UMA Auto+ touch my deck or my Carats?</summary>
+        <p>When UMA Auto+ starts a career it presses the game's own Auto-Fill, which can swap out support cards you placed yourself. You can turn that off. Anything that spends items, Carats or extra TP stays off until you turn it on.</p>
+      </details>
+      <details>
+        <summary>What if the bot gets stuck?</summary>
+        <p>The UMA Auto+ <a href="https://github.com/lhceist41/uma-auto-plus/blob/main/TROUBLESHOOTING.md">troubleshooting guide</a> covers the common stops and how to report a bug. For questions and career results, join the <a href="https://discord.gg/JNhCDs4MSF">UMA Auto+ Discord</a>.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="credits" aria-labelledby="credits-title">
+  <div class="wrap credits">
+    <div>
+      <p class="kicker">Credit where it is due</p>
+      <h2 id="credits-title">Built on steve1316's work</h2>
+    </div>
+    <div class="credits__body">
+      <p>UMA Auto+ builds on <a href="https://github.com/steve1316/uma-android-automation">steve1316's uma-android-automation</a>. The screen reading, the training, race and event brain and the app itself are steve1316's work.</p>
+      <p>UMA Auto+ adds the queues, the presets and the overnight fixes, and picks up steve1316's improvements as they land.</p>
+    </div>
+  </div>
+</section>
+
+<section class="finish" aria-labelledby="finish-title">
+  <div class="wrap finish__in">
+    <img src="assets/img/mark-256.png" width="96" height="96" loading="lazy" decoding="async" alt="">
+    <h2 id="finish-title">Your next career plays itself.</h2>
+    <div class="cta cta--center">
+      <a class="btn btn--go" href="https://github.com/lhceist41/uma-auto-plus/releases/latest">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Download the latest release
+      </a>
+      <a class="btn btn--ghost" href="https://github.com/lhceist41/uma-auto-plus">View on GitHub</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot__in">
+    <div class="foot__brand">
+      <span class="brand__word">UMA Auto<b>+</b></span>
+      <p>Press Start. Walk away.</p>
+    </div>
+    <div class="foot__legal">
+      <p><strong>Disclaimer.</strong> This project is for educational purposes, to learn about Android automation and computer vision. Any use is at your own risk. Using third-party tools with the game can lead to item removal or account suspension under its terms of use.</p>
+      <p>UMA Auto+ is an unofficial fan project. It is not affiliated with, endorsed by or sponsored by Cygames, Inc. Umamusume: Pretty Derby and all related names are trademarks of their respective owners. Game screens shown here are real captures from the game.</p>
+    </div>
+    <nav class="foot__links" aria-label="Project links">
+      <a href="https://github.com/lhceist41/uma-auto-plus">GitHub</a>
+      <a href="https://github.com/lhceist41/uma-auto-plus/releases">Releases</a>
+      <a href="https://github.com/lhceist41/uma-auto-plus/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://github.com/lhceist41/uma-auto-plus/blob/main/LICENSE">License (GPL-3.0)</a>
+    </nav>
+    <p class="foot__fonts">Set in Barlow Condensed, Plus Jakarta Sans and JetBrains Mono, served from this site under the SIL Open Font License 1.1 (<a href="assets/fonts/OFL-barlow-condensed.txt">Barlow</a>, <a href="assets/fonts/OFL-plus-jakarta-sans.txt">Plus Jakarta</a>, <a href="assets/fonts/OFL-jetbrains-mono.txt">JetBrains</a>). No cookies, no trackers.</p>
+  </div>
+</footer>
+
+<script src="assets/site.js" defer></script>
+</body>
+</html>

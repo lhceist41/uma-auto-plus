@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://lhceist41.github.io/uma-auto-plus/sitemap.xml

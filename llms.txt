@@ -1,0 +1,38 @@
+# UMA Auto+
+
+> UMA Auto+ is a free, open-source Android app that plays whole Umamusume: Pretty Derby careers by itself, from the first training turn to the final race. It runs on MuMu Player, BlueStacks or an Android phone, and can queue several careers in a row. It is an unofficial fan project built on steve1316's uma-android-automation, not affiliated with Cygames.
+
+## What it does
+
+- Plays whole careers in the Global version's scenarios: URA Finale, Unity Cup, Trackblazer, Grand Concert and Grandmasters.
+- Queues careers back to back and starts the next one by itself; it stops with a clear message if something looks wrong.
+- Starts each career by itself from the game's Home screen: trainee, deck, borrowed card and Start Career.
+- 590 built-in presets: every one of 118 trainee cards has a build for each of the five scenarios; applying one sets the scenario too.
+- Optional trainee rotation, so one queue can cycle several trainees.
+- Keeps going overnight: restarts a frozen game and rides out the daily reset and lost connections.
+- Logs every finished career: how it ended, the build it ran, its estimated rank and the sparks it made.
+- Optional dailies around the queue: Daily Races, Team Trials, the Daily Legend Race, Missions and Presents, the Club item request and the Daily Sales.
+- Spends no Carats by default; TP restore (Carats last) and Alarm Clock purchases are off until the player turns them on.
+- Free: no ads, no account, no key and no paid version. Source code is public under the GPL-3.0 license.
+
+## Requirements
+
+- Android 7.0 or newer, on a phone or an emulator (MuMu Player 12 or BlueStacks 5, x86_64, 4 CPU cores, 4 GB memory).
+- Portrait screen 1080 pixels wide and at least 1920 tall, for example 1080 x 1920 at 240 DPI.
+- The game's graphics set to Standard.
+- Overlay, Accessibility and screen capture permissions, granted once.
+
+## Risk
+
+The game's Terms of Use (Article 11) forbid external tools and bots. Using UMA Auto+ breaks those terms and can lead to item removal or account suspension. No bot can promise you will not be caught. Use it at your own risk.
+
+## Links
+
+- [Download the latest release](https://github.com/lhceist41/uma-auto-plus/releases/latest): APK files for phones (arm64-v8a, armeabi-v7a) and PC emulators (x86_64).
+- [README and setup guide](https://github.com/lhceist41/uma-auto-plus#readme)
+- [Troubleshooting](https://github.com/lhceist41/uma-auto-plus/blob/main/TROUBLESHOOTING.md)
+- [Changelog](https://github.com/lhceist41/uma-auto-plus/blob/main/CHANGELOG.md)
+- [How it works](https://github.com/lhceist41/uma-auto-plus/blob/main/HOW_IT_WORKS.md)
+- [Presets guide](https://github.com/lhceist41/uma-auto-plus/blob/main/PRESETS_GUIDE.md)
+- [Source code](https://github.com/lhceist41/uma-auto-plus)
+- [Website](https://lhceist41.github.io/uma-auto-plus/)
