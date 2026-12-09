@@ -819,6 +819,25 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
                 else -> false
             }
 
+        /**
+         * True when the screen shows an in-career Unity Cup showdown control (Race/Final day,
+         * See All / Watch Main Race matchup, or Opponent Selection confirmed by the Unity Cup
+         * laurel so it cannot match Team Trials).
+         */
+        internal fun isUnityCupShowdownCareerScreen(
+            unityCupRace: () -> Boolean,
+            unityCupFinal: () -> Boolean,
+            seeAllResults: () -> Boolean,
+            watchMainRace: () -> Boolean,
+            selectOpponent: () -> Boolean,
+            opponentLaurel: () -> Boolean,
+        ): Boolean =
+            unityCupRace() ||
+                unityCupFinal() ||
+                seeAllResults() ||
+                watchMainRace() ||
+                (selectOpponent() && opponentLaurel())
+
         internal enum class QuickModeDialogOutcome {
             NOT_QUICK_MODE_DIALOG,
             SELECTED_AND_CONFIRMED,
@@ -2219,9 +2238,10 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
         //
         // ButtonRace / ButtonRaceExclamation catch the race lineup (entrant roster + green "Race!"),
         // ButtonChangeRunningStyle / ButtonViewResults catch the race paddock (both unlocked and
-        // skip-locked), and ButtonTryAgain catches an already-open post-race Try Again dialog after
-        // a crash, restart, or queue retry so startup navigation hands off directly to the campaign
-        // instead of failing UNKNOWN. All appear only in-career.
+        // skip-locked), ButtonTryAgain catches an already-open post-race Try Again dialog, and the
+        // Unity Cup showdown controls catch showdown race day / opponent selection / Watch-only
+        // matchups after a crash, restart, or queue retry so startup navigation hands off directly
+        // to the campaign instead of failing UNKNOWN. All appear only in-career.
         if (ButtonTraining.check(iu, sourceBitmap = bitmap) ||
             ButtonRest.check(iu, sourceBitmap = bitmap) ||
             IconRaceDayRibbon.check(iu, sourceBitmap = bitmap) ||
@@ -2229,7 +2249,15 @@ class CareerLaunchNavigator(private val context: Context) : AutoCloseable {
             ButtonRaceExclamation.check(iu, sourceBitmap = bitmap) ||
             ButtonChangeRunningStyle.check(iu, sourceBitmap = bitmap) ||
             ButtonViewResults.check(iu, sourceBitmap = bitmap) ||
-            ButtonTryAgain.check(iu, sourceBitmap = bitmap)
+            ButtonTryAgain.check(iu, sourceBitmap = bitmap) ||
+            isUnityCupShowdownCareerScreen(
+                unityCupRace = { ButtonUnityCupRace.check(iu, sourceBitmap = bitmap) },
+                unityCupFinal = { ButtonUnityCupRaceFinal.check(iu, sourceBitmap = bitmap) },
+                seeAllResults = { ButtonUnityCupSeeAllRaceResults.check(iu, sourceBitmap = bitmap) },
+                watchMainRace = { ButtonUnityCupWatchMainRace.check(iu, sourceBitmap = bitmap) },
+                selectOpponent = { ButtonSelectOpponent.check(iu, sourceBitmap = bitmap) },
+                opponentLaurel = { LabelUnityCupOpponentSelectionLaurel.check(iu, sourceBitmap = bitmap) },
+            )
         ) {
             return LaunchScreenState.ACTIVE_TRAINING_MENU
         }

@@ -1,5 +1,6 @@
 package com.steve1316.uma_android_automation.bot
 
+import com.steve1316.uma_android_automation.CareerLaunchNavigator
 import com.steve1316.uma_android_automation.bot.campaigns.UnityCupMatchupAction
 import com.steve1316.uma_android_automation.bot.campaigns.UnityCupShowdownAbortGuard
 import com.steve1316.uma_android_automation.bot.campaigns.decideUnityCupMatchupAction
@@ -162,6 +163,101 @@ class UnityCupRaceLoopTest {
         val mandatoryBranch = campaign.substringAfter("} else if (checkMandatoryRacePrepScreen()) {").substringBefore("} else if (checkRacingScreen()) {")
         assertTrue(mandatoryBranch.contains("if (!handleRaceEvents()) {"), "mandatory prep branch must check handleRaceEvents() return value")
         assertTrue(mandatoryBranch.contains("detectedKnownScreen = false"), "failed handleRaceEvents() must not reset consecutiveUnknownScreenCount")
+    }
+
+    @Test
+    fun `startup navigation hands off Unity Cup showdown and Watch-only screens without matching Team Trials`() {
+        assertTrue(
+            CareerLaunchNavigator.isUnityCupShowdownCareerScreen(
+                unityCupRace = { false },
+                unityCupFinal = { false },
+                seeAllResults = { false },
+                watchMainRace = { true },
+                selectOpponent = { false },
+                opponentLaurel = { false },
+            ),
+            "Watch-only matchup screen must classify as ACTIVE_TRAINING_MENU on startup",
+        )
+        assertTrue(
+            CareerLaunchNavigator.isUnityCupShowdownCareerScreen(
+                unityCupRace = { false },
+                unityCupFinal = { false },
+                seeAllResults = { true },
+                watchMainRace = { false },
+                selectOpponent = { false },
+                opponentLaurel = { false },
+            ),
+            "See All matchup screen must classify as ACTIVE_TRAINING_MENU on startup",
+        )
+        assertTrue(
+            CareerLaunchNavigator.isUnityCupShowdownCareerScreen(
+                unityCupRace = { true },
+                unityCupFinal = { false },
+                seeAllResults = { false },
+                watchMainRace = { false },
+                selectOpponent = { false },
+                opponentLaurel = { false },
+            ),
+        )
+        assertTrue(
+            CareerLaunchNavigator.isUnityCupShowdownCareerScreen(
+                unityCupRace = { false },
+                unityCupFinal = { true },
+                seeAllResults = { false },
+                watchMainRace = { false },
+                selectOpponent = { false },
+                opponentLaurel = { false },
+            ),
+        )
+        assertTrue(
+            CareerLaunchNavigator.isUnityCupShowdownCareerScreen(
+                unityCupRace = { false },
+                unityCupFinal = { false },
+                seeAllResults = { false },
+                watchMainRace = { false },
+                selectOpponent = { true },
+                opponentLaurel = { true },
+            ),
+            "Unity Cup opponent selection with laurel must hand off",
+        )
+        assertFalse(
+            CareerLaunchNavigator.isUnityCupShowdownCareerScreen(
+                unityCupRace = { false },
+                unityCupFinal = { false },
+                seeAllResults = { false },
+                watchMainRace = { false },
+                selectOpponent = { true },
+                opponentLaurel = { false },
+            ),
+            "bare ButtonSelectOpponent without the Unity Cup laurel must stay negative so Team Trials never matches",
+        )
+        var laurelChecked = false
+        assertFalse(
+            CareerLaunchNavigator.isUnityCupShowdownCareerScreen(
+                unityCupRace = { false },
+                unityCupFinal = { false },
+                seeAllResults = { false },
+                watchMainRace = { false },
+                selectOpponent = { false },
+                opponentLaurel = {
+                    laurelChecked = true
+                    true
+                },
+            ),
+        )
+        assertFalse(laurelChecked, "laurel check short-circuits when ButtonSelectOpponent is absent")
+
+        val nav = sourceFile("CareerLaunchNavigator.kt").readText().replace("\r\n", "\n")
+        val activeDetect =
+            nav.substringAfter("if (ButtonTraining.check(iu, sourceBitmap = bitmap) ||")
+                .substringBefore("return LaunchScreenState.ACTIVE_TRAINING_MENU")
+        assertTrue(activeDetect.contains("isUnityCupShowdownCareerScreen("))
+        assertTrue(activeDetect.contains("ButtonUnityCupRace.check(iu, sourceBitmap = bitmap)"))
+        assertTrue(activeDetect.contains("ButtonUnityCupRaceFinal.check(iu, sourceBitmap = bitmap)"))
+        assertTrue(activeDetect.contains("ButtonUnityCupSeeAllRaceResults.check(iu, sourceBitmap = bitmap)"))
+        assertTrue(activeDetect.contains("ButtonUnityCupWatchMainRace.check(iu, sourceBitmap = bitmap)"))
+        assertTrue(activeDetect.contains("ButtonSelectOpponent.check(iu, sourceBitmap = bitmap)"))
+        assertTrue(activeDetect.contains("LabelUnityCupOpponentSelectionLaurel.check(iu, sourceBitmap = bitmap)"))
     }
 
     private fun sourceFile(relative: String): File {
