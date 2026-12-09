@@ -10,6 +10,46 @@ New releases start with a one-line summary, then list what you need to do, what 
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-10
+
+The bot now plays whole Grandmasters careers, from the first turn to the final race, with a Grandmasters preset for every trainee. Also steadier racing, with a restart when a race freezes, tighter Alarm Clock and retry limits, and a queue that keeps better count of finished careers.
+
+### New
+
+- **Grandmasters:** the bot now plays Grandmasters (Legacies Immortal) careers from start to finish. It reads the fragment slots and absorbs Divine Wisdom: Blue and Yellow as soon as they are ready, except on low-energy and race turns, and Red held when a special race is up to four turns away and absorbed on race day. It plays the Growth Race, WBC and SWBC special races and the final race, checks for injuries on the finale turns, answers the scenario's own events, and trains toward the scenario's stat caps (1500 Speed, 1400 Stamina, 1500 Power, 1300 Guts, 1300 Wit before inherited bonuses).
+- **Grandmasters:** a lost special race or final follows your Alarm Clock and retry settings. The bot never buys an Alarm Clock your settings do not allow, counts every retry it uses, and when no retry is allowed it declines Try Again and carries on with the career. The "G1 + Finale" Alarm Clock option now also covers the Grandmasters final.
+- **Run Queue:** each trainee in a rotation can now have its own Support Deck (Deck 1 to 10) and its own Preferred Borrow, a card or character name pinned ahead of the Smart Borrow list (only used when Smart Borrow is on). Leave them on the default to follow the queue setting.
+
+### Changed
+
+- **Racing:** Preferred Terrain and Preferred Race Distances moved from the Racing Plan page to Racing Settings and no longer need the Racing Plan. Standard racing and fan emergencies now pick matching races first. With a Preferred Terrain, an off-surface race is entered only when none match and the trainee has B+ aptitude on that surface. With Preferred Race Distances, off-distance voluntary races are skipped when none match, while required fan or trophy goals, goal race points, fan emergencies and Force Racing still fall back. Force Racing overrides the terrain lock when nothing else matches.
+- **Racing:** Disable Race Retries now also stops Alarm Clock purchases with Carats. A Try Again dialog that does not match a race the bot saved is not retried: it is cancelled, or, with Disable Race Retries on and Complete Career on Failure off, the bot stops and leaves it open. Alarm Clock retry counts are saved before each tap, so a failed save or a restart no longer repeats an Alarm Clock retry already counted.
+- **Run Queue:** a finished career is now counted once. A restart, a Stop or a killed app between the end of a career and the next run no longer credits the same career to two runs, and a run whose career did not finish stays pending. After the last run, the saved queue is cleared before the Daily Extras, so a kill there cannot resume a finished queue.
+- **Run Queue:** Team Trials, Daily Races and other non-career runs no longer try to finish a career, and a career that just ended is finished and taken back to Home before a trainee rotation switches to the next non-career run.
+- **Run Queue:** cold-started runs confirm that a career is running only from screens that show one, including Unity Cup showdown screens, and not from setup or unknown screens. A saved queue record no longer counts as a running career when the game is on a setup screen.
+- **Run Queue:** with Stop Queue on Error off, a career run that still fails after its retry while its career is unfinished now pauses the queue instead of moving on to the next run while that career is still open. The queue report says the career is kept, and Start continues it. Runs that fail before a career starts, and daily tasks (also when resumed), still move on to the next run.
+
+### Fixed
+
+- **Racing:** a race that freezes after Skip, with no controls coming back, is now restarted once per turn instead of waiting out its time limit. When the 210-second race limit runs out on a static venue scene, the bot restarts the game directly. Both checks ignore frames of another app in front, and they work on dark letterboxed race scenes, where the bot taps the picture centre. The restart allowance and Try Again retries are saved, so a restart does not reset them.
+- **Racing:** when scrolling the race list drifts onto an empty page, the bot goes back to the last page with races it can enter instead of ending the search, and a failed upward swipe is retried once.
+- **Racing:** Unity Cup showdown retries after a restart are bounded and escalate to the unknown-screen recovery instead of re-entering with fresh timers forever, and non-showdown mandatory races are kept.
+- **Careers:** Skill Evolution with several skills now taps each skill's own selection, scrolls to cards cut off at the bottom of the screen, and falls back to "Don't evolve" per skill when one cannot be read, keeping choices already made.
+- **Careers:** on a low-energy turn where the Choose Recreation Partner list has no outing to start, the bot now closes both the partner list and the Recreation window (retrying a missed tap, and also when the app restarts on that screen) and rests, instead of spending the turn on a Recreation with the trainee.
+- **Run Queue:** between careers, a dialog with OK and Cancel the bot does not know is cancelled instead of tapping OK, and Purchase Daily Race Ticket and Purchase Alarm Clock dialogs are cancelled unless your settings allow the buy. While finishing a career back to Home, the bot never buys an Alarm Clock with Carats and does not tap through a Spark confirmation.
+- **Run Queue:** the game's quit dialog is matched on "Exit this game" and "Close this application" as well, with fewer false matches, and Home is not mistaken for ready while a Date Changed or Notices banner, the title screen or an Uma Outing banner covers it.
+- **Run Queue:** the Quick Mode choice you configured is applied after a cinematic skip too, instead of a blind Confirm on the game's remembered row.
+- **Run Queue:** the support deck type counts are read for a 6-slot formation, a count badge without a readable digit counts as unread instead of zero, and the deck is checked again after the borrow picker.
+- **Run Queue:** when a problem stops the queue, the log and the Discord alert now give the same reason and next step as the queue report on Home.
+- **Grand Concert:** the main screen is recognised when an animated chibi covers the Races button.
+- **Settings:** support event overrides saved under "Ancestors & Guides" carry over to the card's in-game name, "Progenitors and Guides".
+- **App:** the Skill settings include a few skill icons that were missing from the app.
+
+### Presets and game data
+
+- **New presets:** every trainee now has a Grandmasters preset, which makes 590 presets across 118 trainee cards and all five scenarios. Each is derived from the trainee's URA Finale build, without its Racing Plan, with the Grandmasters stat caps as the most a target can ask for, Stamina targets of at least 625 (Mile), 850 (Medium) or 1050 (Long), Power at least 1200 for Sprint, Mile and Medium, Wisdom of the Sun and Wisdom of the Earth last in the skill plans, and distance locks or a different training distance for the few trainees whose goal races would otherwise put the special races on a weak distance.
+- **Game data:** the Grandmasters events, including Those Who Ran Before and the WBC and SWBC invitations.
+
 ## [1.9.1] - 2026-12-03
 
 The bot keeps up with the game's latest update: the post-career Skill Evolution screen and its "EVOLVED!" animation no longer stop the queue, and the 2nd Anniversary screens and the monthly Club ranking popup no longer trip it up. Also new presets for Twin Turbo, Mr. C.B. and Shinko Windy, steadier training and racing, and safer stops.
@@ -815,7 +855,8 @@ A reliability and content release. The bot survives long queues on MuMu, handles
 [1.3.2]: https://github.com/lhceist41/uma-auto-plus/releases/tag/v1.3.2
 [1.3.1]: https://github.com/lhceist41/uma-auto-plus/releases/tag/v1.3.1
 [1.3.0]: https://github.com/lhceist41/uma-auto-plus/releases/tag/v1.3.0
-[Unreleased]: https://github.com/lhceist41/uma-auto-plus/compare/v1.9.1...main
+[Unreleased]: https://github.com/lhceist41/uma-auto-plus/compare/v1.10.0...main
+[1.10.0]: https://github.com/lhceist41/uma-auto-plus/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/lhceist41/uma-auto-plus/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/lhceist41/uma-auto-plus/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/lhceist41/uma-auto-plus/compare/v1.7.5...v1.8.0

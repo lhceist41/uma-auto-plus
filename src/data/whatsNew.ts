@@ -10,6 +10,17 @@ export const RELEASE_NOTES_BASE_URL = "https://github.com/lhceist41/uma-auto-plu
  * no dialog. To announce a new release, add its entry here.
  */
 export const whatsNewEntries: Record<string, WhatsNewEntry> = {
+    "1.10.0": {
+        highlights: [
+            "The bot now plays whole Grandmasters careers, from the first turn to the final race: it reads the fragment slots, absorbs Divine Wisdom and plays the Growth Race, WBC and SWBC special races and the final.",
+            "Every trainee has a Grandmasters preset, 590 presets in all, and a lost Grandmasters race follows your Alarm Clock and retry settings.",
+            "A race that freezes after Skip is restarted instead of waiting out its time limit, and the race list search recovers when scrolling lands on an empty page.",
+            "Preferred Terrain and Preferred Race Distances moved to Racing Settings, work without the Racing Plan, and standard racing now follows them.",
+            "Safer Alarm Clock limits: Disable Race Retries also stops Alarm Clock purchases, and unexpected purchase dialogs between runs are cancelled.",
+            "The queue counts a finished career once, even across restarts, runs that are not careers no longer try to finish one, and a career run that keeps failing pauses the queue with its career kept.",
+            "A trainee rotation can give each trainee its own Support Deck and Preferred Borrow.",
+        ],
+    },
     "1.9.1": {
         highlights: [
             "The bot keeps up with the game's latest update: after a career it picks on the new Skill Evolution screen and taps through the \"EVOLVED!\" animation instead of stopping the queue, and it closes the monthly Club ranking popup.",

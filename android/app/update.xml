@@ -1,14 +1,13 @@
 <AppUpdater>
   <update>
-    <latestVersion>1.9.1</latestVersion>
+    <latestVersion>1.10.0</latestVersion>
     <url>https://github.com/lhceist41/uma-auto-plus/releases/latest</url>
     <releaseNotes>
-v1.9.1 - keeps up with the game's latest update
+v1.10.0 - Grandmasters careers
 
-- New: handles the post-career Skill Evolution screen and its EVOLVED! animation instead of stopping the queue; closes the monthly Club ranking popup.
-- Presets: Twin Turbo, Mr. C.B. and Shinko Windy.
-- Changed: steadier training and racing; Carat purchase, age and Data Update prompts stop the bot with a clear reason and nothing tapped.
-- Fixed: a run that cannot reach its career stays pending for the next Start.
+- New: plays whole Grandmasters careers, from the first turn to the final race, with a Grandmasters preset for every trainee.
+- Changed: a frozen race is restarted, Alarm Clock and Try Again limits are stricter, and a rotation can set a Support Deck and Preferred Borrow per trainee.
+- Fixed: a finished career is counted once, also across restarts.
 
     </releaseNotes>
   </update>
