@@ -46,7 +46,7 @@
   try { if (localStorage.getItem('uma-auto-plus-theme') === 'light') d.setTheme(true); } catch (e) {}
 })(document.documentElement);
 </script>
-<link rel="stylesheet" href="assets/site.css?v=9b31cd0b">
+<link rel="stylesheet" href="assets/site.css?v=fadeb027">
 
 <script type="application/ld+json">
 {
@@ -174,7 +174,7 @@
           "name": "Will UMA Auto+ touch my deck or my Carats?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "When UMA Auto+ starts a career it presses the game's own Auto-Fill, which can swap out support cards you placed yourself. You can turn that off. Anything that spends items, Carats or extra TP stays off until you turn it on."
+            "text": "When UMA Auto+ starts a career it presses the game's own Auto-Fill, which can swap out support cards you placed yourself. You can turn that off. It spends no Carats and restores no TP until you turn that on. After a lost race it can use the game's free retry or an Alarm Clock you already have. You can turn retries off."
           }
         },
         {
@@ -198,7 +198,9 @@
   <a class="brand" href="./" aria-label="UMA Auto+ home"><img src="assets/img/mark-96.png" width="38" height="38" alt=""><span>UMA Auto<b>+</b></span></a>
   <nav aria-label="Main">
     <a href="#next">Scenarios</a>
+    <a href="#how">How it works</a>
     <a href="#runs">Will it run?</a>
+    <a href="#setup">Setup</a>
     <a href="#faq-risk">Bans</a>
     <a href="#faq">FAQ</a>
     <a class="get" href="https://github.com/lhceist41/uma-auto-plus/releases/latest">Download</a>
@@ -223,7 +225,7 @@
         <a class="btn" href="https://github.com/lhceist41/uma-auto-plus/releases/latest">Download the latest release</a>
         <a class="link" href="https://github.com/lhceist41/uma-auto-plus">View on GitHub</a>
       </div>
-      <p class="hero__facts">Free, no ads, no account. Android 7 or newer, phone or emulator. <a href="#faq-risk">Can I get banned?</a></p>
+      <p class="hero__facts">Free, no ads, no account. Android 7 or newer, phone or emulator. <a href="#setup">Set up in six steps</a>. <a href="#faq-risk">Can I get banned?</a></p>
     </div>
 
     <div class="phone">
@@ -252,23 +254,44 @@
 
 <section class="next" id="next" aria-labelledby="next-title">
   <div class="wrap">
-    <h2 id="next-title" class="huge">Then it starts the next one.</h2>
+    <h2 id="next-title"><span class="kick">Career queue and all five scenarios</span> <span class="huge">Then it starts the next one.</span></h2>
     <p class="next__lead">Queue 2 to 20 careers. It picks the trainee, the deck and the borrowed card, and presses Start Career itself. With trainee rotation, every run can be another trainee in another scenario.</p>
-    <div class="scen">
-      <details name="scen" open><summary><span>URA Finale</span><small>about 40 min</small></summary><div><p>The classic career: training, events, goal races and the finals.</p><img class="ura" src="assets/img/ura.webp" width="720" height="1280" loading="lazy" decoding="async" alt="URA Finale: Speed training on the turf."></div></details>
-      <details name="scen"><summary><span>Unity Cup</span><small>about 50 min</small></summary><div><p>Team training and the Unity Cup races. It picks its own opponents.</p><img class="uc" src="assets/img/uc.webp" width="720" height="1280" loading="lazy" decoding="async" alt="Unity Cup: the team on race day."></div></details>
-      <details name="scen"><summary><span>Trackblazer</span><small>about 70 min</small></summary><div><p>The shop, the items and the long race calendar, turn by turn.</p><img class="tb" src="assets/img/tb.webp" width="720" height="1280" loading="lazy" decoding="async" alt="Trackblazer: training items bought in the shop."></div></details>
-      <details name="scen"><summary><span>Grand Concert</span><small>about an hour</small></summary><div><p>Lessons, songs and all five concerts.</p><img class="gc" src="assets/img/gc.webp" width="720" height="1280" loading="lazy" decoding="async" alt="Grand Concert: three trainees on stage before the 2nd Concert."></div></details>
-      <details name="scen"><summary><span>Grandmasters</span><small>about 45 min</small></summary><div><p>Wisdom from the Tree, three special races and the final you just scrolled through.</p><img class="gm" src="assets/img/gm.webp" width="720" height="1280" loading="lazy" decoding="async" alt="Grandmasters: race day of the final."></div></details>
+    <div class="scen" id="scenarios">
+      <details name="scen" open><summary><h3>URA Finale</h3><small>about 40 min</small></summary><div><p>The classic career: training, events, goal races and three finals at the end. When a duel comes up, it picks her strongest stat.</p><img class="ura" src="assets/img/ura.webp" width="720" height="1280" loading="lazy" decoding="async" alt="URA Finale: Speed training on the turf."></div></details>
+      <details name="scen"><summary><h3>Unity Cup</h3><small>about 50 min</small></summary><div><p>It checks the predictions for up to three opponent teams and takes the first good match, or the best of the three. In training it looks for Spirit Bursts.</p><img class="uc" src="assets/img/uc.webp" width="720" height="1280" loading="lazy" decoding="async" alt="Unity Cup: the team on race day."></div></details>
+      <details name="scen"><summary><h3>Trackblazer</h3><small>about 70 min</small></summary><div><p>It races often, pauses after several in a row and trains in summer. It spends the race coins in the shop and uses the items for training and races.</p><img class="tb" src="assets/img/tb.webp" width="720" height="1280" loading="lazy" decoding="async" alt="Trackblazer: training items bought in the shop."></div></details>
+      <details name="scen"><summary><h3>Grand Concert</h3><small>about an hour</small></summary><div><p>It takes lessons with the points from training and plays all five concerts. This scenario only starts on a screen 1080 pixels wide.</p><img class="gc" src="assets/img/gc.webp" width="720" height="1280" loading="lazy" decoding="async" alt="Grand Concert: three trainees on stage before the 2nd Concert."></div></details>
+      <details name="scen"><summary><h3>Grandmasters</h3><small>about 45 min</small></summary><div><p>It fills the Tree with fragments from training and absorbs the Wisdom, saving a red one when a special race is close. It also runs the Growth Race, the WBC, the SWBC and the final.</p><img class="gm" src="assets/img/gm.webp" width="720" height="1280" loading="lazy" decoding="async" alt="Grandmasters: race day of the final."></div></details>
     </div>
     <p class="next__note">If TP runs out, the queue stops and keeps what is finished, unless you switched on TP restore.</p>
+  </div>
+</section>
+
+<section class="how" id="how" aria-labelledby="how-title">
+  <div class="wrap how__grid">
+    <div class="how__top">
+      <h2 id="how-title"><span class="kick">How the Uma Musume bot works</span> <span class="huge">It&nbsp;reads. It&nbsp;weighs. It&nbsp;taps.</span></h2>
+      <p>UMA Auto+ is an open source app that plays on the screen, like you would. Every turn it works out the next move from what it sees.</p>
+    </div>
+    <figure>
+      <div class="how__pic"><img src="assets/career/012.webp" width="486" height="864" loading="lazy" decoding="async" alt="Training screen in the game with Speed selected: turns left, energy, mood, stat gains, skill points and the chance to fail."><i style="top:8.2%">1</i><i class="r" style="top:12.7%">2</i><i style="top:62.2%">3</i><i class="r" style="top:68.4%">4</i><i style="top:73.4%">5</i></div>
+      <figcaption><p>What it reads here:</p><ol><li>Turns to the next goal</li><li>Energy and mood</li><li>Stat gains</li><li>Skill points</li><li>Chance to fail</li></ol></figcaption>
+    </figure>
+    <ul class="how__list">
+      <li><h3>Training</h3><p>It compares all five trainings: stat gains, chance to fail, rainbows and support bonds.</p></li>
+      <li><h3>Rest and mood</h3><p>It rests when energy calls for it, and cheers her up before a bad mood costs stats.</p></li>
+      <li><h3>Races</h3><p>Goal races come first. Extra races have to fit: grade, fans, track, distance and the game's own prediction.</p></li>
+      <li><h3>Skills</h3><p>It buys the skills that add the most for their points. At the end of the career it picks the best set it can afford.</p></li>
+      <li><h3>Events</h3><p>It takes the answer the build prefers, or weighs what each one gives: energy counts more when she is tired.</p></li>
+      <li class="how__more"><p>Every detail is in <a href="https://github.com/lhceist41/uma-auto-plus/blob/main/HOW_IT_WORKS.md">How it works</a> on GitHub.</p></li>
+    </ul>
   </div>
 </section>
 
 <section class="find" aria-labelledby="find-title">
   <div class="wrap find__grid">
     <div>
-      <h2 id="find-title" class="huge">Is she in there?</h2>
+      <h2 id="find-title"><span class="kick">Ready-made builds for 120 trainee cards</span> <span class="huge">Is she in there?</span></h2>
       <p>600 ready-made builds: 120 trainee cards, each with one for every scenario. Pick one and the stats, races and skills are set.</p>
     </div>
     <div class="finder" data-finder>
@@ -276,35 +299,62 @@
       <input id="who" type="search" placeholder="Try Oguri Cap" autocomplete="off" spellcheck="false">
       <ul aria-live="polite" data-hits><li>Every trainee card up to Symboli Kris S has a build.</li></ul>
     </div>
+    <details class="all"><summary>All 120 trainee cards</summary><ul data-names><li>Admire Vega</li><li>Agnes Digital</li><li>Agnes Digital (Fanatic♡Jiangshi)</li><li>Agnes Tachyon</li><li>Air Groove</li><li>Air Groove (Quercus Civilis)</li><li>Air Shakur</li><li>Aston Machan</li><li>Bamboo Memory</li><li>Biwa Hayahide</li><li>Biwa Hayahide (Rouge Caroler)</li><li>Copano Rickey</li><li>Curren Chan</li><li>Curren Chan (Ma Chérie of the New Moon)</li><li>Daiichi Ruby</li><li>Daitaku Helios</li><li>Daiwa Scarlet</li><li>Daiwa Scarlet (Nuit Étoilée de Scarlet)</li><li>Eishin Flash</li><li>Eishin Flash (Precise Chocolatier)</li><li>El Condor Pasa</li><li>El Condor Pasa (Kukulkan Warrior)</li><li>Fine Motion</li><li>Fine Motion (Titania)</li><li>Fuji Kiseki</li><li>Fuji Kiseki (Succès Étoilé)</li><li>Gold City (Authentic / 1928)</li><li>Gold City (Autumn Cosmos)</li><li>Gold Ship</li><li>Gold Ship (RUN! RUIN! LAUNCHER!)</li><li>Grass Wonder</li><li>Grass Wonder (Saintly Jade Cleric)</li><li>Haru Urara</li><li>Haru Urara (New Year ♪ New Urara!)</li><li>Hishi Akebono</li><li>Hishi Amazon</li><li>Hokko Tarumae</li><li>Inari One</li><li>Inari One (Golden Dream)</li><li>Ines Fujin</li><li>Ines Fujin (Melt Your Heart)</li><li>Kawakami Princess</li><li>King Halo</li><li>King Halo (Cheerleader in Noble White)</li><li>Kitasan Black</li><li>Kitasan Black (Crane's Ambition)</li><li>Manhattan Cafe</li><li>Maruzensky (Formula R)</li><li>Maruzensky (Hot☆Summer Night)</li><li>Matikanefukukitaru</li><li>Matikanefukukitaru (Lucky Tidings)</li><li>Matikanetannhauser</li><li>Mayano Top Gun</li><li>Mayano Top Gun (Sunlight Bouquet)</li><li>Meisho Doto</li><li>Meisho Doto (Dot-o'-Lantern)</li><li>Mejiro Ardan</li><li>Mejiro Bright</li><li>Mejiro Dober</li><li>Mejiro Dober (Sapphire Sojourn)</li><li>Mejiro McQueen (End of the Skies)</li><li>Mejiro McQueen (Fair Lady of the Waves)</li><li>Mejiro McQueen (Frontline Elegance)</li><li>Mejiro Palmer</li><li>Mejiro Ryan</li><li>Mejiro Ryan (Marguerite Latte)</li><li>Mihono Bourbon</li><li>Mihono Bourbon (CODE: ICING)</li><li>Mr. C.B.</li><li>Nakayama Festa</li><li>Narita Brian</li><li>Narita Brian (Ravenous Wolf)</li><li>Narita Taishin</li><li>Narita Taishin (Difference Engineer)</li><li>Nice Nature</li><li>Nice Nature (Run &amp; Win)</li><li>Nishino Flower</li><li>Oguri Cap</li><li>Oguri Cap (Ashen Miracle)</li><li>Rice Shower</li><li>Rice Shower (Vampire Makeover!)</li><li>Sakura Bakushin O</li><li>Sakura Chiyono O</li><li>Satono Diamond</li><li>Satono Diamond (Jade's Prosperity)</li><li>Seeking the Pearl</li><li>Seiun Sky</li><li>Seiun Sky (Soirée des Chatons)</li><li>Shinko Windy</li><li>Silence Suzuka</li><li>Smart Falcon</li><li>Smart Falcon (Twilight Triumph)</li><li>Special Week</li><li>Special Week (Hopp'n♪Happy Heart)</li><li>Special Week (Ruler of Japan)</li><li>Super Creek</li><li>Super Creek (Chiffon-Wrapped Mummy)</li><li>Sweep Tosho</li><li>Symboli Kris S</li><li>Symboli Rudolf (Archer by Moonlight)</li><li>Symboli Rudolf (Emperor's Path)</li><li>T.M. Opera O (New Year, Same Radiance!)</li><li>T.M. Opera O (O Sole Suo!)</li><li>Taiki Shuttle</li><li>Taiki Shuttle (Bubblegum☆Memories)</li><li>Tamamo Cross</li><li>Tamamo Cross (Raging Thunder)</li><li>Tokai Teio</li><li>Tokai Teio (Beyond the Horizon)</li><li>Tosen Jordan</li><li>Twin Turbo</li><li>Vodka</li><li>Vodka (Fiery Aqua Vitae)</li><li>Winning Ticket (Dream Deliverer)</li><li>Winning Ticket (Get to Winning!)</li><li>Wonder Acute</li><li>Yaeno Muteki</li><li>Yamanin Zephyr</li><li>Yukino Bijin</li><li>Zenno Rob Roy</li></ul></details>
   </div>
 </section>
 
 <section class="runs" id="runs" aria-labelledby="runs-title">
   <div class="wrap">
-    <h2 id="runs-title" class="huge">Will it run on mine?</h2>
-    <div class="pick">
+    <h2 id="runs-title"><span class="kick">Requirements: Android phone or PC emulator</span> <span class="huge">Will it run on mine?</span></h2>
+    <div class="pick" id="requirements">
       <input type="radio" name="dev" id="d1" checked><label for="d1">Android phone</label>
       <input type="radio" name="dev" id="d2"><label for="d2">PC emulator</label>
       <input type="radio" name="dev" id="d3"><label for="d3">Steam</label>
       <input type="radio" name="dev" id="d4"><label for="d4">iPhone or iPad</label>
-      <div class="pick__a a1"><b>Yes.</b><div><p>Android 7.0 or newer, screen 1080 pixels wide and at least 1920 tall. Many phones can switch to that in the display settings.</p><p>Most phones take the <code>arm64-v8a</code> file, older 32-bit devices <code>armeabi-v7a</code>.</p></div></div>
-      <div class="pick__a a2"><b>Yes.</b><div><p>MuMu Player 12 or BlueStacks 5 with 4 CPU cores and 4 GB of memory. Portrait, 1080 x 1920 at 240 DPI.</p><p>Take the <code>x86_64</code> file.</p></div></div>
+      <div class="pick__a a1"><b>Yes.</b><div><p>Android 7.0 or newer, screen 1080 pixels wide and at least 1920 tall. Many phones can switch to that in the display settings.</p></div></div>
+      <div class="pick__a a2"><b>Yes.</b><div><p>MuMu Player 12 or BlueStacks 5 with 4 CPU cores and 4 GB of memory. Portrait, 1080 x 1920 at 240 DPI.</p></div></div>
       <div class="pick__a a3"><b class="no">No.</b><div><p>The bot is an Android app and can't play the Steam version. On the same PC it runs in MuMu or BlueStacks, with the game installed there.</p></div></div>
       <div class="pick__a a4"><b class="no">No.</b><div><p>It is Android only. An Android emulator on a PC works.</p></div></div>
     </div>
+  </div>
+</section>
+
+<section class="setup" id="setup" aria-labelledby="setup-title">
+  <div class="wrap">
+    <h2 id="setup-title"><span class="kick">Install, set up and start in six steps</span> <span class="huge">Get it going.</span></h2>
     <ol class="steps">
-      <li><h3>Install the app</h3><p>In the game, set graphics to Standard.</p></li>
-      <li><h3>Pick a trainee</h3><p>Tap the trainee card, then choose her and the scenario.</p></li>
-      <li><h3>Press Start</h3><p>Allow overlay and Accessibility once, and screen capture when Android asks. Open the game's Home screen and tap the floating button.</p></li>
+      <li><h3>Download your file</h3><p>On the <a href="https://github.com/lhceist41/uma-auto-plus/releases/latest">download page</a>, scroll to Assets and take your file.</p>
+        <p class="dev ph"><b>Phone</b><span><code>arm64-v8a</code></span></p>
+        <p class="dev pc"><b>PC</b><span><code>x86_64</code></span></p>
+        <details><summary>Not sure, or the wrong file?</summary><p>Older 32-bit phones take <code>armeabi-v7a</code>. Not sure? Try <code>arm64-v8a</code> first: the wrong file just won't install.</p></details></li>
+      <li><h3>Install it</h3><p>Open the file and install it.</p>
+        <p class="dev ph"><b>Phone</b><span>On the phone with the game.</span></p>
+        <p class="dev pc"><b>PC</b><span>Inside MuMu or BlueStacks, where your game is.</span></p></li>
+      <li><h3>Set graphics and screen</h3><p>In the game, set graphics to Standard. Then check the screen:</p>
+        <p class="dev ph"><b>Phone</b><span>1080 pixels wide, often called FHD+ in the display settings.</span></p>
+        <p class="dev pc"><b>PC</b><span>Portrait, 1080 x 1920, 240 DPI.</span></p>
+        <details><summary>It does not fit?</summary><p>Samsung: Settings, Display, Screen resolution. Other phones: <a href="https://github.com/lhceist41/uma-auto-plus#to-set-the-phones-resolution-to-1080p-faster-and-more-accurate">two commands</a> from the guide. BlueStacks: also pick a modern phone under Settings, Phone, such as the Galaxy S22.</p></details></li>
+      <li><h3>Pick a trainee</h3><p>Open UMA Auto+, tap the trainee card, choose someone you have in the game and apply a scenario.</p>
+        <img class="shot" src="assets/img/step-trainee.webp" width="600" height="152" loading="lazy" decoding="async" alt="The trainee card in UMA Auto+: Maruzensky, Formula R, Grandmasters."></li>
+      <li><h3>Tap Start and allow</h3><p>The first time, Android asks for a few permissions. Say yes, go back and tap Start again until a floating button appears.</p>
+        <img class="shot start" src="assets/img/step-start.webp" width="282" height="54" loading="lazy" decoding="async" alt="The green Start button at the top of UMA Auto+.">
+        <dl><div><dt>Overlay</dt><dd>shows the floating button</dd></div><div><dt>Accessibility</dt><dd>lets it tap for you</dd></div><div><dt>Battery</dt><dd>keeps Android from stopping the bot. Tap Go to Settings, then Allow. The bot won't start without it.</dd></div><div><dt>Screen capture</dt><dd>lets it see the game. Choose Entire screen if asked.</dd></div></dl>
+        <p>If it asks "Start normal automation?", tap "Start normal automation".</p>
+        <details><summary>Android says "Restricted setting"?</summary><p>Open Android's Settings, Apps, UMA Auto+. Tap the three dots at the top right, then "Allow restricted settings". Now switch Accessibility on again.</p></details>
+        <details><summary>On MuMu: one extra step, once</summary><p>MuMu can switch Accessibility off mid-run. With <a href="https://github.com/lhceist41/uma-auto-plus/blob/main/TROUBLESHOOTING.md#2-the-emulator-killed-the-accessibility-service-mumu">one command from the guide</a>, the bot can switch it back on.</p></details></li>
+      <li><h3>Tap the floating button</h3><p>Drag it to the top right corner, open the game's Home screen and tap it. The bot starts the career itself.</p>
+        <div class="tap"><img src="assets/img/step-button.webp" width="120" height="106" loading="lazy" decoding="async" alt="The floating button: a green play sign."><img src="assets/img/step-home.webp" width="710" height="480" loading="lazy" decoding="async" alt="The game's Home screen with the Career button."></div>
+        <details><summary>Already in a career?</summary><p>Open its training menu instead. The bot plays on from there.</p></details>
+        <details><summary>How do I stop it?</summary><p>Press Stop in UMA Auto+. Start again within 24 hours and it finishes that career, then the queue.</p></details></li>
     </ol>
-    <p class="runs__more">The <a href="https://github.com/lhceist41/uma-auto-plus#instructions">full setup guide</a> covers every setting.</p>
+    <p class="setup__more"><b>That's it, it plays.</b> The queue is on by default, so the next career follows by itself. Don't lock the screen: that stops the bot. Before the first night, read the <a href="https://github.com/lhceist41/uma-auto-plus#before-your-first-overnight-queue">short checklist</a>. The rest is in the <a href="https://github.com/lhceist41/uma-auto-plus#instructions">full setup guide</a>.</p>
   </div>
 </section>
 
 <section class="bed" aria-labelledby="bed-title">
   <div class="wrap bed__grid">
     <div>
-      <h2 id="bed-title" class="huge">Go to bed.</h2>
+      <h2 id="bed-title"><span class="kick">Overnight runs and live view</span> <span class="huge">Go to bed.</span></h2>
       <p>It restarts a frozen game and rides out the daily reset and lost connections. On a screen it can't handle, it stops and tells you why.</p>
       <p>Switch on the Remote Log Viewer and your PC's browser can show the current run, stats, energy and how each run ended. Only your own device, or a PC connected to it, can open that page.</p>
       <p>Daily Races, Team Trials, Missions and Presents? Also possible, if you switch them on.</p>
@@ -324,7 +374,7 @@
 
 <section class="faq" id="faq" aria-labelledby="faq-title">
   <div class="wrap">
-    <h2 id="faq-title" class="huge">Anything else?</h2>
+    <h2 id="faq-title"><span class="kick">Questions and answers</span> <span class="huge">Anything else?</span></h2>
     <div class="faq__list">
 <details>
 <summary>Is UMA Auto+ really free?</summary>
@@ -364,7 +414,7 @@
 </details>
 <details>
 <summary>Will UMA Auto+ touch my deck or my Carats?</summary>
-<p>When UMA Auto+ starts a career it presses the game's own Auto-Fill, which can swap out support cards you placed yourself. You can turn that off. Anything that spends items, Carats or extra TP stays off until you turn it on.</p>
+<p>When UMA Auto+ starts a career it presses the game's own Auto-Fill, which can swap out support cards you placed yourself. You can turn that off. It spends no Carats and restores no TP until you turn that on. After a lost race it can use the game's free retry or an Alarm Clock you already have. You can turn retries off.</p>
 </details>
 <details>
 <summary>What if the bot gets stuck?</summary>
@@ -382,7 +432,7 @@
 <section class="finish" aria-labelledby="finish-title">
   <div class="wrap">
     <svg class="finish__tri" viewBox="0 0 900 1000" aria-hidden="true"><path d="M70 60Q0 20 0 100V900Q0 980 70 940L860 545Q930 500 860 455Z"/></svg>
-    <h2 id="finish-title" class="huge">Your turn.<br>Just the one.</h2>
+    <h2 id="finish-title"><span class="kick">Download UMA Auto+ for free</span> <span class="huge">Your turn.<br>Just the one.</span></h2>
     <a class="btn" href="https://github.com/lhceist41/uma-auto-plus/releases/latest">Download the latest release</a>
   </div>
 </section>
@@ -405,6 +455,6 @@
     <p class="foot__fonts">Set in Barlow Condensed, Plus Jakarta Sans and JetBrains Mono, served from this site under the SIL Open Font License 1.1 (<a href="assets/fonts/OFL-barlow-condensed.txt">Barlow</a>, <a href="assets/fonts/OFL-plus-jakarta-sans.txt">Plus Jakarta</a>, <a href="assets/fonts/OFL-jetbrains-mono.txt">JetBrains</a>). No cookies, no trackers.</p>
   </div>
 </footer>
-<script src="assets/site.js?v=0384d77a" defer></script>
+<script src="assets/site.js?v=9925016d" defer></script>
 </body>
 </html>

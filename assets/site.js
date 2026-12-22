@@ -1,6 +1,5 @@
 (function () {
   var TURNS = [1,3,5,6,7,8,9,11,12,13,14,16,18,18,21,23,24,24,24,24,25,26,27,27,27,29,30,31,31,31,31,31,31,31,32,33,34,34,35,36,41,41,41,42,42,42,44,45,46,46,48,48,48,49,50,51,54,54,55,55,55,57,59,59,65,65,66,66,67,67,67,68,69,71,71,72,73,74,76,77,77,77,77];
-  var NAMES = ["Admire Vega","Agnes Digital","Agnes Digital (Fanatic♡Jiangshi)","Agnes Tachyon","Air Groove","Air Groove (Quercus Civilis)","Air Shakur","Aston Machan","Bamboo Memory","Biwa Hayahide","Biwa Hayahide (Rouge Caroler)","Copano Rickey","Curren Chan","Curren Chan (Ma Chérie of the New Moon)","Daiichi Ruby","Daitaku Helios","Daiwa Scarlet","Daiwa Scarlet (Nuit Étoilée de Scarlet)","Eishin Flash","Eishin Flash (Precise Chocolatier)","El Condor Pasa","El Condor Pasa (Kukulkan Warrior)","Fine Motion","Fine Motion (Titania)","Fuji Kiseki","Fuji Kiseki (Succès Étoilé)","Gold City (Authentic / 1928)","Gold City (Autumn Cosmos)","Gold Ship","Gold Ship (RUN! RUIN! LAUNCHER!)","Grass Wonder","Grass Wonder (Saintly Jade Cleric)","Haru Urara","Haru Urara (New Year ♪ New Urara!)","Hishi Akebono","Hishi Amazon","Hokko Tarumae","Inari One","Inari One (Golden Dream)","Ines Fujin","Ines Fujin (Melt Your Heart)","Kawakami Princess","King Halo","King Halo (Cheerleader in Noble White)","Kitasan Black","Kitasan Black (Crane's Ambition)","Manhattan Cafe","Maruzensky (Formula R)","Maruzensky (Hot☆Summer Night)","Matikanefukukitaru","Matikanefukukitaru (Lucky Tidings)","Matikanetannhauser","Mayano Top Gun","Mayano Top Gun (Sunlight Bouquet)","Meisho Doto","Meisho Doto (Dot-o'-Lantern)","Mejiro Ardan","Mejiro Bright","Mejiro Dober","Mejiro Dober (Sapphire Sojourn)","Mejiro McQueen (End of the Skies)","Mejiro McQueen (Fair Lady of the Waves)","Mejiro McQueen (Frontline Elegance)","Mejiro Palmer","Mejiro Ryan","Mejiro Ryan (Marguerite Latte)","Mihono Bourbon","Mihono Bourbon (CODE: ICING)","Mr. C.B.","Nakayama Festa","Narita Brian","Narita Brian (Ravenous Wolf)","Narita Taishin","Narita Taishin (Difference Engineer)","Nice Nature","Nice Nature (Run & Win)","Nishino Flower","Oguri Cap","Oguri Cap (Ashen Miracle)","Rice Shower","Rice Shower (Vampire Makeover!)","Sakura Bakushin O","Sakura Chiyono O","Satono Diamond","Satono Diamond (Jade's Prosperity)","Seeking the Pearl","Seiun Sky","Seiun Sky (Soirée des Chatons)","Shinko Windy","Silence Suzuka","Smart Falcon","Smart Falcon (Twilight Triumph)","Special Week","Special Week (Hopp'n♪Happy Heart)","Special Week (Ruler of Japan)","Super Creek","Super Creek (Chiffon-Wrapped Mummy)","Sweep Tosho","Symboli Kris S","Symboli Rudolf (Archer by Moonlight)","Symboli Rudolf (Emperor's Path)","T.M. Opera O (New Year, Same Radiance!)","T.M. Opera O (O Sole Suo!)","Taiki Shuttle","Taiki Shuttle (Bubblegum☆Memories)","Tamamo Cross","Tamamo Cross (Raging Thunder)","Tokai Teio","Tokai Teio (Beyond the Horizon)","Tosen Jordan","Twin Turbo","Vodka","Vodka (Fiery Aqua Vitae)","Winning Ticket (Dream Deliverer)","Winning Ticket (Get to Winning!)","Wonder Acute","Yaeno Muteki","Yamanin Zephyr","Yukino Bijin","Zenno Rob Roy"];
 
   // Theme switch. The choice stays on this device.
   var page = document.documentElement, sw = document.querySelector('.theme');
@@ -18,6 +17,7 @@
   var box = document.querySelector('[data-finder]');
   if (box) {
     var input = box.querySelector('input'), hits = box.querySelector('[data-hits]');
+    var NAMES = [].map.call(document.querySelectorAll('[data-names] li'), function (li) { return li.textContent; });
     var plain = function (s) { return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); };
     var show = function () {
       var v = plain(input.value.trim());
@@ -39,10 +39,20 @@
     show();
   }
 
-  // Next to the list there is always one picture, so the open scenario stays open on wide screens
-  [].forEach.call(document.querySelectorAll('.scen summary'), function (s) {
-    s.addEventListener('click', function (e) { if (s.parentNode.open && innerWidth > 860) e.preventDefault(); });
+  // The device picked under "Will it run on mine?" is marked in the steps
+  [].forEach.call(document.querySelectorAll('.pick input'), function (r) {
+    var mark = function () { if (r.checked) { page.classList.toggle('page-ph', r.id === 'd1'); page.classList.toggle('page-pc', r.id === 'd2' || r.id === 'd3'); } };
+    r.addEventListener('change', mark);
   });
+
+  // Next to the list there is always one picture, so the open scenario stays open on wide screens
+  var scenes = [].slice.call(document.querySelectorAll('.scen details'));
+  scenes.forEach(function (d) {
+    d.firstElementChild.addEventListener('click', function (e) { if (d.open && innerWidth > 860) e.preventDefault(); });
+    // browsers that do not close the others by themselves
+    d.addEventListener('toggle', function () { if (d.open) scenes.forEach(function (o) { if (o !== d) o.open = false; }); });
+  });
+  addEventListener('resize', function () { if (innerWidth > 860 && scenes.length && !scenes.some(function (d) { return d.open; })) scenes[0].open = true; });
 
   // The career that plays while you scroll. Without JS, with reduced motion or on a low screen it is a list of moments.
   var root = document.querySelector('[data-run]');
@@ -118,6 +128,7 @@
     note();
     var y = scrollY - top(root);
     if (!live || y > root.offsetHeight + 200) return;
+    if (y > 0) load();
     var intro = Math.max(0, Math.min(1, y / (vh * INTRO)));
     root.style.setProperty('--in', intro.toFixed(4));
     root.classList.toggle('full', intro >= 1);
@@ -135,9 +146,9 @@
   }
   function ask() { if (!queued) { queued = true; requestAnimationFrame(update); } }
 
-  // every third frame first, then the gaps, so scrolling works early
+  // Starts with the first scroll into the career. Every third frame first, then the gaps, so scrolling works early.
   function load() {
-    if (loading || !live) return;
+    if (loading || !live || document.readyState !== 'complete') return;
     loading = true;
     var order = [];
     [0, 1, 2].forEach(function (o) { for (var k = o; k < N; k += 3) order.push(k); });
@@ -171,12 +182,11 @@
     size();
     if (moved && was) back(was);
     update();
-    if (document.readyState === 'complete') load();
   }
   document.fonts.ready.then(function () { fontsIn = true; size(); update(); });
   addEventListener('scroll', ask, { passive: true });
   addEventListener('resize', fit);
   if (calm.addEventListener) calm.addEventListener('change', fit);
-  addEventListener('load', load);
+  addEventListener('load', ask);
   fit();
 })();

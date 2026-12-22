@@ -15,6 +15,23 @@
 - Spends no Carats by default; TP restore (Carats last) and Alarm Clock purchases are off until the player turns them on.
 - Free: no ads, no account, no key and no paid version. Source code is public under the GPL-3.0 license.
 
+## How it decides
+
+- Every turn it reads the screen, weighs the options and taps one. It does not follow a script.
+- Training: compares all five trainings by stat gains, chance to fail, rainbows and support bonds. It rests or recovers mood when energy or mood call for it.
+- Races: goal races come first; extra races are picked by grade, fans, surface, distance and the game's race prediction.
+- Skills: buys by value for the points. Events: weighs every option's rewards against current energy and mood.
+- Unity Cup: checks up to three opponent teams and takes the first good match or the best one. Trackblazer: buys and uses shop items, trains in summer. Grand Concert: lessons and all five concerts. Grandmasters: fragments, Wisdom, the Growth Race, WBC, SWBC and the final.
+
+## Setup
+
+1. Download the APK from the latest release: arm64-v8a for most phones, x86_64 for MuMu or BlueStacks on a PC.
+2. Install it on the phone, or inside the emulator, that has the game.
+3. Set the game's graphics to Standard and check the screen size below.
+4. In UMA Auto+, tap the trainee card and apply a trainee and scenario.
+5. Tap Start and allow Overlay, Accessibility, unrestricted battery use and screen capture. If the app asks "Start normal automation?", confirm it.
+6. Open the game's Home screen and tap the floating button. The bot starts the career itself.
+
 ## Requirements
 
 - Android 7.0 or newer, on a phone or an emulator (MuMu Player 12 or BlueStacks 5, x86_64, 4 CPU cores, 4 GB memory).
