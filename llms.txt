@@ -26,11 +26,11 @@
 ## Setup
 
 1. Download the APK from the latest release: arm64-v8a for most phones, x86_64 for MuMu or BlueStacks on a PC.
-2. Install it on the phone, or inside the emulator, that has the game.
-3. Set the game's graphics to Standard and check the screen size below.
-4. In UMA Auto+, tap the trainee card and apply a trainee and scenario.
-5. Tap Start and allow Overlay, Accessibility, unrestricted battery use and screen capture. If the app asks "Start normal automation?", confirm it.
-6. Drag the floating button all the way up to the top edge, a little right of the middle; while you drag, the app shows a box there. Then open the game's Home screen and tap the button. The bot starts the career itself.
+2. Install it on the phone, or inside the emulator, that has the game. On a phone, Android may first ask to allow installs from the browser. On a PC, drag the file into the emulator window, or use the emulator's own APK install button. Samsung's Auto Blocker and, in some countries, Google Play Protect can block the install.
+3. In the game, open Menu, Options and set the graphics quality to Standard. Check the screen size below.
+4. In UMA Auto+, tap "Select Trainee Preset...", choose a trainee you have in the game and tap Apply next to a scenario.
+5. Tap Start, then "Start anyway" and "Start normal automation". The app asks for Accessibility, Overlay and unrestricted battery use, one at a time: allow each, go back to the app's Home page and tap Start again. Last, share the screen (the entire screen, if Android asks which). If Android shows "Restricted setting", allow restricted settings for UMA Auto+ in Android's app settings first.
+6. Drag the floating button all the way up to the top edge, a little right of the middle; while you drag, the app shows a box there, and it goes away once the button is inside. Then open the game's Home screen and tap the button. The bot starts the career itself.
 
 ## Requirements
 

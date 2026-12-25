@@ -328,28 +328,33 @@
         <p class="dev pc"><b>PC</b><span><code>x86_64</code></span></p>
         <details><summary>Not sure, or the wrong file?</summary><p>On a phone, try <code>arm64-v8a</code> first. If Android refuses it, take <code>armeabi-v7a</code>, the file for older 32-bit phones. On MuMu, take <code>x86_64</code>: the phone file can install there too, but it runs slower.</p></details></li>
       <li><h3>Install it</h3><p>Open the file and install it.</p>
-        <p class="dev ph"><b>Phone</b><span>On the phone with the game.</span></p>
-        <p class="dev pc"><b>PC</b><span>Inside MuMu or BlueStacks, where your game is.</span></p></li>
-      <li><h3>Set graphics and screen</h3><p>In the game, set graphics to Standard. Then check the screen:</p>
+        <p class="dev ph"><b>Phone</b><span>If Android asks first: tap Settings, switch on "Allow from this source", go back.</span></p>
+        <p class="dev pc"><b>PC</b><span>Drag the file into the MuMu or BlueStacks window where your game is.</span></p>
+        <details><summary>Nothing happens on the PC?</summary><p>Go to the emulator's home screen and drag the file there again. Or use its own button: "APK" in MuMu's menu at the top right, "Install APK" in the side bar of BlueStacks.</p></details>
+        <details><summary>Your phone blocks it?</summary><p>Samsung's Auto Blocker stops apps from outside the store. Open Settings, Security and privacy, Auto Blocker. Switch it off, install, switch it on again.</p><p>"App blocked to protect your device" comes from Google Play Protect. In some countries it blocks downloaded apps that use Accessibility, and the bot needs that to tap. A PC emulator is the other way to run it.</p></details></li>
+      <li><h3>Set graphics and screen</h3><p>In the game, open Menu, then Options. Under Graphics, set Quality to Standard and save. Then check the screen:</p>
         <p class="dev ph"><b>Phone</b><span>1080 pixels wide, often called FHD+ in the display settings.</span></p>
         <p class="dev pc"><b>PC</b><span>Portrait, 1080 x 1920, 240 DPI.</span></p>
-        <details><summary>It does not fit?</summary><p>Samsung: Settings, Display, Screen resolution. Other phones: <a href="https://github.com/lhceist41/uma-auto-plus#to-set-the-phones-resolution-to-1080p-faster-and-more-accurate">two commands</a> from the guide. BlueStacks: also pick a modern phone under Settings, Phone, such as the Galaxy S22.</p></details></li>
-      <li><h3>Pick a trainee</h3><p>Open UMA Auto+, tap the trainee card, choose someone you have in the game and apply a scenario.</p>
+        <details><summary>Where do I set the screen?</summary><p>Samsung: Settings, Display, Screen resolution. Other phones: <a href="https://github.com/lhceist41/uma-auto-plus#to-set-the-phones-resolution-to-1080p-faster-and-more-accurate">two commands</a> from the guide.</p><p>MuMu: More at the top right, Device Settings, Display. Save, then restart MuMu.</p><p>BlueStacks: Settings, Display. Also pick a modern phone under Settings, Phone, such as the Galaxy S22.</p></details></li>
+      <li><h3>Pick a trainee</h3><p>Open UMA Auto+ and tap "Select Trainee Preset...". Choose someone you have in the game, then tap Apply next to a scenario. "Recommended fit" marks a good one. Your pick then shows here:</p>
         <img class="shot" src="assets/img/step-trainee.webp" width="600" height="152" loading="lazy" decoding="async" alt="The trainee card in UMA Auto+: Maruzensky, Formula R, Grandmasters."></li>
-      <li><h3>Tap Start and allow</h3><p>The first time, Android asks for a few permissions. Say yes, go back and tap Start again until a floating button appears.</p>
-        <img class="shot start" src="assets/img/step-start.webp" width="282" height="54" loading="lazy" decoding="async" alt="The green Start button at the top of UMA Auto+.">
-        <dl><div><dt>Overlay</dt><dd>shows the floating button</dd></div><div><dt>Accessibility</dt><dd>lets it tap for you</dd></div><div><dt>Battery</dt><dd>keeps Android from stopping the bot. Tap Go to Settings, then Allow. The bot won't start without it.</dd></div><div><dt>Screen capture</dt><dd>lets it see the game. Choose Entire screen if asked.</dd></div></dl>
-        <p>If it asks "Start normal automation?", tap "Start normal automation".</p>
-        <details><summary>Android says "Restricted setting"?</summary><p>Open Android's Settings, Apps, UMA Auto+. Tap the three dots at the top right, then "Allow restricted settings". Now switch Accessibility on again.</p></details>
+      <li><h3>Tap Start and allow</h3><img class="shot start" src="assets/img/step-start.webp" width="293" height="54" loading="lazy" decoding="async" alt="The green button at the top of UMA Auto+: Start Queue (5 runs).">
+        <p>Two questions come first. Both are normal: tap "Start anyway" (1), then "Start normal automation" (2).</p>
+        <img class="shot" src="assets/img/step-questions.webp" width="800" height="763" loading="lazy" decoding="async" alt="Three windows with the right button framed in green. 1: Before you start, tap Start anyway. 2: Start normal automation?, tap Start normal automation. 3: Share your screen with UMA Auto+?, choose Share entire screen and tap Share screen.">
+        <p>Then the app needs three permissions, one at a time. Tap "Go to Settings", allow it, come back and tap Start again (after Accessibility, first tap the house icon at the top). Question 1 comes back each time.</p>
+        <dl><div><dt>Accessibility</dt><dd>Tap "Open Settings", find UMA Auto+, often under "Installed apps" or "Downloaded apps", and switch it on. It lets the bot tap.</dd></div><div><dt>Overlay</dt><dd>Switch on UMA Auto+. It shows the floating button.</dd></div><div><dt>Battery</dt><dd>Tap "Allow". It keeps the bot running.</dd></div></dl>
+        <p>Last, Android asks to share the screen (3). If it lets you choose, take the entire screen, not a single app. A floating button appears.</p>
+        <details><summary>"Restricted setting" or "App was denied access"?</summary><p>Normal on Android 13 and newer. Open Android's Settings, Apps, UMA Auto+. Tap the three dots at the top right, then "Allow restricted settings". Now switch Accessibility on again.</p></details>
         <details><summary>On MuMu: one extra step, once</summary><p>MuMu can switch Accessibility off mid-run. With <a href="https://github.com/lhceist41/uma-auto-plus/blob/main/TROUBLESHOOTING.md#2-the-emulator-killed-the-accessibility-service-mumu">one command from the guide</a>, the bot can switch it back on.</p></details></li>
-      <li><h3>Tap the floating button</h3><p>Drag it all the way up to the top edge, a little right of the middle. While you drag, the app shows a box there.</p>
-        <img class="shot" src="assets/img/step-place.webp" width="680" height="1316" loading="lazy" decoding="async" alt="A career screen. The floating button sits at the very top edge, a little right of the middle, marked Put it here. The date, goal and energy at the top and everything from the stats down are marked Keep free.">
+      <li><h3>Tap the floating button</h3><p>Drag it all the way up to the top edge, a little right of the middle. While you drag, the app shows a box there. It goes away once the button is inside.</p>
+        <img class="shot" src="assets/img/step-place.webp" width="680" height="1316" loading="lazy" decoding="async" alt="A career screen. The floating button sits at the very top edge, a little right of the middle, marked Put it here. The date, goal and energy at the top, the Full Stats button and everything from the stats down are marked Keep free.">
         <p>Then open the game's Home screen and tap the button. The bot starts the career itself.</p>
         <div class="tap"><img src="assets/img/step-button.webp" width="120" height="106" loading="lazy" decoding="async" alt="The floating button: a green play sign."><img src="assets/img/step-home.webp" width="710" height="480" loading="lazy" decoding="async" alt="The game's Home screen with the Career button."></div>
+        <details><summary>Nothing happens?</summary><p>In UMA Auto+, tap Stop if it shows, then Start, then the floating button. It needs a new Start every time.</p></details>
         <details><summary>Already in a career?</summary><p>Open its training menu instead. The bot plays on from there.</p></details>
         <details><summary>How do I stop it?</summary><p>Press Stop in UMA Auto+. Start again within 24 hours and it finishes that career, then the queue. The queue only goes on if your settings and the number of runs are still the same.</p></details></li>
     </ol>
-    <p class="setup__more"><b>That's it, it plays.</b> The queue is on by default, so the next career follows by itself. Don't lock the screen: that stops the bot. Before the first night, read the <a href="https://github.com/lhceist41/uma-auto-plus#before-your-first-overnight-queue">short checklist</a>. The rest is in the <a href="https://github.com/lhceist41/uma-auto-plus#instructions">full setup guide</a>.</p>
+    <p class="setup__more"><b>That's it, it plays.</b> The queue is on by default: 5 careers in a row. It stops earlier if your TP runs out. Don't lock the screen: the bot can't play on while it is locked. Before the first night, read the <a href="https://github.com/lhceist41/uma-auto-plus#before-your-first-overnight-queue">short checklist</a>. The rest is in the <a href="https://github.com/lhceist41/uma-auto-plus#instructions">full setup guide</a>.</p>
   </div>
 </section>
 
@@ -359,7 +364,7 @@
       <h2 id="bed-title"><span class="kick">Overnight runs and live view</span> <span class="huge">Go to bed.</span></h2>
       <p>It rides out the daily reset and lost connections, and restarts a frozen game on Android 13 or older. On a screen it can't handle, it stops and tells you why.</p>
       <p>Switch on the Remote Log Viewer and your PC's browser can show the current run, stats, energy and how each run ended. Only your own device, or a PC connected to it, can open that page.</p>
-      <p>Missions and Presents, the Club item request and the Daily Sales after the last career? Also possible, if you switch them on.</p>
+      <p>After the last career it can also collect Missions and Presents, send the Club item request and buy the Daily Sales, if you switch those on.</p>
     </div>
     <img src="assets/img/dashboard.webp" width="914" height="1040" loading="lazy" decoding="async" alt="The UMA Auto+ dashboard in a desktop browser: current action, career date and turn, energy, mood and stats.">
   </div>
