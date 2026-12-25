@@ -326,7 +326,7 @@
       <li><h3>Download your file</h3><p>On the <a href="https://github.com/lhceist41/uma-auto-plus/releases/latest">download page</a>, scroll to Assets and take your file.</p>
         <p class="dev ph"><b>Phone</b><span><code>arm64-v8a</code></span></p>
         <p class="dev pc"><b>PC</b><span><code>x86_64</code></span></p>
-        <details><summary>Not sure, or the wrong file?</summary><p>Older 32-bit phones take <code>armeabi-v7a</code>. Not sure? Try <code>arm64-v8a</code> first: the wrong file just won't install.</p></details></li>
+        <details><summary>Not sure, or the wrong file?</summary><p>On a phone, try <code>arm64-v8a</code> first. If Android refuses it, take <code>armeabi-v7a</code>, the file for older 32-bit phones. On MuMu, take <code>x86_64</code>: the phone file can install there too, but it runs slower.</p></details></li>
       <li><h3>Install it</h3><p>Open the file and install it.</p>
         <p class="dev ph"><b>Phone</b><span>On the phone with the game.</span></p>
         <p class="dev pc"><b>PC</b><span>Inside MuMu or BlueStacks, where your game is.</span></p></li>
@@ -342,7 +342,9 @@
         <p>If it asks "Start normal automation?", tap "Start normal automation".</p>
         <details><summary>Android says "Restricted setting"?</summary><p>Open Android's Settings, Apps, UMA Auto+. Tap the three dots at the top right, then "Allow restricted settings". Now switch Accessibility on again.</p></details>
         <details><summary>On MuMu: one extra step, once</summary><p>MuMu can switch Accessibility off mid-run. With <a href="https://github.com/lhceist41/uma-auto-plus/blob/main/TROUBLESHOOTING.md#2-the-emulator-killed-the-accessibility-service-mumu">one command from the guide</a>, the bot can switch it back on.</p></details></li>
-      <li><h3>Tap the floating button</h3><p>Drag it to the top of the screen, above the goal banner, open the game's Home screen and tap it. The bot starts the career itself.</p>
+      <li><h3>Tap the floating button</h3><p>Drag it all the way up to the top edge, a little right of the middle. While you drag, the app shows a box there.</p>
+        <img class="shot" src="assets/img/step-place.webp" width="680" height="1316" loading="lazy" decoding="async" alt="A career screen. The floating button sits at the very top edge, a little right of the middle, marked Put it here. The date, goal and energy at the top and everything from the stats down are marked Keep free.">
+        <p>Then open the game's Home screen and tap the button. The bot starts the career itself.</p>
         <div class="tap"><img src="assets/img/step-button.webp" width="120" height="106" loading="lazy" decoding="async" alt="The floating button: a green play sign."><img src="assets/img/step-home.webp" width="710" height="480" loading="lazy" decoding="async" alt="The game's Home screen with the Career button."></div>
         <details><summary>Already in a career?</summary><p>Open its training menu instead. The bot plays on from there.</p></details>
         <details><summary>How do I stop it?</summary><p>Press Stop in UMA Auto+. Start again within 24 hours and it finishes that career, then the queue. The queue only goes on if your settings and the number of runs are still the same.</p></details></li>
@@ -355,9 +357,9 @@
   <div class="wrap bed__grid">
     <div>
       <h2 id="bed-title"><span class="kick">Overnight runs and live view</span> <span class="huge">Go to bed.</span></h2>
-      <p>It restarts a frozen game and rides out the daily reset and lost connections. On a screen it can't handle, it stops and tells you why.</p>
+      <p>It rides out the daily reset and lost connections, and restarts a frozen game on Android 13 or older. On a screen it can't handle, it stops and tells you why.</p>
       <p>Switch on the Remote Log Viewer and your PC's browser can show the current run, stats, energy and how each run ended. Only your own device, or a PC connected to it, can open that page.</p>
-      <p>Daily Races, Team Trials, Missions and Presents? Also possible, if you switch them on.</p>
+      <p>Missions and Presents, the Club item request and the Daily Sales after the last career? Also possible, if you switch them on.</p>
     </div>
     <img src="assets/img/dashboard.webp" width="914" height="1040" loading="lazy" decoding="async" alt="The UMA Auto+ dashboard in a desktop browser: current action, career date and turn, energy, mood and stats.">
   </div>
@@ -426,7 +428,7 @@
 
 <section class="credit" aria-labelledby="credit-title">
   <div class="wrap"><h2 id="credit-title">Built on steve1316's work</h2>
-  <p>The screen reading, the training, race and event brain and the app itself come from <a href="https://github.com/steve1316/uma-android-automation">steve1316's uma-android-automation</a>. UMA Auto+ adds the queues, the presets, the overnight fixes and its own scenario play, and picks up steve1316's improvements as they land.</p></div>
+  <p>The screen reading, the training, race and event brain and the app itself come from <a href="https://github.com/steve1316/uma-android-automation">steve1316's uma-android-automation</a>. UMA Auto+ adds the queues, the presets, the overnight fixes and its own scenario play, and takes over selected improvements from steve1316's app by hand.</p></div>
 </section>
 
 <section class="finish" aria-labelledby="finish-title">
