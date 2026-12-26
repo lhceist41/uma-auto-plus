@@ -6,6 +6,9 @@ import com.steve1316.uma_android_automation.utils.DETAIL_TITLE_H
 import com.steve1316.uma_android_automation.utils.DETAIL_TITLE_W
 import com.steve1316.uma_android_automation.utils.DETAIL_TITLE_X
 import com.steve1316.uma_android_automation.utils.DETAIL_TITLE_Y
+import com.steve1316.uma_android_automation.utils.FixturePng
+import com.steve1316.uma_android_automation.utils.SparkPixelSampler
+import com.steve1316.uma_android_automation.utils.classifyRankMedalDetailed
 import com.steve1316.uma_android_automation.utils.resolveVeteranRank
 import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -118,20 +121,21 @@ class PostCareerActualScoreTest {
     @Test
     fun `SS and higher observed scores map via scoreToRankLabel when medal is unresolved or provisional`() {
         val cases = listOf(
-            // Real SS/SS+ medals are cyan (~204 deg -> rankFamily = "D", visual_family_unresolved).
-            Triple(17_500, "SS", "D" to "visual_family_unresolved"),
-            Triple(18_828, "SS", "D" to "visual_family_unresolved"),
-            Triple(19_400, "SS+", "D" to "visual_family_unresolved"),
-            // Real UG medals are pink/magenta (~342/286 deg -> provisional B/E with rejectReason = null).
-            Triple(20_500, "UG2", "B" to null),
-            Triple(20_500, "UG2", "E" to null),
-            // Real UF/UE medals map to F/E/B/D/null across unresolved or provisional paths.
-            Triple(25_500, "UF3", "F" to "visual_family_unresolved"),
-            Triple(25_500, "UF3", null to "visual_family_unresolved"),
-            Triple(25_500, "UF3", "E" to null),
-            Triple(25_500, "UF3", "B" to null),
-            Triple(25_500, "UF3", "D" to "visual_family_unresolved"),
-            Triple(30_007, "UE2", null to "visual_family_unresolved"),
+            // Real SS/SS+ medals are gold (measured 38.4 deg -> rankFamily = "S", visualRank = null, visual_family_unresolved).
+            Triple(17_500, "SS", "S" to "visual_family_unresolved"),
+            Triple(18_720, "SS", "S" to "visual_family_unresolved"),
+            Triple(19_400, "SS+", "S" to "visual_family_unresolved"),
+            Triple(19_599, "SS+", "S" to "visual_family_unresolved"),
+            // Real UG/UF/UE medals are iridescent blue-violet (measured 257.6..261.7 deg -> rankFamily = "F", visual_family_unresolved).
+            Triple(19_600, "UG", "F" to "visual_family_unresolved"),
+            Triple(21_635, "UG5", "F" to "visual_family_unresolved"),
+            Triple(25_376, "UF3", "F" to "visual_family_unresolved"),
+            Triple(29_356, "UE", "F" to "visual_family_unresolved"),
+            // Uncalibrated/provisional non-A/S families above 19,599 also resolve cleanly.
+            Triple(21_635, "UG5", null to "visual_family_unresolved"),
+            Triple(25_376, "UF3", "E" to null),
+            Triple(25_376, "UF3", "B" to null),
+            Triple(29_356, "UE", null to "visual_family_unresolved"),
         )
         for ((score, expectedRank, familyAndReject) in cases) {
             val (rankFamily, rejectReason) = familyAndReject
@@ -194,12 +198,13 @@ class PostCareerActualScoreTest {
             header(score = 18_828, rank = "S+", rejected = "visual_family_unresolved", visualRank = null, rankFamily = "S"),
             header(score = 18_828, rank = null, rejected = "visual_rating_mismatch", visualRank = null, rankFamily = "S"),
             header(score = 18_828, rank = null, rejected = "visual_family_mismatch", visualRank = null, rankFamily = "A"),
-            // Medal colour read as A or S without an exact visualRank (e.g. 112,345 or 18,828 on an A/S-coloured medal).
+            // Orange A medal never contradicts SS+ or higher; gold S medal contradicts UG+ (>= 19,600).
             header(score = 112_345, rank = null, rejected = "visual_family_unresolved", visualRank = null, rankFamily = "A"),
-            header(score = 18_828, rank = null, rejected = "visual_family_unresolved", visualRank = null, rankFamily = "A"),
-            header(score = 18_828, rank = null, rejected = "visual_family_unresolved", visualRank = null, rankFamily = "S"),
+            header(score = 18_720, rank = null, rejected = "visual_family_unresolved", visualRank = null, rankFamily = "A"),
+            header(score = 19_600, rank = null, rejected = "visual_family_unresolved", visualRank = null, rankFamily = "S"),
             header(score = 20_500, rank = null, rejected = null, visualRank = null, rankFamily = "A"),
-            header(score = 20_500, rank = null, rejected = null, visualRank = null, rankFamily = "S"),
+            header(score = 21_635, rank = null, rejected = "visual_family_unresolved", visualRank = null, rankFamily = "S"),
+            header(score = 25_376, rank = null, rejected = "visual_family_unresolved", visualRank = null, rankFamily = "S"),
         )
         for (obs in contradictions) {
             assertEquals(
@@ -253,17 +258,19 @@ class PostCareerActualScoreTest {
 
         assertEquals(CareerEndActualScore(12, null, null), fromMedal("A+", 'A', 112_345))
         assertEquals(CareerEndActualScore(12, null, null), fromMedal("S+", 'S', 116_500))
-        assertEquals(CareerEndActualScore(12, null, null), fromMedal("A+", 'S', 18_828))
+        assertEquals(CareerEndActualScore(12, null, null), fromMedal("S+", 'S', 18_720))
+        assertEquals(CareerEndActualScore(12, null, null), fromMedal("A+", 'S', 18_720))
         assertEquals(CareerEndActualScore(12, null, null), fromMedal(null, 'A', 112_345))
-        assertEquals(CareerEndActualScore(12, null, null), fromMedal(null, 'A', 18_828))
-        assertEquals(CareerEndActualScore(12, null, null), fromMedal(null, 'S', 18_828))
-        assertEquals(CareerEndActualScore(12, null, null), fromMedal(null, 'D', 118_828))
-        assertEquals(CareerEndActualScore(12, 18_828, "SS"), fromMedal(null, 'D', 18_828))
-        assertEquals(CareerEndActualScore(12, 19_400, "SS+"), fromMedal(null, 'D', 19_400))
-        assertEquals(CareerEndActualScore(12, 20_500, "UG2"), fromMedal(null, 'B', 20_500))
-        assertEquals(CareerEndActualScore(12, 20_500, "UG2"), fromMedal(null, 'E', 20_500))
-        assertEquals(CareerEndActualScore(12, 25_500, "UF3"), fromMedal(null, 'F', 25_500))
-        assertEquals(CareerEndActualScore(12, 25_500, "UF3"), fromMedal(null, null, 25_500))
+        assertEquals(CareerEndActualScore(12, null, null), fromMedal(null, 'A', 18_720))
+        assertEquals(CareerEndActualScore(12, null, null), fromMedal(null, 'S', 19_600))
+        assertEquals(CareerEndActualScore(12, null, null), fromMedal(null, 'S', 21_635))
+        assertEquals(CareerEndActualScore(12, null, null), fromMedal(null, 'F', 118_828))
+        assertEquals(CareerEndActualScore(12, 18_720, "SS"), fromMedal(null, 'S', 18_720))
+        assertEquals(CareerEndActualScore(12, 19_400, "SS+"), fromMedal(null, 'S', 19_400))
+        assertEquals(CareerEndActualScore(12, 21_635, "UG5"), fromMedal(null, 'F', 21_635))
+        assertEquals(CareerEndActualScore(12, 25_376, "UF3"), fromMedal(null, 'F', 25_376))
+        assertEquals(CareerEndActualScore(12, 29_356, "UE"), fromMedal(null, 'F', 29_356))
+        assertEquals(CareerEndActualScore(12, 25_376, "UF3"), fromMedal(null, null, 25_376))
         assertEquals(CareerEndActualScore(12, 12_345, "A+"), fromMedal("A+", 'A', 12_345))
     }
 
@@ -418,6 +425,49 @@ class PostCareerActualScoreTest {
         }
         assertEquals(CareerEndActualScore(5, null, null), stash)
         assertEquals(listOf("read", "close", "close"), events)
+    }
+
+    @Test
+    fun `real SS through UE Details fixtures resolve end-to-end through classifyRankMedalDetailed and fail closed on mismatches`() {
+        fun readFixture(fixtureName: String, rating: Int): Pair<com.steve1316.uma_android_automation.utils.RankMedalRead, CareerEndActualScore> {
+            val stream = requireNotNull(javaClass.getResourceAsStream("/fixtures/veteranroster/$fixtureName")) {
+                "missing fixture $fixtureName"
+            }
+            val png = stream.use { FixturePng.read(it) }
+            val medal = classifyRankMedalDetailed(SparkPixelSampler { x, y -> png.getRGB(x, y) })
+            val resolution = resolveVeteranRank(medal.tier, medal.family, rating)
+            val obs = header(
+                score = rating,
+                rank = resolution.rank,
+                rejected = resolution.rejectReason,
+                visualRank = medal.tier,
+                rankFamily = medal.family?.toString(),
+            )
+            val actual = capturePostCareerActualScore(true, 15, null, { true }) { obs }!!
+            return medal to actual
+        }
+
+        val accepted = listOf(
+            Triple("veteran_ss_details_top.png", 18_720, Pair('S', "SS")),
+            Triple("veteran_ssplus_details_top.png", 19_299, Pair('S', "SS+")),
+            Triple("veteran_ug5_details_top.png", 21_635, Pair('F', "UG5")),
+            Triple("veteran_uf3_details_top.png", 25_376, Pair('F', "UF3")),
+            Triple("veteran_ue_details_top.png", 29_356, Pair('F', "UE")),
+        )
+        for ((fixture, rating, expected) in accepted) {
+            val (expectedFamily, expectedRank) = expected
+            val (medal, actual) = readFixture(fixture, rating)
+            assertNull(medal.tier, "$fixture should stay visually uncalibrated")
+            assertEquals(expectedFamily, medal.family, "$fixture colour family")
+            assertEquals(CareerEndActualScore(15, rating, expectedRank), actual, "$fixture actual score")
+        }
+
+        // Real gold SS/SS+ pixels still reject bogus UG+ ratings (>= 19,600), and real calibrated A+/S+ pixels reject SS/UG+ ratings.
+        assertEquals(CareerEndActualScore(15, null, null), readFixture("veteran_ss_details_top.png", 21_635).second)
+        assertEquals(CareerEndActualScore(15, null, null), readFixture("veteran_ssplus_details_top.png", 19_600).second)
+        assertEquals(CareerEndActualScore(15, null, null), readFixture("veteran_aplus_a_details_top.png", 18_720).second)
+        assertEquals(CareerEndActualScore(15, null, null), readFixture("veteran_splus_a_details_top.png", 18_720).second)
+        assertEquals(CareerEndActualScore(15, null, null), readFixture("veteran_splus_a_details_top.png", 21_635).second)
     }
 
     @Test
