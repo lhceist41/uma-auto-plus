@@ -1315,6 +1315,7 @@ If your phone is not 1080 wide, switch its screen resolution to FHD+ if it offer
                 onAppliedPresetOverwritten={async (preset, reconciledRotation) => {
                     await handlePresetChange(toCustomPresetKey(preset.id), preset.scenario, { preset, reconciledRotation })
                 }}
+                hasPausedQueue={Boolean(interruptedQueue && !botRunning)}
             />
 
             {!keyboardUp && queueProgressView && (

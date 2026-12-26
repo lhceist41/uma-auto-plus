@@ -15,11 +15,12 @@ const MAX_DIFF_ROWS = 8
 interface CustomPresetImportModalProps {
     plan: CustomPresetImportPlan | null
     fileName?: string
+    appliedCustomPresetId?: string | null
     onClose: () => void
     onCommitted: (result: CommitImportResult, previousPresets: readonly CustomPreset[]) => void
 }
 
-const CustomPresetImportModal: React.FC<CustomPresetImportModalProps> = ({ plan, fileName, onClose, onCommitted }) => {
+const CustomPresetImportModal: React.FC<CustomPresetImportModalProps> = ({ plan, fileName, appliedCustomPresetId, onClose, onCommitted }) => {
     const { colors } = useTheme()
     const insets = useSafeAreaInsets()
     const [resolutions, setResolutions] = useState<Record<number, ImportResolution>>({})
@@ -115,7 +116,7 @@ const CustomPresetImportModal: React.FC<CustomPresetImportModalProps> = ({ plan,
                             >
                                 <AlertCircle size={18} color={RED} style={{ marginRight: 8, marginTop: 1 }} />
                                 <Text style={{ flex: 1, fontSize: 13, fontWeight: "700", color: RED }}>
-                                    Cannot import this file — {summary.errorCount} error{summary.errorCount === 1 ? "" : "s"} found.
+                                    Cannot import this file: {summary.errorCount} error{summary.errorCount === 1 ? "" : "s"} found.
                                 </Text>
                             </View>
 
@@ -184,6 +185,7 @@ const CustomPresetImportModal: React.FC<CustomPresetImportModalProps> = ({ plan,
                                 const buildLine = summarizeCustomPreset(preset)
                                 const chosen = resolutions[entry.index] ?? entry.defaultResolution
                                 const targetLabel = deriveInGameNameFromTrainee(preset.traineeName) || "Any Trainee (Universal)"
+                                const isAppliedConflict = Boolean(appliedCustomPresetId && entry.conflict && entry.conflict.existing.id === appliedCustomPresetId)
 
                                 return (
                                     <View
@@ -286,9 +288,16 @@ const CustomPresetImportModal: React.FC<CustomPresetImportModalProps> = ({ plan,
                                                         Will save as &quot;{entry.conflict.suggestedRename}&quot;.
                                                     </Text>
                                                 )}
+                                                {isAppliedConflict && chosen !== "overwrite" && (
+                                                    <Text style={{ fontSize: 11, color: colors.foreground, opacity: 0.75, marginTop: 6 }}>
+                                                        This preset is currently applied. Choosing Overwrite will also replace your current settings.
+                                                    </Text>
+                                                )}
                                                 {chosen === "overwrite" && (
                                                     <Text style={{ fontSize: 11, color: AMBER, marginTop: 6 }}>
-                                                        Replaces your existing custom preset while keeping its Trainee Rotation links and favorite status.
+                                                        {isAppliedConflict
+                                                            ? "Replaces your existing custom preset and your currently applied settings, while keeping its Trainee Rotation links and favorite status."
+                                                            : "Replaces your existing custom preset while keeping its Trainee Rotation links and favorite status."}
                                                     </Text>
                                                 )}
                                             </View>

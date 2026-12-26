@@ -61,11 +61,12 @@ interface SaveCustomPresetModalProps {
     visible: boolean
     existingPresets: readonly CustomPreset[]
     initialTraineeName?: string
+    appliedCustomPresetId?: string | null
     onClose: () => void
     onSaved: (preset: CustomPreset, previousPreset: CustomPreset | null) => void
 }
 
-const SaveCustomPresetModal: React.FC<SaveCustomPresetModalProps> = ({ visible, existingPresets, initialTraineeName, onClose, onSaved }) => {
+const SaveCustomPresetModal: React.FC<SaveCustomPresetModalProps> = ({ visible, existingPresets, initialTraineeName, appliedCustomPresetId, onClose, onSaved }) => {
     const { colors } = useTheme()
     const insets = useSafeAreaInsets()
     const keyboardHeight = useKeyboardHeight()
@@ -166,9 +167,13 @@ const SaveCustomPresetModal: React.FC<SaveCustomPresetModalProps> = ({ visible, 
                     ? `\n\nTarget will change from ${oldTarget} to ${newTarget}. Linked Trainee Rotation slots will keep their current In-Game Name.`
                     : `\n\nTarget will change from ${oldTarget} to ${newTarget}. Linked Trainee Rotation slots will also update.`
                 : ""
+            const appliedNote =
+                appliedCustomPresetId && matchingExisting.id === appliedCustomPresetId
+                    ? " Because this preset is currently applied, overwriting also updates your active settings."
+                    : ""
             Alert.alert(
                 "Overwrite Existing Custom Preset?",
-                `A custom preset named "${matchingExisting.name}" for ${scenario} already exists. Overwriting replaces its saved settings while keeping its Trainee Rotation links and favorite status.${targetNote}`,
+                `A custom preset named "${matchingExisting.name}" for ${scenario} already exists. Overwriting replaces its saved settings while keeping its Trainee Rotation links and favorite status.${appliedNote}${targetNote}`,
                 [
                     { text: "Cancel", style: "cancel" },
                     {
@@ -389,7 +394,7 @@ const SaveCustomPresetModal: React.FC<SaveCustomPresetModalProps> = ({ visible, 
                                 marginBottom: 10,
                             }}
                         >
-                            <Text style={{ fontSize: 12, fontWeight: "700", color: RED, marginBottom: 4 }}>Cannot save — {preview.validation.errors.length} validation error(s):</Text>
+                            <Text style={{ fontSize: 12, fontWeight: "700", color: RED, marginBottom: 4 }}>Cannot save: {preview.validation.errors.length} validation error(s).</Text>
                             {preview.validation.errors.map((err, idx) => (
                                 <Text key={idx} style={{ fontSize: 12, color: colors.foreground, marginTop: 2 }}>
                                     • {err.path ? `${err.path}: ` : ""}

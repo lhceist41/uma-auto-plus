@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useContext, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useContext, useRef, useState } from "react"
 import { View, ScrollView, StyleSheet, TextInput, Text, TouchableOpacity } from "react-native"
 import { ChevronRight, TriangleAlert } from "lucide-react-native"
 import { useTheme } from "../../context/ThemeContext"
@@ -81,12 +81,15 @@ const RunQueueSettings = () => {
 
     const runQueueSettings = { ...defaultSettings.runQueue, ...bsc.settings.runQueue }
 
-    const updateSetting = (key: keyof typeof bsc.settings.runQueue, value: any) => {
-        bsc.setSettings({
-            ...bsc.settings,
-            runQueue: { ...bsc.settings.runQueue, [key]: value },
-        })
-    }
+    const setSettingsRef = useRef(bsc.setSettings)
+    setSettingsRef.current = bsc.setSettings
+
+    const updateSetting = useCallback((key: keyof typeof bsc.settings.runQueue, value: any) => {
+        setSettingsRef.current((prev) => ({
+            ...prev,
+            runQueue: { ...prev.runQueue, [key]: value },
+        }))
+    }, [])
 
     // Which rotation row the preset picker is currently open for, or null when closed.
     const [pickerForRow, setPickerForRow] = useState<number | null>(null)
@@ -94,14 +97,20 @@ const RunQueueSettings = () => {
     const customPresetsHydrated = useCustomPresetsHydrated()
 
     const rotation = runQueueSettings.traineeRotation
+    const rotationRef = useRef(rotation)
+    rotationRef.current = rotation
+    const prevCustomPresetsRef = useRef<typeof customPresets | undefined>(undefined)
 
+    // Reconcile rotation rows only when custom presets hydrate or change (never on every keystroke).
     useEffect(() => {
         if (!customPresetsHydrated) return
-        const reconciled = reconcileRotationEntriesForCustomPresets(rotation, customPresets)
+        const prevPresets = prevCustomPresetsRef.current
+        prevCustomPresetsRef.current = customPresets
+        const reconciled = reconcileRotationEntriesForCustomPresets(rotationRef.current, customPresets, prevPresets)
         if (reconciled.changed) {
             updateSetting("traineeRotation", reconciled.rotation)
         }
-    }, [customPresetsHydrated, customPresets, rotation])
+    }, [customPresetsHydrated, customPresets, updateSetting])
     const rotationDeckOptions = useMemo(
         () => [
             { value: "0", label: "Use queue default" },
@@ -110,10 +119,33 @@ const RunQueueSettings = () => {
         []
     )
     const updateRotationEntry = (index: number, patch: Partial<(typeof rotation)[number]>) => {
-        updateSetting(
-            "traineeRotation",
-            rotation.map((entry, i) => (i === index ? { ...entry, ...patch } : entry))
-        )
+        bsc.setSettings((prev) => {
+            const currentRotation = prev.runQueue?.traineeRotation ?? defaultSettings.runQueue.traineeRotation
+            return {
+                ...prev,
+                runQueue: {
+                    ...prev.runQueue,
+                    traineeRotation: currentRotation.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)),
+                },
+            }
+        })
+    }
+    const reconcileRotationRowOnBlur = (index: number) => {
+        if (!customPresetsHydrated) return
+        bsc.setSettings((prev) => {
+            const currentRotation = prev.runQueue?.traineeRotation ?? defaultSettings.runQueue.traineeRotation
+            const target = currentRotation[index]
+            if (!target) return prev
+            const reconciled = reconcileRotationEntriesForCustomPresets([target], customPresets)
+            if (!reconciled.changed) return prev
+            return {
+                ...prev,
+                runQueue: {
+                    ...prev.runQueue,
+                    traineeRotation: currentRotation.map((entry, i) => (i === index ? reconciled.rotation[0] : entry)),
+                },
+            }
+        })
     }
     const addRotationEntry = () => {
         updateSetting("traineeRotation", [...rotation, { inGameName: "", presetKey: "", scenario: bsc.settings.general.scenario }])
@@ -450,6 +482,8 @@ const RunQueueSettings = () => {
                                                                 updateRotationEntry(i, { inGameName: text })
                                                             }
                                                         }}
+                                                        onBlur={() => reconcileRotationRowOnBlur(i)}
+                                                        onEndEditing={() => reconcileRotationRowOnBlur(i)}
                                                         placeholder="e.g. [Kukulkan Warrior] El Condor Pasa"
                                                         placeholderTextColor={colors.foreground + "55"}
                                                         autoCapitalize="none"

@@ -1,5 +1,5 @@
-import React, { useContext, useMemo, useState } from "react"
-import { Alert, Modal, SectionList, TextInput, TouchableOpacity, View } from "react-native"
+import React, { useContext, useEffect, useMemo, useState } from "react"
+import { Alert, Modal, NativeModules, SectionList, TextInput, TouchableOpacity, View } from "react-native"
 import { BadgeCheck, Download, FlaskConical, Plus, Search, Share2, Star, ThumbsUp, Trash2, TriangleAlert, Upload, X } from "lucide-react-native"
 import { Text } from "../ui/text"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -89,6 +89,35 @@ interface PresetPickerProps {
     mode?: "home" | "rotation"
     /** Called when an overwrite replaces the custom preset currently applied on Home so the caller can re-apply and verify it. */
     onAppliedPresetOverwritten?: (preset: CustomPreset, reconciledRotation?: RotationEntry[]) => Promise<void> | void
+    /** True when Home currently has a paused/interrupted queue on disk that may depend on a custom preset. */
+    hasPausedQueue?: boolean
+}
+
+/** True when a paused/saved queue could no longer continue if `presetId` is deleted. */
+export function isCustomPresetUsedByPausedQueue(
+    presetId: string,
+    settings: {
+        racing?: { appliedRacingSnapshot?: string }
+        runQueue?: { enableRunQueue?: boolean; enableTraineeRotation?: boolean; traineeRotation?: readonly RotationEntry[] }
+    },
+    hasPausedQueue: boolean
+): boolean {
+    if (!hasPausedQueue) return false
+    const key = toCustomPresetKey(presetId)
+    const rotation = settings.runQueue?.traineeRotation ?? []
+    if (settings.runQueue?.enableTraineeRotation && rotation.some((entry) => entry.presetKey === key)) {
+        return true
+    }
+    return typeof settings.racing?.appliedRacingSnapshot === "string"
+        ? getAppliedCustomPresetId({ racing: { appliedRacingSnapshot: settings.racing.appliedRacingSnapshot } } as any) === presetId
+        : false
+}
+
+/** Builds the confirmation copy shown before deleting a custom preset. */
+export function formatDeleteCustomPresetMessage(presetName: string, usedByPausedQueue: boolean): string {
+    const base = `Delete "${presetName}"? Any Trainee Rotation entries referencing it will need a new preset.`
+    if (!usedByPausedQueue) return base
+    return `${base} Your paused queue uses this preset and will not be able to continue if you delete it.`
 }
 
 /** Resolves the advisory state for a (trainee, scenario) pair from trainerAdvisories. */
@@ -126,7 +155,7 @@ const scenarioShortLabel = (scenario: string): string => SCENARIOS.find((s) => s
  * Full-screen trainee/preset picker: searchable, grouped by Favorites, Custom Presets, and built-in
  * trainees, with scenario advisory chips, validation badges, Save Current, Import/Export, and Delete.
  */
-const PresetPicker: React.FC<PresetPickerProps> = ({ visible, onClose, onApply, mode = "home", onAppliedPresetOverwritten }) => {
+const PresetPicker: React.FC<PresetPickerProps> = ({ visible, onClose, onApply, mode = "home", onAppliedPresetOverwritten, hasPausedQueue }) => {
     const { colors } = useTheme()
     const insets = useSafeAreaInsets()
     const keyboardHeight = useKeyboardHeight()
@@ -140,6 +169,34 @@ const PresetPicker: React.FC<PresetPickerProps> = ({ visible, onClose, onApply, 
     const [saveModalOpen, setSaveModalOpen] = useState(false)
     const [importPlan, setImportPlan] = useState<CustomPresetImportPlan | null>(null)
     const [importFileName, setImportFileName] = useState<string | undefined>(undefined)
+    const [detectedPausedQueue, setDetectedPausedQueue] = useState(false)
+
+    useEffect(() => {
+        if (!visible) return
+        if (hasPausedQueue !== undefined) {
+            setDetectedPausedQueue(hasPausedQueue)
+            return
+        }
+        let active = true
+        const readPaused = NativeModules.StartModule?.getInterruptedQueueState
+        if (typeof readPaused !== "function") {
+            setDetectedPausedQueue(false)
+            return
+        }
+        Promise.resolve(readPaused())
+            .then((state: unknown) => {
+                if (active) setDetectedPausedQueue(Boolean(state))
+            })
+            .catch(() => {
+                if (active) setDetectedPausedQueue(false)
+            })
+        return () => {
+            active = false
+        }
+    }, [visible, hasPausedQueue])
+
+    const effectiveHasPausedQueue = hasPausedQueue ?? detectedPausedQueue
+    const appliedCustomPresetId = getAppliedCustomPresetId(bsc.settings)
 
     // Pre-fill trainee name for "Save Current" from the currently applied preset if available.
     const currentAppliedTrainee = useMemo(() => {
@@ -318,9 +375,10 @@ const PresetPicker: React.FC<PresetPickerProps> = ({ visible, onClose, onApply, 
     }
 
     const handleDeleteCustomPreset = (target: CustomPreset) => {
+        const usedByPausedQueue = isCustomPresetUsedByPausedQueue(target.id, bsc.settings, effectiveHasPausedQueue)
         Alert.alert(
             "Delete Custom Preset",
-            `Delete "${target.name}"? Any Trainee Rotation entries referencing it will need a new preset.`,
+            formatDeleteCustomPresetMessage(target.name, usedByPausedQueue),
             [
                 { text: "Cancel", style: "cancel" },
                 { text: "Delete", style: "destructive", onPress: () => { void confirmDeleteCustomPreset(target) } },
@@ -728,6 +786,7 @@ const PresetPicker: React.FC<PresetPickerProps> = ({ visible, onClose, onApply, 
                 visible={saveModalOpen}
                 existingPresets={customPresets}
                 initialTraineeName={currentAppliedTrainee}
+                appliedCustomPresetId={appliedCustomPresetId}
                 onClose={() => setSaveModalOpen(false)}
                 onSaved={(saved, previousPreset) => {
                     void syncAfterCustomPresetMutation(previousPreset ? [saved] : [], previousPreset ? [previousPreset] : [])
@@ -740,6 +799,7 @@ const PresetPicker: React.FC<PresetPickerProps> = ({ visible, onClose, onApply, 
             <CustomPresetImportModal
                 plan={importPlan}
                 fileName={importFileName}
+                appliedCustomPresetId={appliedCustomPresetId}
                 onClose={() => {
                     setImportPlan(null)
                     setImportFileName(undefined)
