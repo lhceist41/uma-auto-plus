@@ -2787,7 +2787,7 @@ export function buildCustomPresetFromSettings(settings: Settings, options: Build
                 continue
             }
 
-            // Handle racing plan trio explicitly below so disabled racing plans never serialize the 200-race default blob.
+            // Handle racing plan trio explicitly below so saved presets always carry the toggle state alongside any picked races.
             if (category === "racing" && (key === "enableRacingPlan" || key === "enableMandatoryRacingPlan" || key === "racingPlan")) {
                 continue
             }
@@ -2844,10 +2844,12 @@ export function buildCustomPresetFromSettings(settings: Settings, options: Build
     }
 
     // Always stamp general.scenario and the explicit racing-plan trio so exported presets are self-contained.
+    // Keep any user-picked races in `racingPlan` even when Racing Plan is toggled off so overwriting
+    // an applied preset never erases a saved plan.
     overrides.general = { ...(overrides.general ?? {}), scenario: options.scenario }
     const enableRacingPlan = Boolean(settings.racing?.enableRacingPlan)
     const enableMandatoryRacingPlan = Boolean(settings.racing?.enableMandatoryRacingPlan)
-    const racingPlan = enableRacingPlan ? (settings.racing?.racingPlan ?? "") : ""
+    const racingPlan = typeof settings.racing?.racingPlan === "string" ? settings.racing.racingPlan : ""
     overrides.racing = {
         ...(overrides.racing ?? {}),
         enableRacingPlan,

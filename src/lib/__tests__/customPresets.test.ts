@@ -1993,4 +1993,35 @@ describe("customPresets", () => {
         expect(syncedUniversal.settings.general.appliedPresetTrainee).toBe("")
         expect(syncedUniversal.settings.general.appliedPresetTraineeExcludes).toBe("")
     })
+
+    it("preserves picked races in racingPlan when enableRacingPlan is false across Save Current and overwrite re-apply", () => {
+        const pickedPlan = JSON.stringify([
+            {
+                raceName: "Arima Kinen",
+                date: "Classic Class December, Second Half",
+                priority: 0,
+                turnNumber: 48,
+            },
+        ])
+        const live = makeTestSettings()
+        live.general.scenario = "Grandmasters"
+        live.racing.enableRacingPlan = false
+        live.racing.enableMandatoryRacingPlan = false
+        live.racing.racingPlan = pickedPlan
+
+        const built = buildCustomPresetFromSettings(live, {
+            id: "cp_disabled_plan",
+            name: "Disabled Plan Build",
+            traineeName: "Oguri Cap",
+            scenario: "Grandmasters",
+        })
+        expect(built.validation.ok).toBe(true)
+        expect(built.preset).not.toBeNull()
+        expect(built.preset!.overrides.racing?.enableRacingPlan).toBe(false)
+        expect(built.preset!.overrides.racing?.racingPlan).toBe(pickedPlan)
+
+        const reapplied = applyCustomPresetToSettings(live, built.preset!)
+        expect(reapplied.racing.enableRacingPlan).toBe(false)
+        expect(reapplied.racing.racingPlan).toBe(pickedPlan)
+    })
 })
